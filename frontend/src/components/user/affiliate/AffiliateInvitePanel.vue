@@ -72,7 +72,7 @@
             </div>
             <div class="text-right">
               <p class="text-[11px] text-terra-muted dark:text-dark-400">{{ t('affiliate.levelDetails.stats.total') }}</p>
-              <p class="text-sm font-semibold text-terra-ink dark:text-dark-100">{{ formatCurrency(row.rebateAmount) }}</p>
+              <p class="text-sm font-semibold text-terra-ink dark:text-dark-100">{{ formatYuan(row.rebateAmount) }}</p>
             </div>
           </div>
           <div class="mt-3">
@@ -97,7 +97,7 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
-import { formatCurrency } from '@/utils/format'
+import { formatYuan } from '@/utils/format'
 import { formatCount, type UnlockProgressRow } from './useAffiliateLevels'
 
 defineProps<{

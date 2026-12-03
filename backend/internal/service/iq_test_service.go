@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -554,10 +555,20 @@ func (s *IQTestService) AddSample(ctx context.Context, smp *IQReferenceSample) (
 	if a.SVG == "" {
 		return nil, fmt.Errorf("%w: no <svg> found", ErrIQInvalidInput)
 	}
-	if smp.Label == "good" && len(a.HardFails) > 0 {
-		return nil, fmt.Errorf("%w: sample fails hard checks: %s", ErrIQInvalidInput, strings.Join(a.HardFails, ","))
+	if smp.Label == "good" {
+		fails := a.HardFails
+		if a.ScriptAnimated {
+			// 参考样本多为 HTML + JS 动画（requestAnimationFrame 等）：画面质量才是标注依据，
+			// 不因动画实现方式拒收；脚本在保存前剥离，预览本身也是无脚本沙箱。
+			fails = slices.DeleteFunc(slices.Clone(fails), func(f string) bool {
+				return f == "no_animation" || f == "contains_script"
+			})
+		}
+		if len(fails) > 0 {
+			return nil, fmt.Errorf("%w: sample fails hard checks: %s", ErrIQInvalidInput, strings.Join(fails, ","))
+		}
 	}
-	smp.SVG = a.SVG
+	smp.SVG = StripIQScripts(a.SVG)
 	smp.Features = a.Features
 	smp.ModelID = strings.TrimSpace(smp.ModelID)
 	if smp.Source == "" {

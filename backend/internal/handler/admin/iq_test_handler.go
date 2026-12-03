@@ -11,13 +11,14 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// IQTestHandler 模型智力测试管理接口（fork 扩展）。
+// IQTestHandler 模型智力测试管理接口（fork 扩展）：账号测智 + 分组测智（见 iq_group_test_handler.go）。
 type IQTestHandler struct {
-	svc *service.IQTestService
+	svc   *service.IQTestService
+	group *service.IQGroupTestService
 }
 
-func NewIQTestHandler(svc *service.IQTestService) *IQTestHandler {
-	return &IQTestHandler{svc: svc}
+func NewIQTestHandler(svc *service.IQTestService, group *service.IQGroupTestService) *IQTestHandler {
+	return &IQTestHandler{svc: svc, group: group}
 }
 
 func iqRespondError(c *gin.Context, err error) {

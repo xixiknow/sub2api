@@ -36,7 +36,7 @@
             </div>
           </template>
           <template #cell-amount="{ row }">
-            <span class="text-sm font-semibold text-gray-900 dark:text-white">{{ formatCurrency(row.amount) }}</span>
+            <span class="text-sm font-semibold text-gray-900 dark:text-white">{{ formatYuan(row.amount) }}</span>
           </template>
           <template #cell-alipay_account="{ row }">
             <span class="font-mono text-sm text-gray-700 dark:text-gray-300">{{ row.alipay_account }}</span>
@@ -119,7 +119,7 @@
             <div class="rounded-lg border border-gray-100 bg-gray-50 p-3 dark:border-dark-700 dark:bg-dark-800">
               <dt class="text-xs text-gray-500 dark:text-dark-400">{{ t('admin.affiliates.withdrawals.amount') }}</dt>
               <dd class="mt-1 flex items-center justify-between gap-2">
-                <span class="text-xl font-semibold text-gray-900 dark:text-white">{{ formatCurrency(selected.amount) }}</span>
+                <span class="text-xl font-semibold text-gray-900 dark:text-white">{{ formatYuan(selected.amount) }}</span>
                 <button type="button" class="btn btn-secondary btn-sm" @click="copyAmount">
                   <Icon name="copy" size="sm" />
                 </button>
@@ -150,7 +150,7 @@
 
           <template v-if="selected.status === 'pending'">
             <p class="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-900/50 dark:bg-amber-900/20 dark:text-amber-200">
-              {{ t('admin.affiliates.withdrawals.payHint', { amount: formatCurrency(selected.amount) }) }}
+              {{ t('admin.affiliates.withdrawals.payHint', { amount: formatYuan(selected.amount) }) }}
             </p>
             <div>
               <label class="input-label">{{ action === 'reject' ? t('admin.affiliates.withdrawals.rejectReason') : t('admin.affiliates.withdrawals.paidNote') }}</label>
@@ -181,8 +181,8 @@
           <template v-else>
             <p class="mr-auto self-center text-sm text-gray-600 dark:text-dark-300">
               {{ action === 'reject'
-                ? t('admin.affiliates.withdrawals.rejectMessage', { amount: formatCurrency(selected.amount) })
-                : t('admin.affiliates.withdrawals.markPaidMessage', { amount: formatCurrency(selected.amount), account: selected.alipay_account }) }}
+                ? t('admin.affiliates.withdrawals.rejectMessage', { amount: formatYuan(selected.amount) })
+                : t('admin.affiliates.withdrawals.markPaidMessage', { amount: formatYuan(selected.amount), account: selected.alipay_account }) }}
             </p>
             <button type="button" class="btn btn-secondary" :disabled="submitting" @click="action = null">
               {{ t('common.cancel') }}
@@ -221,7 +221,7 @@ import type { AffiliateWithdrawRequest, AffiliateWithdrawStatus } from '@/types'
 import { useAppStore } from '@/stores/app'
 import { useClipboard } from '@/composables/useClipboard'
 import { extractI18nErrorMessage } from '@/utils/apiError'
-import { formatCurrency, formatDateTime } from '@/utils/format'
+import { formatYuan, formatDateTime } from '@/utils/format'
 
 const statuses: AffiliateWithdrawStatus[] = ['pending', 'paid', 'rejected', 'cancelled']
 

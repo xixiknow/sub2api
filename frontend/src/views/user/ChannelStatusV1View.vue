@@ -8,6 +8,8 @@
       @refresh="refresh()"
     />
 
+    <IQGalleryEntryButton class="mb-4" />
+
     <MonitorCardGrid
       :items="items"
       :window="currentWindow"
@@ -47,6 +49,7 @@ import MonitorHero, {
 } from '@/components/user/monitor/MonitorHero.vue'
 import MonitorCardGrid from '@/components/user/monitor/MonitorCardGrid.vue'
 import MonitorDetailDialog from '@/components/user/MonitorDetailDialog.vue'
+import IQGalleryEntryButton from '@/components/iq/IQGalleryEntryButton.vue'
 import { DEFAULT_INTERVAL_SECONDS, STATUS_OPERATIONAL } from '@/constants/channelMonitor'
 import { userGroupsAPI } from '@/api/groups'
 import type { Group } from '@/types'

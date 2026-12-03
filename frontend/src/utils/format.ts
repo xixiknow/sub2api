@@ -75,6 +75,23 @@ export function formatCurrency(amount: number | null | undefined, currency: stri
 }
 
 /**
+ * 以人民币符号（全角 ￥）格式化金额，用于邀请返利等以人民币结算的页面。
+ * @param amount 金额
+ * @returns 格式化后的字符串，如 "￥1.25"、"-￥3.00"
+ */
+export function formatYuan(amount: number | null | undefined): string {
+  const value = Number(amount ?? 0)
+  if (!Number.isFinite(value)) return '￥0.00'
+  const abs = Math.abs(value)
+  const fractionDigits = abs > 0 && abs < 0.01 ? 6 : 2
+  const formatted = new Intl.NumberFormat('en-US', {
+    minimumFractionDigits: fractionDigits,
+    maximumFractionDigits: fractionDigits
+  }).format(abs)
+  return `${value < 0 ? '-' : ''}￥${formatted}`
+}
+
+/**
  * 格式化字节大小
  * @param bytes 字节数
  * @param decimals 小数位数

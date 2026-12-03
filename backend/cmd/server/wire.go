@@ -138,6 +138,7 @@ func provideCleanup(
 	promptAudit *securityaudit.PromptService,
 	pluginManager *service.PluginManager,
 	upstreamBalance *service.UpstreamBalanceService,
+	iqGroupTest *service.IQGroupTestService,
 ) func() {
 	return func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -381,6 +382,12 @@ func provideCleanup(
 			{"ScheduledTestRunnerService", func() error {
 				if scheduledTestRunner != nil {
 					scheduledTestRunner.Stop()
+				}
+				return nil
+			}},
+			{"IQGroupTestService", func() error {
+				if iqGroupTest != nil {
+					iqGroupTest.Stop()
 				}
 				return nil
 			}},

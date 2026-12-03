@@ -87,5 +87,6 @@ describe('channel monitor v2 status board mapping', () => {
     expect(card.bars[23].status).toBe('operational')
     expect(card.bars[0].status).toBe('unknown')
     expect(card.sort).toEqual({ rate: 0.039, success: 0.99, cache: 0.83, latency: 6790 })
+    expect(card.groupIds).toEqual([7])
   })
 })

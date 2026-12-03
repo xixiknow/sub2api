@@ -38,6 +38,9 @@ type IQSVGAnalysis struct {
 	Tokens     map[string]float64 `json:"-"` // 风格 token 词频
 	ViewBox    [4]float64         `json:"viewbox"`
 	AnimSource string             `json:"anim_source,omitempty"`
+	// ScriptAnimated 表示原始输出（含 HTML 包裹）里有用 JS 驱动的动画；
+	// 仅用于放宽参考样本上传，模型答题仍按交付要求禁止 JS。
+	ScriptAnimated bool `json:"-"`
 }
 
 // Vector 按 IQSVGFeatureNames 顺序返回特征向量。
@@ -54,16 +57,20 @@ func iqFeatureVector(m map[string]float64) []float64 {
 }
 
 var (
-	iqCodeFencePattern  = regexp.MustCompile("(?s)```[a-zA-Z]*\\s*(.*?)```")
-	iqSVGOpenPattern    = regexp.MustCompile(`(?i)<svg[\s>]`)
-	iqSVGClosePattern   = regexp.MustCompile(`(?i)</svg\s*>`)
-	iqExternalRefRegexp = regexp.MustCompile(`(?i)(?:href\s*=\s*["']\s*(?:https?:)?//|url\(\s*["']?\s*(?:https?:)?//|@import)`)
-	iqNumberPattern     = regexp.MustCompile(`[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?`)
-	iqPathCmdPattern    = regexp.MustCompile(`[MmLlHhVvCcSsQqTtAaZz]`)
-	iqColorPattern      = regexp.MustCompile(`(?i)#[0-9a-f]{3,8}\b|rgba?\([^)]*\)|hsla?\([^)]*\)`)
-	iqKeyframesPattern  = regexp.MustCompile(`(?i)@keyframes\s+[\w-]+`)
-	iqCSSPropPattern    = regexp.MustCompile(`(?i)([a-z-]+)\s*:`)
-	iqEventAttrPattern  = regexp.MustCompile(`(?i)\son[a-z]+\s*=`)
+	iqCodeFencePattern   = regexp.MustCompile("(?s)```[a-zA-Z]*\\s*(.*?)```")
+	iqSVGOpenPattern     = regexp.MustCompile(`(?i)<svg[\s>]`)
+	iqSVGClosePattern    = regexp.MustCompile(`(?i)</svg\s*>`)
+	iqExternalRefRegexp  = regexp.MustCompile(`(?i)(?:href\s*=\s*["']\s*(?:https?:)?//|url\(\s*["']?\s*(?:https?:)?//|@import)`)
+	iqNumberPattern      = regexp.MustCompile(`[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?`)
+	iqPathCmdPattern     = regexp.MustCompile(`[MmLlHhVvCcSsQqTtAaZz]`)
+	iqColorPattern       = regexp.MustCompile(`(?i)#[0-9a-f]{3,8}\b|rgba?\([^)]*\)|hsla?\([^)]*\)`)
+	iqKeyframesPattern   = regexp.MustCompile(`(?i)@keyframes\s+[\w-]+`)
+	iqCSSPropPattern     = regexp.MustCompile(`(?i)([a-z-]+)\s*:`)
+	iqEventAttrPattern   = regexp.MustCompile(`(?i)\son[a-z]+\s*=`)
+	iqStyleBlockPattern  = regexp.MustCompile(`(?is)<style[^>]*>(.*?)</style\s*>`)
+	iqCSSImportPattern   = regexp.MustCompile(`(?i)@import[^;]*;?`)
+	iqScriptBlockPattern = regexp.MustCompile(`(?is)<script[^>]*>(.*?)</script\s*>`)
+	iqJSAnimPattern      = regexp.MustCompile(`(?i)requestAnimationFrame|setInterval\s*\(|\.animate\s*\(|\bgsap\b|\banime\s*\(`)
 )
 
 var iqNamedColors = map[string]bool{
@@ -95,7 +102,35 @@ func ExtractIQSVG(output string) string {
 	if end <= start[0] {
 		return ""
 	}
-	return strings.TrimSpace(text[start[0]:end])
+	svg := strings.TrimSpace(text[start[0]:end])
+	outside := text[:start[0]] + "\n" + text[end:]
+	return hoistIQOuterStyles(svg, outside)
+}
+
+// hoistIQOuterStyles 把 SVG 外部（如 HTML <head>）的 <style> 并入 SVG，
+// 使 HTML 中用页面 CSS（@keyframes）驱动的动画在提取后仍然自洽；不含 @keyframes 的块忽略。
+// 页面级的 @import（多为字体）会被去掉，避免误判外部资源。
+func hoistIQOuterStyles(svg, outside string) string {
+	var css strings.Builder
+	for _, m := range iqStyleBlockPattern.FindAllStringSubmatch(outside, -1) {
+		// 只并入带 @keyframes 的块，纯页面排版 CSS 不进入特征
+		if !iqKeyframesPattern.MatchString(m[1]) {
+			continue
+		}
+		block := strings.TrimSpace(iqCSSImportPattern.ReplaceAllString(m[1], ""))
+		if block != "" {
+			css.WriteString(block)
+			css.WriteString("\n")
+		}
+	}
+	if css.Len() == 0 {
+		return svg
+	}
+	gt := strings.Index(svg, ">")
+	if gt < 0 {
+		return svg
+	}
+	return svg[:gt+1] + "<style>" + css.String() + "</style>" + svg[gt+1:]
 }
 
 type iqShapeBox struct{ minX, minY, maxX, maxY float64 }
@@ -105,6 +140,7 @@ func AnalyzeIQSVG(output string, keywords []string) *IQSVGAnalysis {
 	a := &IQSVGAnalysis{Features: map[string]float64{}, Tokens: map[string]float64{}}
 	svg := ExtractIQSVG(output)
 	a.SVG = svg
+	a.ScriptAnimated = iqHasScriptAnimation(stripIQThinking(output))
 	if svg == "" {
 		a.HardFails = append(a.HardFails, "no_svg")
 		return a
@@ -320,6 +356,21 @@ func AnalyzeIQSVG(output string, keywords []string) *IQSVGAnalysis {
 		f[name] = math.Log1p(f[name])
 	}
 	return a
+}
+
+// iqHasScriptAnimation 判断输出里的 <script> 是否在做逐帧/定时动画。
+func iqHasScriptAnimation(text string) bool {
+	for _, m := range iqScriptBlockPattern.FindAllStringSubmatch(text, -1) {
+		if iqJSAnimPattern.MatchString(m[1]) {
+			return true
+		}
+	}
+	return false
+}
+
+// StripIQScripts 去掉 SVG 中的 <script> 块（参考样本只用于特征与静态预览）。
+func StripIQScripts(svg string) string {
+	return strings.TrimSpace(iqScriptBlockPattern.ReplaceAllString(svg, ""))
 }
 
 func addIQColor(colors map[string]bool, v string) {

@@ -549,6 +549,18 @@ const routes: RouteRecordRaw[] = [
     }
   },
   {
+    path: '/iq-gallery',
+    name: 'IQGallery',
+    component: () => import('@/views/user/IQGalleryView.vue'),
+    meta: {
+      requiresAuth: true,
+      requiresAdmin: false,
+      title: 'IQ Gallery',
+      titleKey: 'iqGallery.title',
+      descriptionKey: 'iqGallery.description'
+    }
+  },
+  {
     path: '/admin/subscriptions',
     name: 'AdminSubscriptions',
     component: () => import('@/views/admin/SubscriptionsView.vue'),
@@ -628,8 +640,8 @@ const routes: RouteRecordRaw[] = [
       requiresAuth: true,
       requiresAdmin: true,
       title: 'IQ Test',
-      titleKey: 'admin.iqTest.bank.title',
-      descriptionKey: 'admin.iqTest.bank.description'
+      titleKey: 'admin.iqTest.title',
+      descriptionKey: 'admin.iqTest.center.description'
     }
   },
   {

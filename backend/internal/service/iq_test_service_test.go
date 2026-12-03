@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	mathrand "math/rand/v2"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -178,6 +179,32 @@ func TestExtractIQSVG(t *testing.T) {
 	}
 	if ExtractIQSVG("no svg here") != "" {
 		t.Fatal("expected empty")
+	}
+
+	// HTML <head> 里的 CSS 动画应并入 SVG，@import 被去掉
+	html := `<!DOCTYPE html><html><head><style>@import url("https://fonts.example/x.css");` +
+		`@keyframes spin{to{transform:rotate(360deg)}} .w{animation:spin 1s infinite}</style></head><body>` +
+		`<svg viewBox="0 0 10 10"><circle class="w" r="1"/><circle r="2"/><rect width="1" height="1"/><path d="M0 0 L1 1"/><line x2="1"/></svg></body></html>`
+	a := AnalyzeIQSVG(html, testIQKeywords)
+	if len(a.HardFails) != 0 {
+		t.Fatalf("html with head css animation should pass: %v\n%s", a.HardFails, a.SVG)
+	}
+	if a.AnimSource != "css" || strings.Contains(a.SVG, "@import") {
+		t.Fatalf("unexpected hoist result: anim=%q svg=%s", a.AnimSource, a.SVG)
+	}
+
+	// HTML + JS 逐帧动画：答题仍判 no_animation，但标记 ScriptAnimated 供样本上传放宽
+	js := `<html><body><svg viewBox="0 0 10 10"><circle id="w" r="1"/><circle r="2"/><rect width="1" height="1"/><path d="M0 0 L1 1"/><line x2="1"/></svg>` +
+		`<script>function f(t){document.getElementById('w').setAttribute('r',1+Math.sin(t));requestAnimationFrame(f)}requestAnimationFrame(f)</script></body></html>`
+	a = AnalyzeIQSVG(js, testIQKeywords)
+	if !a.ScriptAnimated || !slices.Contains(a.HardFails, "no_animation") {
+		t.Fatalf("js animation: scriptAnimated=%v fails=%v", a.ScriptAnimated, a.HardFails)
+	}
+	if AnalyzeIQSVG(simpleIQSVG(), testIQKeywords).ScriptAnimated {
+		t.Fatal("plain svg should not be script animated")
+	}
+	if got := StripIQScripts(`<svg><circle/><script>x()</script></svg>`); got != `<svg><circle/></svg>` {
+		t.Fatalf("strip scripts: %q", got)
 	}
 }
 

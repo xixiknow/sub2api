@@ -23,7 +23,7 @@
       >
         <div class="min-w-0">
           <div class="flex flex-wrap items-center gap-2">
-            <span class="text-base font-semibold text-terra-ink dark:text-white">{{ formatCurrency(item.amount) }}</span>
+            <span class="text-base font-semibold text-terra-ink dark:text-white">{{ formatYuan(item.amount) }}</span>
             <AffiliateWithdrawStatusBadge :status="item.status" />
           </div>
           <p class="mt-1 truncate text-xs text-terra-muted dark:text-dark-400">
@@ -57,7 +57,7 @@
     <ConfirmDialog
       :show="pendingCancel !== null"
       :title="t('affiliate.withdrawals.cancelTitle')"
-      :message="t('affiliate.withdrawals.cancelMessage', { amount: formatCurrency(pendingCancel?.amount ?? 0) })"
+      :message="t('affiliate.withdrawals.cancelMessage', { amount: formatYuan(pendingCancel?.amount ?? 0) })"
       danger
       @confirm="confirmCancel"
       @cancel="pendingCancel = null"
@@ -73,7 +73,7 @@ import Icon from '@/components/icons/Icon.vue'
 import userAPI from '@/api/user'
 import type { AffiliateWithdrawRequest } from '@/types'
 import { useAppStore } from '@/stores/app'
-import { formatCurrency, formatDateTime } from '@/utils/format'
+import { formatYuan, formatDateTime } from '@/utils/format'
 import { extractI18nErrorMessage } from '@/utils/apiError'
 import AffiliateWithdrawStatusBadge from './AffiliateWithdrawStatusBadge.vue'
 import { maskAlipayAccount } from './qrImage'

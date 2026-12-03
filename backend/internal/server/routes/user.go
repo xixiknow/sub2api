@@ -172,5 +172,20 @@ func RegisterUserRoutes(
 			monitorV2.GET("/errors", h.ChannelMonitorV2.Errors)
 			monitorV2.GET("/users", h.ChannelMonitorV2.Users)
 		}
+
+		// 测智画廊（fork）：可见分组的测智状态与公开作品
+		if h.IQGallery != nil {
+			iqGallery := authenticated.Group("/iq-gallery")
+			{
+				iqGallery.GET("/groups", h.IQGallery.ListGroups)
+				iqGallery.GET("/items", h.IQGallery.ListItems)
+				iqGallery.GET("/items/:id", h.IQGallery.GetItem)
+			}
+		}
+	}
+
+	// 测智作品预览：凭短时能力令牌访问，无需登录（iframe 不带管理员 / 用户凭据）。
+	if h.IQGallery != nil {
+		v1.GET("/iq-preview/:token", h.IQGallery.ServePreview)
 	}
 }

@@ -18,7 +18,7 @@
           @click="activeLevel = item.level"
         >
           <span class="block text-xs font-semibold">{{ t('affiliate.levelDetails.levelTab', { level: item.level }) }}</span>
-          <span class="mt-0.5 block truncate text-sm font-semibold">{{ formatCurrency(item.total_rebate) }}</span>
+          <span class="mt-0.5 block truncate text-sm font-semibold">{{ formatYuan(item.total_rebate) }}</span>
         </button>
       </div>
     </div>
@@ -30,15 +30,15 @@
       </div>
       <div class="rounded-lg border border-terra-line/80 bg-terra-surface px-4 py-3 dark:border-dark-700 dark:bg-dark-900/70">
         <dt class="text-xs font-medium text-terra-muted dark:text-dark-400">{{ t('affiliate.levelDetails.stats.total') }}</dt>
-        <dd class="mt-1 text-lg font-semibold text-primary-700 dark:text-primary-300">{{ formatCurrency(selected.total_rebate) }}</dd>
+        <dd class="mt-1 text-lg font-semibold text-primary-700 dark:text-primary-300">{{ formatYuan(selected.total_rebate) }}</dd>
       </div>
       <div class="rounded-lg border border-terra-line/80 bg-terra-surface px-4 py-3 dark:border-dark-700 dark:bg-dark-900/70">
         <dt class="text-xs font-medium text-terra-muted dark:text-dark-400">{{ t('affiliate.levelDetails.stats.frozen') }}</dt>
-        <dd class="mt-1 text-lg font-semibold text-amber-600 dark:text-amber-300">{{ formatCurrency(selected.frozen_rebate) }}</dd>
+        <dd class="mt-1 text-lg font-semibold text-amber-600 dark:text-amber-300">{{ formatYuan(selected.frozen_rebate) }}</dd>
       </div>
       <div class="rounded-lg border border-terra-line/80 bg-terra-surface px-4 py-3 dark:border-dark-700 dark:bg-dark-900/70">
         <dt class="text-xs font-medium text-terra-muted dark:text-dark-400">{{ t('affiliate.levelDetails.stats.available') }}</dt>
-        <dd class="mt-1 text-lg font-semibold text-emerald-700 dark:text-emerald-300">{{ formatCurrency(selected.available_rebate) }}</dd>
+        <dd class="mt-1 text-lg font-semibold text-emerald-700 dark:text-emerald-300">{{ formatYuan(selected.available_rebate) }}</dd>
       </div>
     </dl>
 
@@ -78,9 +78,9 @@
               </td>
               <td class="px-3 py-3 text-terra-muted dark:text-dark-300">{{ formatDateTime(item.joined_at) || '-' }}</td>
               <td class="px-3 py-3 text-right text-terra-ink dark:text-dark-100">{{ formatOrderCount(item.order_count) }}</td>
-              <td class="px-3 py-3 text-right font-semibold text-primary-700 dark:text-primary-300">{{ formatCurrency(item.total_rebate) }}</td>
-              <td class="px-3 py-3 text-right font-medium text-amber-600 dark:text-amber-300">{{ formatCurrency(item.frozen_rebate) }}</td>
-              <td class="px-3 py-3 text-right font-medium text-emerald-700 dark:text-emerald-300">{{ formatCurrency(item.available_rebate) }}</td>
+              <td class="px-3 py-3 text-right font-semibold text-primary-700 dark:text-primary-300">{{ formatYuan(item.total_rebate) }}</td>
+              <td class="px-3 py-3 text-right font-medium text-amber-600 dark:text-amber-300">{{ formatYuan(item.frozen_rebate) }}</td>
+              <td class="px-3 py-3 text-right font-medium text-emerald-700 dark:text-emerald-300">{{ formatYuan(item.available_rebate) }}</td>
               <td class="px-3 py-3 text-terra-muted dark:text-dark-300">{{ formatDateTime(item.last_rebate_at) || '-' }}</td>
             </tr>
           </tbody>
@@ -98,7 +98,7 @@
               <p class="truncate font-medium text-terra-ink dark:text-white">{{ item.email || fallbackUserLabel(item) }}</p>
               <p class="mt-0.5 truncate text-xs text-terra-muted dark:text-dark-400">{{ chainLabel(item, selected.level) }}</p>
             </div>
-            <p class="shrink-0 text-sm font-semibold text-primary-700 dark:text-primary-300">{{ formatCurrency(item.total_rebate) }}</p>
+            <p class="shrink-0 text-sm font-semibold text-primary-700 dark:text-primary-300">{{ formatYuan(item.total_rebate) }}</p>
           </div>
           <div class="mt-3 grid grid-cols-2 gap-3 text-xs">
             <div>
@@ -107,11 +107,11 @@
             </div>
             <div>
               <p class="text-terra-muted dark:text-dark-400">{{ t('affiliate.levelDetails.columns.available') }}</p>
-              <p class="mt-0.5 font-medium text-emerald-700 dark:text-emerald-300">{{ formatCurrency(item.available_rebate) }}</p>
+              <p class="mt-0.5 font-medium text-emerald-700 dark:text-emerald-300">{{ formatYuan(item.available_rebate) }}</p>
             </div>
             <div>
               <p class="text-terra-muted dark:text-dark-400">{{ t('affiliate.levelDetails.columns.frozen') }}</p>
-              <p class="mt-0.5 font-medium text-amber-600 dark:text-amber-300">{{ formatCurrency(item.frozen_rebate) }}</p>
+              <p class="mt-0.5 font-medium text-amber-600 dark:text-amber-300">{{ formatYuan(item.frozen_rebate) }}</p>
             </div>
             <div>
               <p class="text-terra-muted dark:text-dark-400">{{ t('affiliate.levelDetails.columns.lastRebate') }}</p>
@@ -128,7 +128,7 @@
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { AffiliateLevelDetail, AffiliateLevelInvitee, UserAffiliateDetail } from '@/types'
-import { formatCurrency, formatDateTime } from '@/utils/format'
+import { formatYuan, formatDateTime } from '@/utils/format'
 import { formatCount } from './useAffiliateLevels'
 
 const props = defineProps<{

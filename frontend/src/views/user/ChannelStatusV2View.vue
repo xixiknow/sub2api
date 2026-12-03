@@ -2,8 +2,9 @@
   <AppLayout>
     <!-- fork: 默认卡片视图；详细视图需管理员开启（管理员始终可切换） -->
     <ChannelStatusCardBoard v-if="viewMode === 'cards'">
-      <template v-if="canUseDetail" #actions>
-        <MonitorViewSwitch v-model="viewMode" />
+      <template #actions>
+        <IQGalleryEntryButton inline />
+        <MonitorViewSwitch v-if="canUseDetail" v-model="viewMode" />
       </template>
     </ChannelStatusCardBoard>
     <div v-else class="space-y-6 pb-12">
@@ -471,6 +472,7 @@ import { useI18n } from 'vue-i18n'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AppLayout from '@/components/layout/AppLayout.vue'
+import IQGalleryEntryButton from '@/components/iq/IQGalleryEntryButton.vue'
 import Icon from '@/components/icons/Icon.vue'
 import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 import Select from '@/components/common/Select.vue'

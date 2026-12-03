@@ -8,7 +8,7 @@
           {{ t('affiliate.assets.available') }}
         </p>
         <p class="mt-2 text-4xl font-semibold tracking-tight text-emerald-600 dark:text-emerald-400" data-test="assets-available">
-          {{ formatCurrency(detail.aff_quota) }}
+          {{ formatYuan(detail.aff_quota) }}
         </p>
         <p class="mt-1 text-xs text-terra-muted dark:text-dark-400">{{ t('affiliate.assets.availableHint') }}</p>
 
@@ -47,7 +47,7 @@
           <Icon name="clock" size="sm" class="mt-0.5 shrink-0" />
           <span>
             {{ t('affiliate.assets.pendingNotice', {
-              amount: formatCurrency(detail.pending_withdraw.amount),
+              amount: formatYuan(detail.pending_withdraw.amount),
               time: formatDateTime(detail.pending_withdraw.created_at),
             }) }}
           </span>
@@ -58,12 +58,12 @@
       <dl class="grid grid-cols-2 gap-px bg-terra-line dark:bg-dark-700">
         <div class="bg-terra-elevated p-5 dark:bg-dark-900">
           <dt class="text-xs font-medium text-terra-muted dark:text-dark-400">{{ t('affiliate.assets.frozen') }}</dt>
-          <dd class="mt-1 text-xl font-semibold text-amber-600 dark:text-amber-400">{{ formatCurrency(detail.aff_frozen_quota) }}</dd>
+          <dd class="mt-1 text-xl font-semibold text-amber-600 dark:text-amber-400">{{ formatYuan(detail.aff_frozen_quota) }}</dd>
           <dd class="mt-0.5 text-[11px] leading-4 text-terra-muted dark:text-dark-500">{{ t('affiliate.assets.frozenHint') }}</dd>
         </div>
         <div class="bg-terra-elevated p-5 dark:bg-dark-900">
           <dt class="text-xs font-medium text-terra-muted dark:text-dark-400">{{ t('affiliate.assets.history') }}</dt>
-          <dd class="mt-1 text-xl font-semibold text-terra-ink dark:text-white">{{ formatCurrency(detail.aff_history_quota) }}</dd>
+          <dd class="mt-1 text-xl font-semibold text-terra-ink dark:text-white">{{ formatYuan(detail.aff_history_quota) }}</dd>
         </div>
         <div class="bg-terra-elevated p-5 dark:bg-dark-900">
           <dt class="text-xs font-medium text-terra-muted dark:text-dark-400">{{ t('affiliate.assets.rate') }}</dt>
@@ -86,7 +86,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import type { UserAffiliateDetail } from '@/types'
-import { formatCurrency, formatDateTime } from '@/utils/format'
+import { formatYuan, formatDateTime } from '@/utils/format'
 import { formatCount } from './useAffiliateLevels'
 
 const props = defineProps<{
@@ -108,7 +108,7 @@ const withdrawDisabledReason = computed(() => {
   if (!props.detail.withdraw_enabled) return t('affiliate.assets.withdrawDisabled')
   if (props.detail.pending_withdraw) return ''
   if (minAmount.value > 0 && props.detail.aff_quota < minAmount.value) {
-    return t('affiliate.assets.withdrawMinHint', { amount: formatCurrency(minAmount.value) })
+    return t('affiliate.assets.withdrawMinHint', { amount: formatYuan(minAmount.value) })
   }
   return ''
 })

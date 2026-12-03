@@ -57,7 +57,7 @@
     <ConfirmDialog
       :show="confirmTransferOpen"
       :title="t('affiliate.transfer.confirmTitle')"
-      :message="t('affiliate.transfer.confirmMessage', { amount: formatCurrency(detail?.aff_quota ?? 0) })"
+      :message="t('affiliate.transfer.confirmMessage', { amount: formatYuan(detail?.aff_quota ?? 0) })"
       @confirm="transferQuota"
       @cancel="confirmTransferOpen = false"
     />
@@ -82,7 +82,7 @@ import type { UserAffiliateDetail } from '@/types'
 import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
 import { useClipboard } from '@/composables/useClipboard'
-import { formatCurrency } from '@/utils/format'
+import { formatYuan } from '@/utils/format'
 import { extractApiErrorMessage } from '@/utils/apiError'
 
 const { t } = useI18n()
@@ -142,7 +142,7 @@ async function transferQuota(): Promise<void> {
   transferring.value = true
   try {
     const resp = await userAPI.transferAffiliateQuota()
-    appStore.showSuccess(t('affiliate.transfer.success', { amount: formatCurrency(resp.transferred_quota) }))
+    appStore.showSuccess(t('affiliate.transfer.success', { amount: formatYuan(resp.transferred_quota) }))
     await Promise.all([
       loadAffiliateDetail(true),
       authStore.refreshUser().catch(() => undefined),
@@ -177,7 +177,7 @@ async function purchaseRegistrationSeats(quantity: number, expectedCost: number)
     }
     appStore.showSuccess(t('affiliate.registrationSeats.purchaseSuccess', {
       count: formatCount(quantity),
-      amount: formatCurrency(expectedCost),
+      amount: formatYuan(expectedCost),
     }))
     await Promise.all([
       loadAffiliateDetail(true),

@@ -165,6 +165,7 @@ export function buildV2Cards(
         barsLabel: v2BarsLabel(coverage.bucket_seconds, bars.length, t),
         sort: { rate, success, cache, latency: latencyMs },
         searchText: [title, row.platform, platformLabel].join(' ').toLowerCase(),
+        groupIds: [groupId],
       }
     })
 }

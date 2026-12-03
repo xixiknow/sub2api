@@ -8,6 +8,11 @@ vi.mock('@/utils/featureFlags', () => ({
   isChannelMonitorV1Mode: () => isV1(),
 }))
 
+// fork: ChannelStatusView 会加载分组测智状态，这里不发真实请求。
+vi.mock('@/api/iqGallery', () => ({
+  iqGalleryAPI: { listGroups: vi.fn(async () => []) },
+}))
+
 vi.mock('../ChannelStatusV1View.vue', () => ({
   default: defineComponent({ name: 'ChannelStatusV1View', setup: () => () => h('div', { 'data-testid': 'v1' }) }),
 }))

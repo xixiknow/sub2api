@@ -687,6 +687,21 @@ func ProvideIQTestService(
 	return svc
 }
 
+// ProvideIQGroupTestService creates and starts IQGroupTestService (fork: 分组测智，经由 manxue.ai).
+func ProvideIQGroupTestService(
+	repo IQGroupTestRepository,
+	apiKeyRepo APIKeyRepository,
+	apiKeySvc *APIKeyService,
+	settingRepo SettingRepository,
+	proxyRepo ProxyRepository,
+	encryptor SecretEncryptor,
+	cfg *config.Config,
+) *IQGroupTestService {
+	svc := NewIQGroupTestService(repo, apiKeyRepo, apiKeySvc, settingRepo, proxyRepo, encryptor, cfg)
+	svc.Start()
+	return svc
+}
+
 // ProvideScheduledTestRunnerService creates and starts ScheduledTestRunnerService.
 func ProvideScheduledTestRunnerService(
 	planRepo ScheduledTestPlanRepository,
@@ -1026,6 +1041,7 @@ var ProviderSet = wire.NewSet(
 	ProvideScheduledTestService,
 	ProvideScheduledTestRunnerService,
 	ProvideIQTestService,
+	ProvideIQGroupTestService,
 	ProvideAutoModelSyncRunnerService,
 	NewGroupCapacityService,
 	NewChannelService,

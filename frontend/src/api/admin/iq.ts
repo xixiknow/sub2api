@@ -2,6 +2,7 @@
  * 模型智力测试 API（fork 扩展）
  */
 import { apiClient } from '../client'
+import type { BasePaginationResponse, FetchOptions } from '@/types'
 
 export type IQVerdict = 'passed' | 'failed' | 'inconclusive' | 'error'
 export type IQFailAction = 'observe_only' | 'health_penalty' | 'disable_scheduling'
@@ -221,6 +222,203 @@ export async function retrainClassifier(slug: string): Promise<IQClassifierInfo>
   return data
 }
 
+// ---------------- 分组测智（经由 manxue.ai） ----------------
+
+export type IQGroupBenchmark = 'pelican' | 'creative'
+export type IQGroupStatus = 'pending' | 'running' | 'succeeded' | 'failed' | 'cancelled' | 'expired' | 'error'
+export type IQGroupQuality = 'normal' | 'degraded' | 'unknown' | 'suspicious' | ''
+export type IQGroupVerdict = 'passed' | 'failed' | 'unknown' | ''
+
+export interface IQManxueConfig {
+  base_url: string
+  proxy_id: number
+  site_base_url: string
+  effective_site_base_url: string
+  site_base_url_error?: string
+}
+
+export interface IQManxueConfigPayload {
+  base_url: string
+  proxy_id: number
+  site_base_url: string
+}
+
+export interface IQGroupKeyOption {
+  id: number
+  name: string
+  masked_key: string
+  status: string
+  usable: boolean
+  problem?: string
+  group_id: number
+  group_name: string
+  group_platform: string
+  has_ip_whitelist: boolean
+  plan_id?: number
+}
+
+export interface IQGroupPlan {
+  id: number
+  group_id: number
+  group_name: string
+  group_platform: string
+  api_key_id: number
+  api_key_name: string
+  benchmarks: IQGroupBenchmark[]
+  model: string
+  reasoning_effort: string
+  service_tier: string
+  base_url: string
+  cron_expression: string
+  enabled: boolean
+  public: boolean
+  max_rounds: number
+  created_by: number
+  last_run_at?: string
+  next_run_at?: string
+  last_verdict: IQGroupVerdict
+  last_round_id: string
+  last_tested_at?: string
+  runs_per_day: number
+  created_at: string
+  updated_at: string
+}
+
+export interface IQGroupPlanPayload {
+  api_key_ids?: number[]
+  api_key_id?: number
+  benchmarks: IQGroupBenchmark[]
+  model: string
+  reasoning_effort: string
+  service_tier: string
+  base_url: string
+  cron_expression: string
+  enabled?: boolean
+  public?: boolean
+  max_rounds?: number
+}
+
+export interface IQGroupResult {
+  id: number
+  plan_id?: number
+  round_id: string
+  group_id: number
+  group_name: string
+  api_key_id: number
+  api_key_name: string
+  base_url: string
+  benchmark: IQGroupBenchmark
+  model: string
+  reasoning_effort: string
+  service_tier: string
+  remote_id?: string
+  status: IQGroupStatus
+  phase: string
+  quality: IQGroupQuality
+  label: string
+  reason: string
+  assessment_source: string
+  prompt: string
+  error_message: string
+  input_tokens: number
+  output_tokens: number
+  duration_ms: number
+  html?: string
+  has_html: boolean
+  raw_result?: Record<string, unknown>
+  attempts: number
+  remote_expires_at?: string
+  submitted_at?: string
+  finished_at?: string
+  created_at: string
+  updated_at: string
+  preview_url?: string
+}
+
+export interface IQGroupResultQuery {
+  page?: number
+  page_size?: number
+  group_id?: number
+  plan_id?: number
+  round_id?: string
+  benchmark?: string
+  status?: string
+  quality?: string
+  has_html?: boolean
+  with_preview?: boolean
+}
+
+export async function getManxueConfig(): Promise<IQManxueConfig> {
+  const { data } = await apiClient.get<IQManxueConfig>('/admin/iq/manxue-config')
+  return data
+}
+
+export async function updateManxueConfig(payload: IQManxueConfigPayload): Promise<IQManxueConfig> {
+  const { data } = await apiClient.put<IQManxueConfig>('/admin/iq/manxue-config', payload)
+  return data
+}
+
+export async function listGroupKeys(): Promise<IQGroupKeyOption[]> {
+  const { data } = await apiClient.get<IQGroupKeyOption[] | null>('/admin/iq/group-keys')
+  return data ?? []
+}
+
+export async function listGroupPlans(): Promise<IQGroupPlan[]> {
+  const { data } = await apiClient.get<IQGroupPlan[] | null>('/admin/iq/group-plans')
+  return data ?? []
+}
+
+export async function createGroupPlans(payload: IQGroupPlanPayload): Promise<IQGroupPlan[]> {
+  const { data } = await apiClient.post<IQGroupPlan[] | null>('/admin/iq/group-plans', payload)
+  return data ?? []
+}
+
+export async function updateGroupPlan(id: number, payload: IQGroupPlanPayload): Promise<IQGroupPlan> {
+  const { data } = await apiClient.put<IQGroupPlan>(`/admin/iq/group-plans/${id}`, payload)
+  return data
+}
+
+export async function deleteGroupPlan(id: number): Promise<void> {
+  await apiClient.delete(`/admin/iq/group-plans/${id}`)
+}
+
+export async function runGroupPlan(id: number): Promise<IQGroupResult[]> {
+  const { data } = await apiClient.post<IQGroupResult[] | null>(`/admin/iq/group-plans/${id}/run`, {})
+  return data ?? []
+}
+
+export async function listGroupResults(params: IQGroupResultQuery, options?: FetchOptions): Promise<BasePaginationResponse<IQGroupResult>> {
+  const { data } = await apiClient.get<BasePaginationResponse<IQGroupResult>>('/admin/iq/group-results', {
+    params: {
+      ...params,
+      group_id: params.group_id || undefined,
+      plan_id: params.plan_id || undefined,
+      round_id: params.round_id || undefined,
+      benchmark: params.benchmark || undefined,
+      status: params.status || undefined,
+      quality: params.quality || undefined,
+      has_html: params.has_html || undefined,
+      with_preview: params.with_preview || undefined
+    },
+    signal: options?.signal
+  })
+  return { ...data, items: data.items ?? [] }
+}
+
+export async function getGroupResult(id: number): Promise<IQGroupResult> {
+  const { data } = await apiClient.get<IQGroupResult>(`/admin/iq/group-results/${id}`)
+  return data
+}
+
+export async function cancelGroupResult(id: number): Promise<IQGroupResult> {
+  const { data } = await apiClient.post<IQGroupResult>(`/admin/iq/group-results/${id}/cancel`, {})
+  return data
+}
+
+export async function deleteGroupResult(id: number): Promise<void> {
+  await apiClient.delete(`/admin/iq/group-results/${id}`)
+}
+
 export const iqAPI = {
   listQuestions,
   saveQuestion,
@@ -237,7 +435,19 @@ export const iqAPI = {
   uploadSampleFiles,
   uploadSampleText,
   deleteSample,
-  retrainClassifier
+  retrainClassifier,
+  getManxueConfig,
+  updateManxueConfig,
+  listGroupKeys,
+  listGroupPlans,
+  createGroupPlans,
+  updateGroupPlan,
+  deleteGroupPlan,
+  runGroupPlan,
+  listGroupResults,
+  getGroupResult,
+  cancelGroupResult,
+  deleteGroupResult
 }
 
 export default iqAPI

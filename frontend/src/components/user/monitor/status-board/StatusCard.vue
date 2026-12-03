@@ -36,6 +36,20 @@
       </span>
     </div>
 
+    <!-- fork: 分组测智徽章，点击进入该分组的测智画廊 -->
+    <div v-if="iqGroup" class="mt-3 flex items-center gap-2" data-test="status-card-iq">
+      <span
+        role="link"
+        tabindex="0"
+        class="cursor-pointer rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-400"
+        :title="iqTitle"
+        @click.stop="openIQGallery"
+        @keydown.enter.stop.prevent="openIQGallery"
+      >
+        <IQQualityBadge :verdict="iqGroup.verdict || 'unknown'" />
+      </span>
+    </div>
+
     <!-- Metrics -->
     <div class="mt-5 grid grid-cols-3 border-t border-gray-100 pt-4 dark:border-dark-700/70">
       <div
@@ -64,9 +78,13 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, inject } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { routerKey } from 'vue-router'
 import type { Provider } from '@/api/admin/channelMonitor'
+import IQQualityBadge from '@/components/iq/IQQualityBadge.vue'
+import { pickIQGroupStatus, useIQGroupStatus } from '@/components/iq/useIQGroupStatus'
+import { formatRelativeTime } from '@/utils/format'
 import ProviderIcon from '../ProviderIcon.vue'
 import StatusBars from './StatusBars.vue'
 import { formatBoardRate } from './format'
@@ -85,6 +103,25 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+
+// fork: 分组测智状态由渠道状态外层 provide；没有提供时（如单测）不显示徽章。
+const iqCtx = useIQGroupStatus()
+const router = inject(routerKey, null)
+const iqGroup = computed(() => pickIQGroupStatus(iqCtx?.groups.value, props.card.groupIds))
+const iqTitle = computed(() => {
+  const g = iqGroup.value
+  if (!g) return ''
+  const verdict = t(`iqGallery.verdict.${g.verdict === 'passed' || g.verdict === 'failed' ? g.verdict : 'unknown'}`)
+  return g.last_tested_at
+    ? t('iqGallery.badgeTitle', { verdict, model: g.model, time: formatRelativeTime(g.last_tested_at) })
+    : t('iqGallery.badgeTitleNever', { model: g.model })
+})
+
+function openIQGallery() {
+  const g = iqGroup.value
+  if (!g || !router) return
+  void router.push({ name: 'IQGallery', query: { group: String(g.group_id) } })
+}
 
 const hasCustomRate = computed(
   () => props.card.baseRate != null && props.card.rate != null && props.card.baseRate !== props.card.rate,

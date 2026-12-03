@@ -57,8 +57,8 @@
           <div class="text-sm">
             <p class="text-xs font-semibold text-terra-muted dark:text-dark-400">{{ t('affiliate.registrationSeats.expectedCost') }}</p>
             <p class="mt-2 font-semibold text-primary-700 dark:text-primary-300">
-              {{ formatCurrency(expectedCost) }}
-              <span class="ml-1 text-xs font-normal text-terra-muted dark:text-dark-400">({{ t('affiliate.registrationSeats.cost') }} {{ formatCurrency(cost) }})</span>
+              {{ formatYuan(expectedCost) }}
+              <span class="ml-1 text-xs font-normal text-terra-muted dark:text-dark-400">({{ t('affiliate.registrationSeats.cost') }} {{ formatYuan(cost) }})</span>
             </p>
           </div>
           <button type="button" class="btn btn-primary justify-center" :disabled="purchasing || normalizedQuantity <= 0" @click="purchase">
@@ -67,7 +67,7 @@
           </button>
         </div>
         <p class="mt-3 text-xs text-terra-muted dark:text-dark-400">
-          {{ t('affiliate.registrationSeats.balanceHint', { balance: formatCurrency(balance) }) }}
+          {{ t('affiliate.registrationSeats.balanceHint', { balance: formatYuan(balance) }) }}
         </p>
       </div>
     </div>
@@ -79,7 +79,7 @@ import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import type { UserAffiliateDetail } from '@/types'
-import { formatCurrency } from '@/utils/format'
+import { formatYuan } from '@/utils/format'
 import { formatCount } from './useAffiliateLevels'
 
 const props = defineProps<{

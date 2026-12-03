@@ -990,6 +990,20 @@ func registerIQTestRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
 		iq.PUT("/plans/:id", h.Admin.IQTest.UpdatePlan)
 		iq.DELETE("/plans/:id", h.Admin.IQTest.DeletePlan)
 		iq.POST("/plans/:id/run", h.Admin.IQTest.RunPlan)
+
+		// 分组测智（经由 manxue.ai）
+		iq.GET("/manxue-config", h.Admin.IQTest.GetManxueConfig)
+		iq.PUT("/manxue-config", h.Admin.IQTest.UpdateManxueConfig)
+		iq.GET("/group-keys", h.Admin.IQTest.ListGroupKeys)
+		iq.GET("/group-plans", h.Admin.IQTest.ListGroupPlans)
+		iq.POST("/group-plans", h.Admin.IQTest.CreateGroupPlans)
+		iq.PUT("/group-plans/:id", h.Admin.IQTest.UpdateGroupPlan)
+		iq.DELETE("/group-plans/:id", h.Admin.IQTest.DeleteGroupPlan)
+		iq.POST("/group-plans/:id/run", h.Admin.IQTest.RunGroupPlan)
+		iq.GET("/group-results", h.Admin.IQTest.ListGroupResults)
+		iq.GET("/group-results/:id", h.Admin.IQTest.GetGroupResult)
+		iq.POST("/group-results/:id/cancel", h.Admin.IQTest.CancelGroupResult)
+		iq.DELETE("/group-results/:id", h.Admin.IQTest.DeleteGroupResult)
 	}
 	admin.POST("/accounts/:id/iq-test", h.Admin.IQTest.RunAccount)
 	admin.GET("/accounts/:id/iq-plans", h.Admin.IQTest.ListPlans)

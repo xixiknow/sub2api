@@ -71,4 +71,6 @@ export interface StatusCardModel {
   sort: BoardSortValues
   /** Lower-cased text matched by the search box. */
   searchText: string
+  /** fork: groups behind this card, used to show the group IQ-test badge. */
+  groupIds?: number[]
 }

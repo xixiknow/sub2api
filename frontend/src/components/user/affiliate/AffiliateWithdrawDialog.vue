@@ -24,8 +24,8 @@
         </div>
         <p class="input-hint">
           {{ minAmount > 0
-            ? t('affiliate.withdraw.amountHint', { available: formatCurrency(available), min: formatCurrency(minAmount) })
-            : t('affiliate.withdraw.amountHintNoMin', { available: formatCurrency(available) }) }}
+            ? t('affiliate.withdraw.amountHint', { available: formatYuan(available), min: formatYuan(minAmount) })
+            : t('affiliate.withdraw.amountHintNoMin', { available: formatYuan(available) }) }}
         </p>
       </div>
 
@@ -110,7 +110,7 @@ import Icon from '@/components/icons/Icon.vue'
 import userAPI from '@/api/user'
 import type { AffiliateWithdrawRequest } from '@/types'
 import { useAppStore } from '@/stores/app'
-import { formatCurrency } from '@/utils/format'
+import { formatYuan } from '@/utils/format'
 import { extractI18nErrorMessage } from '@/utils/apiError'
 import { prepareQRImage, QRImageError } from './qrImage'
 
@@ -173,7 +173,7 @@ function validate(): string | null {
   const value = Number(amount.value)
   if (!Number.isFinite(value) || value <= 0) return t('affiliate.withdraw.amountRequired')
   if (props.minAmount > 0 && value < props.minAmount) {
-    return t('affiliate.withdraw.amountBelowMin', { amount: formatCurrency(props.minAmount) })
+    return t('affiliate.withdraw.amountBelowMin', { amount: formatYuan(props.minAmount) })
   }
   if (value > props.available + 1e-9) return t('affiliate.withdraw.amountExceeds')
   if (!account.value.trim()) return t('affiliate.withdraw.accountRequired')
@@ -195,7 +195,7 @@ async function submit(): Promise<void> {
       alipay_account: account.value.trim(),
       qr_image: qrImage.value,
     })
-    appStore.showSuccess(t('affiliate.withdraw.success', { amount: formatCurrency(request.amount) }))
+    appStore.showSuccess(t('affiliate.withdraw.success', { amount: formatYuan(request.amount) }))
     emit('submitted', request)
   } catch (err) {
     appStore.showError(extractI18nErrorMessage(err, t, 'affiliate.errors', t('affiliate.withdraw.failed')))

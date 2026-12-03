@@ -64,5 +64,6 @@ describe('channel monitor v1 status board mapping', () => {
     expect(card.sort.cache).toBeNull()
     expect(card.searchText).toContain('claude-haiku')
     expect(card.searchText).toContain('claude max')
+    expect(card.groupIds).toEqual([3])
   })
 })

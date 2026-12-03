@@ -119,6 +119,7 @@ export function buildV1Cards(items: UserMonitorView[], ctx: V1CardContext): Stat
         .filter(Boolean)
         .join(' ')
         .toLowerCase(),
+      groupIds: [...(item.group_ids || [])],
     }
   })
 }
