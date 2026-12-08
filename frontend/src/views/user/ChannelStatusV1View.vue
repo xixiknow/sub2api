@@ -1,14 +1,18 @@
 <template>
   <AppLayout>
-    <MonitorHero
-      :overall-status="overallStatus"
-      :interval-seconds="DEFAULT_INTERVAL_SECONDS"
-      :loading="loading"
-      :auto-refresh="autoRefresh"
-      @refresh="refresh()"
-    />
-
-    <IQGalleryEntryButton class="mb-4" />
+    <div class="-mt-1 mb-3 flex flex-wrap items-center justify-between gap-2">
+      <MonitorHero
+        :overall-status="overallStatus"
+        :interval-seconds="DEFAULT_INTERVAL_SECONDS"
+        :loading="loading"
+        :auto-refresh="autoRefresh"
+        @refresh="refresh()"
+      >
+        <template #actions>
+          <IQGalleryEntryButton inline />
+        </template>
+      </MonitorHero>
+    </div>
 
     <MonitorCardGrid
       :items="items"

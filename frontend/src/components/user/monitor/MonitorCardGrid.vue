@@ -1,7 +1,7 @@
 <template>
-  <div class="space-y-5 pb-12">
+  <div class="space-y-4 pb-12">
     <section
-      class="rounded-3xl bg-white px-5 py-4 shadow-sm ring-1 ring-gray-900/5 dark:bg-dark-800 dark:ring-dark-700 sm:px-6"
+      class="rounded-lg border border-terra-line bg-terra-elevated px-4 py-3.5 shadow-card dark:border-dark-600/80 dark:bg-dark-800 sm:px-5"
     >
       <StatusBoardToolbar
         v-model:platform="platform"

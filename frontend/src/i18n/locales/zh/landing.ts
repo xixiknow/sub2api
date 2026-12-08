@@ -165,6 +165,102 @@ export default {
         desc: '注册后即可创建密钥，几分钟内完成第一次调用。'
       }
     },
+    mono: {
+      kicker: 'UNIFIED AI API GATEWAY',
+      nav: {
+        architecture: '架构机制',
+        integrate: '协议接入',
+        ecosystem: '完整生态'
+      },
+      heroTitle: '一把密钥，\n驾驭全线顶尖模型。',
+      heroDesc: '面向开发者与企业团队的统一 AI 基础设施。原生兼容 OpenAI、Anthropic 与 Gemini 协议，以多线智能调度、粘性会话缓存与公开测智画廊，让每一次调用稳如水电。',
+      primaryCta: '免费创建 API 密钥',
+      secondaryCta: '查看接入方式',
+      spec1Key: '01 / 原生协议',
+      spec1Val: 'OpenAI · Anthropic · Gemini',
+      spec2Key: '02 / 调度与缓存',
+      spec2Val: '多线健康加权 · 粘性会话缓存',
+      spec3Key: '03 / 透明可验证',
+      spec3Val: '实时状态看板 · 公开测智画廊',
+      authTitle: '一个账户，\n掌控全线顶尖模型。',
+      authDesc: '签发统一 API 密钥、查看公开渠道健康监控与自动化真模型测智画廊，让每一笔 Token 消费都清晰可控。',
+      authSpec1: 'UPTIME 99.98%',
+      authSpec2: 'CACHE SAVING UP TO 90%',
+      authSpec3: 'TLS 1.3',
+      metrics: {
+        m1Num: '99.98%',
+        m1Label: '多账号池健康加权调度，单线路限流或抖动毫秒级自动切线',
+        m2Num: '省至高 90%',
+        m2Label: '粘性会话固定上游节点，最大化 Prompt Cache 命中率，输入成本至高节省 90%',
+        m3Num: '3 协议原生',
+        m3Label: 'OpenAI、Anthropic Messages 与 Gemini 全兼容，无需改代码',
+        m4Num: '100% 验真',
+        m4Label: '公开渠道状态看板 + 自动化模型测智画廊，彻底告别暗箱降智'
+      },
+      chapters: {
+        label: '01 / CORE ARCHITECTURE',
+        title: '每一项底层机制，都为稳定与真实而建。',
+        desc: '点击左侧四项核心能力，直接查看网关如何完成加权容灾、缓存省费、真模型测智与透明记账。',
+        c1Title: '健康分加权与自动容灾',
+        c1Desc: '持续评估上游延迟、限流与成功率动态调权；主线路遇异常时毫秒级切至热备节点，长任务不断线。',
+        c1PanelTitle: '上游节点健康权重分布',
+        c1PanelBadge: '动态加权中',
+        c1Row1Meta: '权重 48% · 99.4 分',
+        c1Row2Meta: '权重 34% · 97.8 分',
+        c1Row3Meta: '权重 18% · 95.1 分',
+        c2Title: '粘性会话与 Prompt Cache',
+        c2Desc: '同一对话自动锚定同一上游实例，高频使用 Claude Code 或 Cursor 时缓存命中率高达 86%，显著压降 Token 费用。',
+        c2PanelTitle: '120K 上下文编码会话单轮成本对比',
+        c2PanelBadge: 'Sticky Session',
+        c2Row1Label: '普通随机转发（缓存频繁失效）',
+        c2Row1Val: '$0.48 / 轮',
+        c2Row2Label: '统一网关粘性会话（86% 缓存命中）',
+        c2Row2Val: '$0.09 / 轮',
+        c3Title: '自动化真模型测智画廊',
+        c3Desc: '定时对各渠道执行推理、编程与 SVG 几何视觉评测，所有分数与样本公开展示，让满血真模型可验证。',
+        c3PanelTitle: '分组测智画廊最新巡检',
+        c3PanelBadge: '自动验真',
+        c3Row1Label: 'Claude Opus 4.5 · 推理与几何 SVG',
+        c3Row2Label: 'GPT-5 / Codex · 工程代码重构',
+        c3Row3Label: 'Gemini 2.5 Pro · 超长上下文检索',
+        c4Title: '四维 Token 精算与密钥限额',
+        c4Desc: '输入、输出、缓存写入与缓存读取分项计量。可按密钥独立设定额度上限与模型分组，团队成本一目了然。',
+        c4PanelTitle: '单次请求四维透明账本',
+        c4CostLabel: '实际费用'
+      },
+      integrate: {
+        label: '02 / DROP-IN COMPATIBILITY',
+        title: '改一行地址，\n无缝接入现有工具。',
+        desc: '完全遵循 OpenAI、Anthropic 与 Gemini 官方接口规范。Claude Code、Codex CLI、Cursor 与自研 Agent 填上网关地址与密钥即可工作。',
+        tag1: 'HTTP/2 & SSE',
+        tag2: 'WebSocket 透传',
+        tag3: 'Zero Lock-in',
+        baseUrlLabel: 'Base URL'
+      },
+      ecosystem: {
+        label: '03 / PLATFORM ECOSYSTEM',
+        title: '不止于中转接口，更是一站式 AI 平台。',
+        desc: '覆盖监控、模型广场、多模态生图与推广增长全链路，一套账户统一管理。',
+        e1Title: '公开渠道状态看板',
+        e1Desc: '24 小时自动探活重试，逐模型呈现延迟与可用率曲线，服务质量完全透明。',
+        e1Action: '查看实时状态',
+        e2Title: '模型广场与 MCP 中心',
+        e2Desc: '一站浏览全站模型定价、上下文窗口与协议能力，开箱即用 MCP 服务集成。',
+        e2Action: '探索模型广场',
+        e3Title: '批量图片生成工作台',
+        e3Desc: '一次提交多条提示词并发生成、进度追踪与统一打包下载，加速多模态创作。',
+        e3Action: '进入工作台',
+        e4Title: '推广返佣与每日签到',
+        e4Desc: '透明的阶梯消费返佣、在线提现审核与每日签到奖励，让优质基础设施持续共赢。',
+        e4Action: '了解推广计划'
+      },
+      closing: {
+        label: 'READY TO DEPLOY',
+        title: '让稳定、满血的 AI 基础设施，\n成为你的默认配置。',
+        primaryCta: '免费注册账号',
+        secondaryCta: '进入控制台'
+      }
+    },
     footer: {
       allRightsReserved: '保留所有权利。'
     }

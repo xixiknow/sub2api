@@ -5,57 +5,58 @@ export default {
   theme: {
     extend: {
       colors: {
-        // Terra primary - forest green
+        // Functional Interactive Primary (refined cobalt blue for buttons, toggles, links, active states)
         primary: {
-          50: '#f3f7ef',
-          100: '#e4eddd',
-          200: '#ccdcbc',
-          300: '#abc595',
-          400: '#7fa36f',
-          500: '#4a7c59',
-          600: '#3f6a4d',
-          700: '#345740',
-          800: '#2a4635',
-          900: '#22392d',
-          950: '#111f17'
+          50: '#eff6ff',
+          100: '#dbeafe',
+          200: '#bfdbfe',
+          300: '#93c5fd',
+          400: '#60a5fa',
+          500: '#3b82f6',
+          600: '#2563eb',
+          700: '#1d4ed8',
+          800: '#1e40af',
+          900: '#1e3a8a',
+          950: '#172554'
         },
-        // Terra accent - warm amber/earth
+        // Refined Indigo/Violet Secondary Accent
         accent: {
-          50: '#fbf7ee',
-          100: '#f4ead6',
-          200: '#e7d2a9',
-          300: '#d6b574',
-          400: '#bb9146',
-          500: '#705c30',
-          600: '#5e4c28',
-          700: '#4c3e23',
-          800: '#3d321f',
-          900: '#332b1d',
-          950: '#1d160d'
+          50: '#f5f3ff',
+          100: '#ede9fe',
+          200: '#ddd6fe',
+          300: '#c4b5fd',
+          400: '#a78bfa',
+          500: '#8b5cf6',
+          600: '#7c3aed',
+          700: '#6d28d9',
+          800: '#5b21b6',
+          900: '#4c1d95',
+          950: '#2e1065'
         },
+        // Architectural Neutral Surface Tokens (backwards-compatible token names)
         terra: {
-          bg: '#faf6f0',
-          surface: '#f5f1ea',
-          sunken: '#f0ece4',
-          elevated: '#fffaf4',
-          line: '#ded5c6',
-          ink: '#2e3230',
-          muted: '#6f746a',
-          amber: '#705c30'
+          bg: '#ffffff',
+          surface: '#f7f8fa',
+          sunken: '#f1f3f6',
+          elevated: '#ffffff',
+          line: '#e4e7ee',
+          ink: '#0f172a',
+          muted: '#5b6475',
+          amber: '#d97706'
         },
-        // Warm dark mode
+        // Comfortable Layered Graphite Dark Mode (clear elevation & crisp boundaries)
         dark: {
-          50: '#f7f4ed',
-          100: '#ece6da',
-          200: '#d5cabb',
-          300: '#b6aa98',
-          400: '#8d8374',
-          500: '#6f675b',
-          600: '#575246',
-          700: '#3d463c',
-          800: '#273027',
-          900: '#1a211b',
-          950: '#101511'
+          50: '#f4f7fb',
+          100: '#e7ecf4',
+          200: '#cfd6e3',
+          300: '#a9b4c7',
+          400: '#7d89a0',
+          500: '#4d5870',
+          600: '#363f52',
+          700: '#272e3c',
+          800: '#1c212b',
+          900: '#161a22',
+          950: '#101319'
         }
       },
       opacity: {
@@ -64,42 +65,53 @@ export default {
       },
       fontFamily: {
         display: [
-          'Literata',
-          'Georgia',
-          'Songti SC',
-          'STSong',
-          'serif'
+          'Inter',
+          'PingFang SC',
+          'HarmonyOS Sans SC',
+          'Noto Sans SC',
+          '-apple-system',
+          'BlinkMacSystemFont',
+          'Microsoft YaHei',
+          'sans-serif'
         ],
         sans: [
-          'Nunito Sans',
+          'Inter',
           'PingFang SC',
-          'Hiragino Sans GB',
-          'Microsoft YaHei',
-          'system-ui',
+          'HarmonyOS Sans SC',
+          'Noto Sans SC',
           '-apple-system',
           'BlinkMacSystemFont',
           'Segoe UI',
+          'Microsoft YaHei',
           'sans-serif'
         ],
-        mono: ['ui-monospace', 'SFMono-Regular', 'Menlo', 'Monaco', 'Consolas', 'monospace']
+        mono: [
+          'JetBrains Mono',
+          'ui-monospace',
+          'SFMono-Regular',
+          'Menlo',
+          'Monaco',
+          'Consolas',
+          'monospace'
+        ]
       },
       boxShadow: {
-        glass: '0 4px 20px rgba(46, 50, 48, 0.06)',
-        'glass-sm': '0 2px 12px rgba(46, 50, 48, 0.05)',
-        glow: '0 0 0 4px rgba(74, 124, 89, 0.12)',
-        'glow-lg': '0 8px 30px rgba(74, 124, 89, 0.16)',
-        card: '0 4px 20px rgba(46, 50, 48, 0.06)',
-        'card-hover': '0 10px 32px rgba(46, 50, 48, 0.09)',
-        'inner-glow': 'inset 0 1px 0 rgba(255, 250, 244, 0.6)'
+        glass: '0 1px 2px rgba(14, 14, 17, 0.04)',
+        'glass-sm': '0 1px 2px rgba(14, 14, 17, 0.03)',
+        glow: '0 0 0 3px rgba(14, 14, 17, 0.08)',
+        'glow-lg': '0 12px 32px -12px rgba(14, 14, 17, 0.14)',
+        card: '0 1px 2px rgba(14, 14, 17, 0.04)',
+        'card-hover': '0 10px 28px -12px rgba(14, 14, 17, 0.10), 0 1px 2px rgba(14, 14, 17, 0.04)',
+        'inner-glow': 'inset 0 1px 0 rgba(255, 255, 255, 0.6)'
       },
       backgroundImage: {
         'gradient-radial': 'radial-gradient(var(--tw-gradient-stops))',
-        'gradient-primary': 'linear-gradient(135deg, #4a7c59 0%, #3f6a4d 100%)',
-        'gradient-dark': 'linear-gradient(135deg, #273027 0%, #101511 100%)',
+        'gradient-primary': 'linear-gradient(135deg, #2563eb 0%, #3b82f6 100%)',
+        'gradient-dark': 'linear-gradient(180deg, #1c212b 0%, #101319 100%)',
         'gradient-glass':
-          'linear-gradient(135deg, rgba(255,250,244,0.82) 0%, rgba(245,241,234,0.72) 100%)',
+          'linear-gradient(180deg, rgba(255,255,255,0.92) 0%, rgba(247,248,250,0.86) 100%)',
         'mesh-gradient':
-          'linear-gradient(180deg, #faf6f0 0%, #f5f1ea 100%)'
+          'linear-gradient(180deg, #ffffff 0%, #f7f8fa 100%)'
       },
       animation: {
         'fade-in': 'fadeIn 0.3s ease-out',
@@ -129,7 +141,7 @@ export default {
           '100%': { opacity: '1', transform: 'translateX(0)' }
         },
         scaleIn: {
-          '0%': { opacity: '0', transform: 'scale(0.95)' },
+          '0%': { opacity: '0', transform: 'scale(0.96)' },
           '100%': { opacity: '1', transform: 'scale(1)' }
         },
         shimmer: {
@@ -137,15 +149,15 @@ export default {
           '100%': { backgroundPosition: '200% 0' }
         },
         glow: {
-          '0%': { boxShadow: '0 0 0 4px rgba(74, 124, 89, 0.10)' },
-          '100%': { boxShadow: '0 0 0 6px rgba(74, 124, 89, 0.16)' }
+          '0%': { boxShadow: '0 0 0 3px rgba(14, 14, 17, 0.08)' },
+          '100%': { boxShadow: '0 0 0 5px rgba(14, 14, 17, 0.14)' }
         }
       },
       backdropBlur: {
         xs: '2px'
       },
       borderRadius: {
-        '4xl': '2rem'
+        '4xl': '1.25rem'
       }
     }
   },

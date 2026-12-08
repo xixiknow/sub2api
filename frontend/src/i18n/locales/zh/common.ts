@@ -195,6 +195,13 @@ export default {
     promoCodes: '优惠码',
     settings: '系统设置',
     myAccount: '我的账户',
+    adminSections: {
+      overview: '概览与监控',
+      resources: '通道与上游',
+      commerce: '用户与计费',
+      growth: '运营与增长',
+      system: '安全与系统',
+    },
     lightMode: '浅色模式',
     darkMode: '深色模式',
     collapse: '收起',

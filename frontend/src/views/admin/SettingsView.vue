@@ -7525,6 +7525,17 @@
                 />
               </div>
             </div>
+            <div class="flex items-center justify-between gap-4 border-t border-terra-line pt-5 dark:border-dark-700">
+              <div>
+                <label class="text-sm font-medium text-gray-700 dark:text-gray-300">
+                  {{ t('admin.settings.features.siteBillingMode.subscriptionEnabled') }}
+                </label>
+                <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+                  {{ t('admin.settings.features.siteBillingMode.subscriptionEnabledHint') }}
+                </p>
+              </div>
+              <Toggle v-model="mySubscriptionsEnabled" data-testid="subscription-enabled-toggle" />
+            </div>
           </div>
         </div>
 
@@ -11596,6 +11607,15 @@ const siteBillingMode = computed<SiteBillingMode>({
   get: () => resolveSiteBillingMode(form),
   set: (mode) => {
     Object.assign(form, billingModeToSettings(mode));
+  },
+});
+const mySubscriptionsEnabled = computed<boolean>({
+  get: () => form.subscription_enabled !== false,
+  set: (enabled) => {
+    form.subscription_enabled = enabled;
+    if (!enabled) {
+      form.payment_balance_disabled = false;
+    }
   },
 });
 const siteBillingModeHint = computed(() =>

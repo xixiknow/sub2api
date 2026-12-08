@@ -16,26 +16,26 @@
   <div
     v-else-if="compactHomeEnabled"
     data-testid="compact-home"
-    class="flex min-h-screen flex-col bg-gray-50 text-gray-900 dark:bg-dark-950 dark:text-white"
+    class="flex min-h-screen flex-col bg-terra-bg text-terra-ink dark:bg-dark-950 dark:text-white"
   >
-    <header class="border-b border-gray-200 px-4 py-4 sm:px-6 dark:border-dark-800">
+    <header class="border-b border-terra-line px-4 py-3.5 sm:px-6 dark:border-dark-600/80">
       <nav class="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 sm:gap-4">
-        <div class="flex min-w-0 flex-1 items-center gap-3">
+        <div class="flex min-w-0 flex-1 items-center gap-2.5">
           <img
             :src="siteLogo || '/logo.svg'"
             alt="Logo"
-            class="h-9 w-9 shrink-0 rounded-lg object-contain"
+            class="h-8 w-8 shrink-0 rounded-md border border-terra-line object-contain p-0.5 dark:border-dark-700"
           />
-          <span class="min-w-0 truncate text-base font-semibold">{{ siteName }}</span>
+          <span class="min-w-0 truncate text-[15px] font-semibold tracking-tight">{{ siteName }}</span>
         </div>
-        <div class="flex max-w-full shrink-0 flex-wrap items-center justify-end gap-2">
+        <div class="flex max-w-full shrink-0 flex-wrap items-center justify-end gap-1.5">
           <LocaleSwitcher />
           <a
             v-if="docUrl"
             :href="docUrl"
             target="_blank"
             rel="noopener noreferrer"
-            class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 dark:text-dark-400 dark:hover:bg-dark-800"
+            class="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-terra-muted hover:bg-black/[0.045] hover:text-terra-ink dark:text-dark-300 dark:hover:bg-white/[0.06] dark:hover:text-white"
             :title="t('home.viewDocs')"
           >
             <Icon name="book" size="md" />
@@ -43,23 +43,23 @@
           <router-link
             v-if="showModelPlazaEntry"
             to="/model-plaza"
-            class="flex h-10 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-sm font-medium text-gray-500 hover:bg-gray-100 hover:text-gray-700 dark:text-dark-400 dark:hover:bg-dark-800 dark:hover:text-white"
+            class="flex h-9 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-sm font-medium text-terra-muted hover:bg-black/[0.045] hover:text-terra-ink dark:text-dark-300 dark:hover:bg-white/[0.06] dark:hover:text-white"
             :title="t('nav.modelPlaza')"
           >
             <Icon name="grid" size="md" />
             <span class="hidden sm:inline">{{ t('nav.modelPlaza') }}</span>
           </router-link>
           <button
-            class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 dark:text-dark-400 dark:hover:bg-dark-800"
-            :title="isDark ? t('home.switchToLight') : t('home.switchToDark')"
-            @click="toggleTheme"
+            class="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-terra-muted hover:bg-black/[0.045] hover:text-terra-ink dark:text-dark-300 dark:hover:bg-white/[0.06] dark:hover:text-white"
+            :title="landingDark ? t('home.switchToLight') : t('home.switchToDark')"
+            @click="toggleLandingTheme"
           >
-            <Icon v-if="isDark" name="sun" size="md" />
+            <Icon v-if="landingDark" name="sun" size="md" />
             <Icon v-else name="moon" size="md" />
           </button>
           <router-link
             :to="isAuthenticated ? dashboardPath : '/login'"
-            class="inline-flex min-h-10 shrink-0 items-center justify-center rounded-lg bg-gray-900 px-4 py-2 text-sm font-medium text-white hover:bg-gray-800 dark:bg-white dark:text-gray-900 dark:hover:bg-gray-200"
+            class="btn btn-primary btn-sm ml-1 min-h-9"
           >
             {{ isAuthenticated ? t('home.dashboard') : t('home.login') }}
           </router-link>
@@ -72,294 +72,413 @@
         <img
           :src="siteLogo || '/logo.svg'"
           alt="Logo"
-          class="mx-auto mb-6 h-20 w-20 rounded-2xl object-contain"
+          class="mx-auto mb-6 h-16 w-16 rounded-lg border border-terra-line object-contain p-1.5 dark:border-dark-700"
         />
-        <h1 class="[overflow-wrap:anywhere] text-3xl font-bold md:text-4xl">{{ siteName }}</h1>
-        <p class="mt-4 whitespace-pre-wrap [overflow-wrap:anywhere] text-base text-gray-600 dark:text-dark-300">{{ siteSubtitle }}</p>
+        <h1 class="[overflow-wrap:anywhere] text-3xl font-semibold tracking-tight md:text-4xl">{{ siteName }}</h1>
+        <p class="mt-4 whitespace-pre-wrap [overflow-wrap:anywhere] text-base text-terra-muted dark:text-dark-300">{{ siteSubtitle }}</p>
         <router-link
           :to="isAuthenticated ? dashboardPath : '/login'"
-          class="mt-8 inline-flex min-h-10 items-center justify-center rounded-lg bg-primary-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-primary-700"
+          class="btn btn-primary btn-lg mt-8"
         >
           {{ isAuthenticated ? t('home.goToDashboard') : t('home.login') }}
         </router-link>
       </div>
     </main>
 
-    <footer class="min-w-0 border-t border-gray-200 px-4 py-5 text-center text-sm text-gray-500 [overflow-wrap:anywhere] sm:px-6 dark:border-dark-800 dark:text-dark-400">
+    <footer class="min-w-0 border-t border-terra-line px-4 py-5 text-center text-sm text-terra-muted [overflow-wrap:anywhere] sm:px-6 dark:border-dark-600/80 dark:text-dark-400">
       &copy; {{ currentYear }} {{ siteName }}
     </footer>
   </div>
 
-
-  <!-- Default Home Page: 星空落地页 -->
-  <div v-else class="star-home relative min-h-screen overflow-x-hidden" :class="{ dark: landingDark }">
-    <!-- 背景：星云 + 星空 -->
-    <div class="star-nebula pointer-events-none fixed inset-0" aria-hidden="true"></div>
-    <StarfieldCanvas
-      class="fixed inset-0 z-0"
-      :warp="warpLevel"
-      :zoom="heroZoom"
-      :reduced-motion="reducedMotion"
-      :links="false"
-      :light="!landingDark"
-    />
-    <ParticleField :reduced-motion="reducedMotion" :burst="particleBurst" :light="!landingDark" />
-    <div class="star-warp-flash pointer-events-none fixed inset-0 z-40" :class="{ 'is-on': warpLevel >= 1 }" aria-hidden="true"></div>
-
-    <!-- Header -->
-    <header
-      class="fixed inset-x-0 top-0 z-30 transition-all duration-300"
-      :class="headerSolid ? 'border-b border-slate-900/[0.06] bg-white/70 backdrop-blur-xl dark:border-white/[0.06] dark:bg-[#05060f]/70' : 'border-b border-transparent'"
-    >
-      <nav class="mx-auto flex h-16 max-w-6xl items-center justify-between px-5 sm:px-6">
+  <!-- Default Home Page: Pure Monochrome Full-Bleed Architectural Flagship -->
+  <div v-else class="mono-home min-h-screen" :class="{ dark: landingDark }">
+    <!-- Sticky Full-Width Header -->
+    <header class="mh-header sticky top-0 z-40">
+      <div class="mh-fluid flex h-16 items-center justify-between gap-4">
         <router-link to="/home" class="flex min-w-0 items-center gap-2.5">
-          <span class="h-9 w-9 shrink-0 overflow-hidden rounded-xl bg-slate-900/5 p-1 ring-1 ring-slate-900/10 dark:bg-white/10 dark:ring-white/15">
+          <span class="flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-md border border-[var(--mh-line)] bg-[var(--mh-surface)] p-0.5">
             <img :src="siteLogo || '/logo.svg'" alt="Logo" class="h-full w-full object-contain" />
           </span>
-          <span class="truncate text-sm font-semibold tracking-wide text-slate-900 dark:text-white/90 sm:text-base">{{ siteName }}</span>
+          <span class="truncate text-[15px] font-semibold tracking-tight text-[var(--mh-ink)]">{{ siteName }}</span>
         </router-link>
 
-        <div class="star-nav flex items-center gap-1 sm:gap-2">
-          <LocaleSwitcher />
+        <nav class="hidden items-center gap-1 md:flex">
+          <a href="#chapters" class="mh-menu-link" @click.prevent="scrollToSection('chapters')">{{ t('home.mono.nav.architecture') }}</a>
+          <a href="#integrate" class="mh-menu-link" @click.prevent="scrollToSection('integrate')">{{ t('home.mono.nav.integrate') }}</a>
+          <a href="#ecosystem" class="mh-menu-link" @click.prevent="scrollToSection('ecosystem')">{{ t('home.mono.nav.ecosystem') }}</a>
+          <router-link v-if="showModelPlazaEntry" to="/model-plaza" class="mh-menu-link">
+            {{ t('nav.modelPlaza') }}
+          </router-link>
           <a
             v-if="docUrl"
             :href="docUrl"
             target="_blank"
             rel="noopener noreferrer"
-            class="star-nav-btn"
-            :title="t('home.viewDocs')"
+            class="mh-menu-link"
           >
-            <Icon name="book" size="md" />
+            {{ t('home.docs') }}
           </a>
-          <router-link v-if="showModelPlazaEntry" to="/model-plaza" class="star-nav-btn gap-1.5" :title="t('nav.modelPlaza')">
-            <Icon name="grid" size="md" />
-            <span class="hidden text-sm sm:inline">{{ t('nav.modelPlaza') }}</span>
+        </nav>
+
+        <div class="flex shrink-0 items-center gap-1.5 sm:gap-2">
+          <LocaleSwitcher />
+          <router-link
+            v-if="showModelPlazaEntry"
+            to="/model-plaza"
+            class="mh-icon-btn md:hidden"
+            :title="t('nav.modelPlaza')"
+          >
+            <Icon name="grid" size="sm" />
           </router-link>
           <button
-            class="star-nav-btn"
+            type="button"
+            class="mh-icon-btn"
             :title="landingDark ? t('home.switchToLight') : t('home.switchToDark')"
             @click="toggleLandingTheme"
           >
-            <Icon v-if="landingDark" name="sun" size="md" />
-            <Icon v-else name="moon" size="md" />
+            <Icon v-if="landingDark" name="sun" size="sm" />
+            <Icon v-else name="moon" size="sm" />
           </button>
+
           <router-link
             v-if="isAuthenticated"
             :to="dashboardPath"
-            class="star-login group ml-2 !py-1.5 !pl-1.5"
+            class="mh-btn mh-btn-primary mh-btn-sm ml-1"
           >
-            <span class="flex h-7 w-7 items-center justify-center rounded-full bg-gradient-to-br from-amber-400 to-fuchsia-500 text-xs font-semibold text-white">
+            <span class="flex h-5 w-5 items-center justify-center rounded text-[11px] font-semibold bg-white/15 dark:bg-black/15">
               {{ userInitial }}
             </span>
             <span>{{ t('home.dashboard') }}</span>
-            <Icon name="arrowRight" size="xs" :stroke-width="2.2" class="star-login__arrow" />
           </router-link>
-          <router-link v-else to="/login" class="star-login group ml-2">
-            <span>{{ t('home.login') }}</span>
-            <Icon name="arrowRight" size="xs" :stroke-width="2.2" class="star-login__arrow" />
-          </router-link>
+          <template v-else>
+            <router-link to="/login" class="mh-btn mh-btn-ghost mh-btn-sm hidden sm:inline-flex">
+              {{ t('home.login') }}
+            </router-link>
+            <router-link to="/login" class="mh-btn mh-btn-primary mh-btn-sm">
+              {{ t('home.getStarted') }}
+            </router-link>
+          </template>
         </div>
-      </nav>
+      </div>
     </header>
 
-    <main class="relative z-10">
-      <!-- 1. Hero：左文右粒子 ST -->
-      <section data-particle-section="st" class="relative flex min-h-[100svh] items-center px-5 pb-24 pt-24 sm:px-6">
-        <div class="mx-auto grid w-full max-w-6xl items-center gap-8 lg:grid-cols-[1fr_1fr] lg:gap-6">
-          <!-- 左：文案 -->
-          <div class="order-2 text-left lg:order-1">
-            <h1 class="star-hero-title star-hero-in" style="--d: 80ms">{{ t('home.star.heroTitle') }}</h1>
+    <main>
+      <!-- ACT 1: SEAMLESS EDGE-TO-EDGE VISUAL-FIRST HERO -->
+      <section class="mh-hero relative overflow-hidden">
+        <KineticFabricCanvas :dark="landingDark" :reduced-motion="reducedMotion" :hub-x="0.56" :hub-y="0.42" />
+        <div class="mh-hero-feather pointer-events-none absolute inset-0" aria-hidden="true"></div>
 
-            <p class="star-hero-in mt-7 h-7 font-mono text-sm text-amber-700 dark:text-amber-200/90 md:text-base" style="--d: 240ms" aria-live="polite">
-              <span class="text-fuchsia-600 dark:text-fuchsia-300">✦</span> {{ typedText }}<span class="star-caret"></span>
-            </p>
+        <div class="mh-hero-inner relative z-10">
+          <div class="mh-hero-bottom">
+            <div>
+              <div class="font-mono text-xs tracking-[0.06em] text-[var(--mh-ink-3)]">
+                {{ t('home.mono.kicker') }}
+              </div>
+              <h1 class="mh-hero-h1 mt-4 whitespace-pre-line">
+                {{ t('home.mono.heroTitle') }}
+              </h1>
+              <p class="mh-hero-desc mt-5">
+                {{ t('home.mono.heroDesc') }}
+              </p>
+              <div class="mt-8 flex flex-wrap items-center gap-3">
+                <router-link :to="ctaTarget" class="mh-btn mh-btn-primary mh-btn-lg">
+                  {{ isAuthenticated ? t('home.goToDashboard') : t('home.mono.primaryCta') }}
+                </router-link>
+                <a href="#integrate" class="mh-btn mh-btn-outline mh-btn-lg" @click.prevent="scrollToSection('integrate')">
+                  {{ t('home.mono.secondaryCta') }}
+                </a>
+              </div>
+            </div>
 
-            <p class="star-hero-in mt-3 max-w-xl text-sm leading-7 text-slate-600 dark:text-slate-400 md:text-base" style="--d: 420ms">
-              {{ t('home.star.heroDesc') }}
-            </p>
-
-            <div class="star-hero-in mt-9 flex flex-wrap items-center gap-5" style="--d: 520ms">
-              <MagneticButton :href="ctaHref" size="lg" @hover="onCtaHover" @launch="launch">
-                {{ isAuthenticated ? t('home.goToDashboard') : t('home.getStarted') }}
-                <Icon name="arrowRight" size="sm" :stroke-width="2.2" />
-              </MagneticButton>
-              <MagneticButton href="#connect" variant="ghost" size="lg" @launch="scrollToSection('connect')">
-                <Icon name="terminal" size="sm" />
-                {{ t('home.star.secondary') }}
-              </MagneticButton>
+            <!-- Quiet Architectural Spec Index -->
+            <div class="mh-hero-specs">
+              <div class="mh-spec-row">
+                <span class="mh-spec-k">{{ t('home.mono.spec1Key') }}</span>
+                <span class="mh-spec-v">{{ t('home.mono.spec1Val') }}</span>
+              </div>
+              <div class="mh-spec-row">
+                <span class="mh-spec-k">{{ t('home.mono.spec2Key') }}</span>
+                <span class="mh-spec-v">{{ t('home.mono.spec2Val') }}</span>
+              </div>
+              <div class="mh-spec-row">
+                <span class="mh-spec-k">{{ t('home.mono.spec3Key') }}</span>
+                <span class="mh-spec-v">{{ t('home.mono.spec3Val') }}</span>
+              </div>
             </div>
           </div>
-
-          <!-- 右：粒子 ST（由 ParticleField 绘制） -->
-          <div class="order-1 lg:order-2">
-            <div data-particle-anchor class="mx-auto aspect-[6/5] w-full max-w-[340px] sm:max-w-[480px] lg:max-w-[640px]"></div>
-          </div>
         </div>
-
-        <button
-          type="button"
-          class="absolute bottom-8 left-1/2 hidden -translate-x-1/2 flex-col items-center gap-2 text-[11px] tracking-[0.3em] text-slate-500 transition-colors hover:text-slate-800 dark:hover:text-slate-300 sm:flex"
-          @click="scrollToSection('orbit')"
-        >
-          <span class="star-scroll-mouse"><span></span></span>
-          {{ t('home.star.scroll') }}
-        </button>
       </section>
 
-      <!-- 2. 章节 01：星图路由 -->
-      <section id="orbit" data-particle-section="orbit" class="star-chapter-section">
-        <div class="mx-auto grid w-full max-w-6xl items-center gap-10 lg:grid-cols-[1fr_1fr]">
-          <div v-reveal class="order-2 min-w-0 lg:order-1">
-            <div class="star-chapter"><span>01 / 03</span><i></i>{{ t('home.star.orbit.eyebrow') }}</div>
-            <h2 class="star-h2">{{ t('home.star.orbit.title') }}</h2>
-            <p class="mt-4 max-w-xl text-slate-600 dark:text-slate-400">{{ t('home.star.orbit.desc') }}</p>
-            <p class="mt-3 hidden text-xs tracking-wide text-amber-700/80 dark:text-amber-200/70 lg:block">✦ {{ t('home.star.orbit.hint') }}</p>
-            <ul class="mt-8 grid gap-3 sm:grid-cols-2">
-              <li
-                v-for="p in orbitProviders"
-                :key="p.key"
-                class="flex gap-3 rounded-2xl border border-slate-900/[0.08] bg-white/60 px-4 py-3 backdrop-blur-sm transition-colors hover:border-slate-900/20 dark:border-white/[0.07] dark:bg-white/[0.03] dark:hover:border-white/20"
+      <!-- ACT 2: FULL-WIDTH ARCHITECTURAL 4-COLUMN METRIC RAIL -->
+      <section v-reveal class="mh-rail-section">
+        <div class="mh-rail-grid-4">
+          <div v-for="m in metricItems" :key="m.key" class="mh-rail-cell">
+            <div class="mh-rail-num">{{ m.num }}</div>
+            <div class="mh-rail-label">{{ m.label }}</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ACT 3: FULL-WIDTH INTERACTIVE 4-CHAPTER ARCHITECTURE STAGE -->
+      <section id="chapters" class="mh-section">
+        <div class="mh-fluid">
+          <div v-reveal class="mh-sec-head-split">
+            <div>
+              <div class="mh-sec-label">{{ t('home.mono.chapters.label') }}</div>
+              <h2 class="mh-sec-h2">{{ t('home.mono.chapters.title') }}</h2>
+            </div>
+            <p class="mh-sec-p">{{ t('home.mono.chapters.desc') }}</p>
+          </div>
+
+          <div v-reveal class="mh-chapters">
+            <div class="mh-chapter-list">
+              <button
+                v-for="(ch, idx) in chapters"
+                :key="ch.key"
+                type="button"
+                class="mh-chapter-btn"
+                :class="{ active: activeChapter === idx }"
+                @click="activeChapter = idx"
               >
-                <span class="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full" :style="{ background: p.color, boxShadow: `0 0 10px ${p.color}` }"></span>
-                <div class="min-w-0">
-                  <div class="text-sm font-semibold text-slate-900 dark:text-white">{{ p.name }}</div>
-                  <div class="mt-0.5 text-xs leading-relaxed text-slate-600 dark:text-slate-400">{{ p.desc }}</div>
+                <div class="flex items-center gap-3.5">
+                  <span class="font-mono text-xs text-[var(--mh-ink-3)]">{{ ch.num }}</span>
+                  <span class="text-[15.5px] font-semibold text-[var(--mh-ink)]">{{ ch.title }}</span>
                 </div>
-              </li>
-            </ul>
-          </div>
-          <div class="order-1 lg:order-2">
-            <div data-particle-anchor class="star-anchor"></div>
+                <div class="mh-chapter-desc">{{ ch.desc }}</div>
+              </button>
+            </div>
+
+            <div class="mh-chapter-stage">
+              <!-- Chapter 0: Health Weights -->
+              <div v-if="activeChapter === 0" key="ch-0" class="mh-vis-card">
+                <div class="flex items-center justify-between gap-3">
+                  <span class="text-[14.5px] font-semibold text-[var(--mh-ink)]">{{ t('home.mono.chapters.c1PanelTitle') }}</span>
+                  <span class="mh-tag mh-tag-ok font-mono">{{ t('home.mono.chapters.c1PanelBadge') }}</span>
+                </div>
+                <div class="mt-5 space-y-4">
+                  <div>
+                    <div class="mb-1.5 flex justify-between text-[13px]">
+                      <span>us-east-claude-01</span>
+                      <span class="font-mono text-[var(--mh-ink-2)]">{{ t('home.mono.chapters.c1Row1Meta') }}</span>
+                    </div>
+                    <div class="mh-meter-track"><div class="mh-meter-fill" style="width: 94%"></div></div>
+                  </div>
+                  <div>
+                    <div class="mb-1.5 flex justify-between text-[13px]">
+                      <span>jp-tokyo-claude-02</span>
+                      <span class="font-mono text-[var(--mh-ink-2)]">{{ t('home.mono.chapters.c1Row2Meta') }}</span>
+                    </div>
+                    <div class="mh-meter-track"><div class="mh-meter-fill" style="width: 76%"></div></div>
+                  </div>
+                  <div>
+                    <div class="mb-1.5 flex justify-between text-[13px]">
+                      <span>eu-west-backup-03</span>
+                      <span class="font-mono text-[var(--mh-ink-2)]">{{ t('home.mono.chapters.c1Row3Meta') }}</span>
+                    </div>
+                    <div class="mh-meter-track"><div class="mh-meter-fill" style="width: 52%"></div></div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Chapter 1: Prompt Cache Savings -->
+              <div v-else-if="activeChapter === 1" key="ch-1" class="mh-vis-card">
+                <div class="flex items-center justify-between gap-3">
+                  <span class="text-[14.5px] font-semibold text-[var(--mh-ink)]">{{ t('home.mono.chapters.c2PanelTitle') }}</span>
+                  <span class="mh-tag font-mono">{{ t('home.mono.chapters.c2PanelBadge') }}</span>
+                </div>
+                <div class="mt-6 space-y-5">
+                  <div>
+                    <div class="mb-1.5 flex justify-between text-[13px]">
+                      <span class="text-[var(--mh-ink-2)]">{{ t('home.mono.chapters.c2Row1Label') }}</span>
+                      <span class="font-mono">{{ t('home.mono.chapters.c2Row1Val') }}</span>
+                    </div>
+                    <div class="mh-meter-track"><div class="mh-meter-fill opacity-25" style="width: 100%"></div></div>
+                  </div>
+                  <div>
+                    <div class="mb-1.5 flex justify-between text-[13px]">
+                      <strong class="font-semibold text-[var(--mh-ink)]">{{ t('home.mono.chapters.c2Row2Label') }}</strong>
+                      <strong class="font-mono font-semibold text-[var(--mh-ink)]">{{ t('home.mono.chapters.c2Row2Val') }}</strong>
+                    </div>
+                    <div class="mh-meter-track"><div class="mh-meter-fill" style="width: 19%"></div></div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Chapter 2: IQ Gallery -->
+              <div v-else-if="activeChapter === 2" key="ch-2" class="mh-vis-card">
+                <div class="mb-4 flex items-center justify-between gap-3">
+                  <span class="text-[14.5px] font-semibold text-[var(--mh-ink)]">{{ t('home.mono.chapters.c3PanelTitle') }}</span>
+                  <span class="mh-tag mh-tag-ok font-mono">{{ t('home.mono.chapters.c3PanelBadge') }}</span>
+                </div>
+                <div class="divide-y divide-[var(--mh-line)] text-[13.5px]">
+                  <div class="flex items-center justify-between gap-4 py-3">
+                    <span>{{ t('home.mono.chapters.c3Row1Label') }}</span>
+                    <strong class="font-mono">96.8 / 100</strong>
+                  </div>
+                  <div class="flex items-center justify-between gap-4 py-3">
+                    <span>{{ t('home.mono.chapters.c3Row2Label') }}</span>
+                    <strong class="font-mono">95.4 / 100</strong>
+                  </div>
+                  <div class="flex items-center justify-between gap-4 py-3">
+                    <span>{{ t('home.mono.chapters.c3Row3Label') }}</span>
+                    <strong class="font-mono">92.6 / 100</strong>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Chapter 3: 4D Token Ledger -->
+              <div v-else key="ch-3" class="mh-vis-card">
+                <div class="mb-4 flex items-center justify-between gap-3">
+                  <span class="text-[14.5px] font-semibold text-[var(--mh-ink)]">{{ t('home.mono.chapters.c4PanelTitle') }}</span>
+                  <span class="mh-tag font-mono">req_8f92c1</span>
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                  <div class="rounded-md border border-[var(--mh-line)] bg-[var(--mh-subtle)] p-3.5">
+                    <div class="text-xs text-[var(--mh-ink-3)]">Input Tokens</div>
+                    <div class="mt-1 font-mono text-lg font-semibold">4,280</div>
+                  </div>
+                  <div class="rounded-md border border-[var(--mh-line)] bg-[var(--mh-subtle)] p-3.5">
+                    <div class="text-xs text-[var(--mh-ink-3)]">Cache Read</div>
+                    <div class="mt-1 font-mono text-lg font-semibold">94,120</div>
+                  </div>
+                  <div class="rounded-md border border-[var(--mh-line)] bg-[var(--mh-subtle)] p-3.5">
+                    <div class="text-xs text-[var(--mh-ink-3)]">Output Tokens</div>
+                    <div class="mt-1 font-mono text-lg font-semibold">1,640</div>
+                  </div>
+                  <div class="rounded-md border border-[var(--mh-line)] bg-[var(--mh-subtle)] p-3.5">
+                    <div class="text-xs text-[var(--mh-ink-3)]">{{ t('home.mono.chapters.c4CostLabel') }}</div>
+                    <div class="mt-1 font-mono text-lg font-semibold">$0.0412</div>
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       </section>
 
-      <!-- 3. 能力卡片（光尘散成满屏星尘） -->
-      <section data-particle-section="scatter" class="relative px-5 py-24">
-        <div class="mx-auto max-w-6xl">
-          <div v-reveal class="mx-auto max-w-3xl text-center">
-            <span class="star-eyebrow">{{ t('home.star.features.eyebrow') }}</span>
-            <h2 class="star-h2">{{ t('home.star.features.title') }}</h2>
+      <!-- ACT 4: FULL-BLEED DEVELOPER INTEGRATION BAND -->
+      <section id="integrate" class="mh-dev-band">
+        <div v-reveal class="mh-fluid mh-dev-grid">
+          <div>
+            <div class="mh-sec-label">{{ t('home.mono.integrate.label') }}</div>
+            <h2 class="mh-sec-h2 whitespace-pre-line">{{ t('home.mono.integrate.title') }}</h2>
+            <p class="mh-sec-p mt-4">{{ t('home.mono.integrate.desc') }}</p>
+
+            <div class="mt-6 inline-flex max-w-full items-center gap-2.5 rounded-md border border-[var(--mh-line)] bg-[var(--mh-surface)] px-3.5 py-2 font-mono text-xs sm:text-[13px]">
+              <span class="shrink-0 text-[var(--mh-ink-3)]">{{ t('home.mono.integrate.baseUrlLabel') }}</span>
+              <span class="truncate font-medium text-[var(--mh-ink)]">{{ baseUrl }}</span>
+            </div>
+
+            <div class="mt-5 flex flex-wrap gap-2">
+              <span class="mh-tag font-mono">{{ t('home.mono.integrate.tag1') }}</span>
+              <span class="mh-tag font-mono">{{ t('home.mono.integrate.tag2') }}</span>
+              <span class="mh-tag font-mono">{{ t('home.mono.integrate.tag3') }}</span>
+            </div>
           </div>
-          <div class="mt-14 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
-            <div
-              v-for="(f, i) in featureCards"
-              :key="f.key"
-              v-reveal
-              :class="i === 0 ? 'md:col-span-2' : ''"
-              :style="{ '--reveal-delay': `${i * 80}ms` }"
+
+          <div class="terminal-container mh-code-shell">
+            <div class="mh-code-bar">
+              <div class="flex gap-1">
+                <button
+                  v-for="tab in codeTabs"
+                  :key="tab.key"
+                  type="button"
+                  class="mh-code-tab"
+                  :class="{ active: activeCodeTab === tab.key }"
+                  @click="activeCodeTab = tab.key"
+                >
+                  {{ tab.label }}
+                </button>
+              </div>
+              <button type="button" class="mh-code-tab" @click="copyActiveSnippet">
+                {{ copied ? t('home.star.connect.copied') : t('home.star.connect.copy') }}
+              </button>
+            </div>
+            <pre class="mh-code-body"><code><span v-for="(line, i) in currentSnippetLines" :key="`${activeCodeTab}-${i}`" :class="line.cls">{{ line.text }}
+</span></code></pre>
+          </div>
+        </div>
+      </section>
+
+      <!-- ACT 5: FULL-WIDTH 4-COLUMN ECOSYSTEM RAIL -->
+      <section id="ecosystem" class="mh-section">
+        <div class="mh-fluid">
+          <div v-reveal class="mh-sec-head-split">
+            <div>
+              <div class="mh-sec-label">{{ t('home.mono.ecosystem.label') }}</div>
+              <h2 class="mh-sec-h2">{{ t('home.mono.ecosystem.title') }}</h2>
+            </div>
+            <p class="mh-sec-p">{{ t('home.mono.ecosystem.desc') }}</p>
+          </div>
+
+          <div v-reveal class="mh-eco-rail">
+            <div v-for="item in ecosystemItems" :key="item.key" class="mh-eco-item">
+              <div>
+                <span class="font-mono text-xs text-[var(--mh-ink-3)]">{{ item.num }}</span>
+                <h3 class="mt-4 text-[17px] font-semibold tracking-tight text-[var(--mh-ink)]">{{ item.title }}</h3>
+                <p class="mt-2.5 text-sm leading-[1.75] text-[var(--mh-ink-2)]">{{ item.desc }}</p>
+              </div>
+              <router-link :to="item.to" class="mh-eco-arrow">
+                <span>{{ item.action }}</span>
+                <span aria-hidden="true">→</span>
+              </router-link>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ACT 6: SEAMLESS THEME-ADAPTIVE CLOSING BAND -->
+      <section v-reveal class="mh-closing-shell">
+        <div class="mh-closing-box">
+          <div>
+            <div class="font-mono text-xs tracking-[0.06em] text-[var(--mh-ink-3)]">
+              {{ t('home.mono.closing.label') }}
+            </div>
+            <h2 class="mt-3.5 whitespace-pre-line text-3xl font-semibold leading-[1.15] tracking-[-0.03em] text-[var(--mh-ink)] md:text-5xl">
+              {{ t('home.mono.closing.title') }}
+            </h2>
+          </div>
+          <div class="flex flex-wrap gap-3">
+            <router-link :to="ctaTarget" class="mh-btn mh-btn-primary mh-btn-lg">
+              {{ isAuthenticated ? t('home.goToDashboard') : t('home.mono.closing.primaryCta') }}
+            </router-link>
+            <router-link
+              v-if="showModelPlazaEntry"
+              to="/model-plaza"
+              class="mh-btn mh-btn-outline mh-btn-lg"
             >
-              <SpotlightCard class="h-full">
-                <div class="flex h-full flex-col">
-                  <div
-                    class="mb-5 flex h-12 w-12 items-center justify-center rounded-2xl transition-transform duration-300 group-hover:-translate-y-1 group-hover:scale-110"
-                    :style="{ background: f.gradient, boxShadow: `0 10px 30px -8px ${f.glow}` }"
-                  >
-                    <Icon :name="f.icon" size="lg" class="text-white" />
-                  </div>
-                  <h3 class="mb-2 text-lg font-semibold text-slate-900 dark:text-white">{{ f.title }}</h3>
-                  <p class="text-sm leading-relaxed text-slate-600 dark:text-slate-400">{{ f.desc }}</p>
-                  <div v-if="i === 0" class="mt-6 flex flex-wrap gap-2">
-                    <span v-for="p in orbitProviders" :key="p.key" class="star-chip !py-1 text-xs">
-                      <span class="h-2 w-2 rounded-full" :style="{ background: p.color, boxShadow: `0 0 8px ${p.color}` }"></span>
-                      {{ p.name }}
-                    </span>
-                  </div>
-                </div>
-              </SpotlightCard>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- 4. 章节 02：清晰计费 -->
-      <section data-particle-section="bars" class="star-chapter-section">
-        <div class="mx-auto grid w-full max-w-6xl items-center gap-10 lg:grid-cols-[1fr_1fr]">
-          <div v-reveal class="order-2 min-w-0 lg:order-1">
-            <div class="star-chapter"><span>02 / 03</span><i></i>{{ t('home.star.billing.eyebrow') }}</div>
-            <h2 class="star-h2">{{ t('home.star.billing.title') }}</h2>
-            <p class="mt-4 max-w-xl text-slate-600 dark:text-slate-400">{{ t('home.star.billing.desc') }}</p>
-            <ul class="mt-8 space-y-3">
-              <li v-for="pt in billingPoints" :key="pt" class="flex items-center gap-3 text-sm text-slate-700 dark:text-slate-200">
-                <span class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-amber-500/10 text-amber-700 ring-1 ring-amber-600/30 dark:bg-amber-300/10 dark:text-amber-200 dark:ring-amber-200/30">
-                  <Icon name="check" size="xs" :stroke-width="2.5" />
-                </span>
-                {{ pt }}
-              </li>
-            </ul>
-          </div>
-          <div class="order-1 lg:order-2">
-            <div data-particle-anchor class="star-anchor"></div>
-          </div>
-        </div>
-      </section>
-
-      <!-- 5. 章节 03：极速接入 -->
-      <section id="connect" data-particle-section="cursor" class="star-chapter-section">
-        <div class="mx-auto grid w-full max-w-6xl items-center gap-10 lg:grid-cols-[1.15fr_1fr]">
-          <div v-reveal class="order-2 min-w-0 lg:order-1">
-            <div class="star-chapter"><span>03 / 03</span><i></i>{{ t('home.star.connect.eyebrow') }}</div>
-            <h2 class="star-h2">{{ t('home.star.connect.title') }}</h2>
-            <p class="mt-4 max-w-xl text-slate-600 dark:text-slate-400">{{ t('home.star.connect.desc') }}</p>
-            <div class="mt-6 inline-flex max-w-full items-center gap-2 rounded-xl border border-slate-900/10 bg-white/70 px-4 py-2.5 font-mono text-sm dark:border-white/10 dark:bg-white/[0.04]">
-              <span class="shrink-0 text-slate-500">Base URL</span>
-              <span class="truncate text-amber-700 dark:text-amber-200">{{ baseUrl }}</span>
-            </div>
-            <div class="mt-6">
-              <CodeTerminal
-                :tabs="terminalTabs"
-                :copy-label="t('home.star.connect.copy')"
-                :copied-label="t('home.star.connect.copied')"
-                :reduced-motion="reducedMotion"
-              />
-            </div>
-          </div>
-          <div class="order-1 lg:order-2">
-            <div data-particle-anchor class="star-anchor"></div>
-          </div>
-        </div>
-      </section>
-
-      <!-- 6. 收尾 CTA：跃迁 -->
-      <section data-particle-section="star" class="star-chapter-section pb-32">
-        <div class="mx-auto grid w-full max-w-6xl items-center gap-10 lg:grid-cols-[1fr_1fr]">
-          <div v-reveal class="order-2 min-w-0 lg:order-1">
-            <h2 class="whitespace-pre-line text-4xl font-black leading-tight tracking-tight text-slate-900 dark:text-white md:text-6xl">{{ t('home.star.cta.title') }}</h2>
-            <p class="mt-5 max-w-lg text-lg text-slate-600 dark:text-slate-300">{{ t('home.star.cta.desc') }}</p>
-            <div class="mt-10">
-              <MagneticButton :href="ctaHref" size="lg" @hover="onCtaHover" @launch="launch">
-                {{ isAuthenticated ? t('home.goToDashboard') : t('home.getStarted') }}
-                <Icon name="arrowRight" size="sm" :stroke-width="2.2" />
-              </MagneticButton>
-            </div>
-          </div>
-          <div class="order-1 lg:order-2">
-            <div data-particle-anchor class="star-anchor"></div>
+              {{ t('nav.modelPlaza') }}
+            </router-link>
+            <a
+              v-else-if="docUrl"
+              :href="docUrl"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="mh-btn mh-btn-outline mh-btn-lg"
+            >
+              {{ t('home.docs') }}
+            </a>
           </div>
         </div>
       </section>
     </main>
 
     <!-- Footer -->
-    <footer class="relative z-10 border-t border-slate-900/[0.06] px-6 py-8 dark:border-white/[0.06]">
-      <div class="mx-auto flex max-w-6xl flex-col items-center justify-between gap-4 text-center sm:flex-row sm:text-left">
-        <p class="text-sm text-slate-500">
+    <footer class="mh-footer">
+      <div class="mh-fluid flex flex-col items-center justify-between gap-4 sm:flex-row">
+        <div class="flex items-center gap-2 text-sm font-semibold text-[var(--mh-ink)]">
+          <img :src="siteLogo || '/logo.svg'" alt="Logo" class="h-5 w-5 rounded object-contain" />
+          <span>{{ siteName }}</span>
+        </div>
+        <div class="flex flex-wrap items-center justify-center gap-6 text-[13px] text-[var(--mh-ink-3)]">
+          <a href="#chapters" class="hover:text-[var(--mh-ink)]" @click.prevent="scrollToSection('chapters')">{{ t('home.mono.nav.architecture') }}</a>
+          <a href="#integrate" class="hover:text-[var(--mh-ink)]" @click.prevent="scrollToSection('integrate')">{{ t('home.mono.nav.integrate') }}</a>
+          <a v-if="docUrl" :href="docUrl" target="_blank" rel="noopener noreferrer" class="hover:text-[var(--mh-ink)]">{{ t('home.docs') }}</a>
+          <a :href="githubUrl" target="_blank" rel="noopener noreferrer" class="hover:text-[var(--mh-ink)]">GitHub</a>
+        </div>
+        <p class="font-mono text-xs text-[var(--mh-ink-3)]">
           &copy; {{ currentYear }} {{ siteName }}. {{ t('home.footer.allRightsReserved') }}
         </p>
-        <div class="flex items-center gap-5">
-          <a
-            v-if="docUrl"
-            :href="docUrl"
-            target="_blank"
-            rel="noopener noreferrer"
-            class="text-sm text-slate-500 transition-colors hover:text-slate-900 dark:hover:text-white"
-          >
-            {{ t('home.docs') }}
-          </a>
-          <a :href="githubUrl" target="_blank" rel="noopener noreferrer" class="text-sm text-slate-500 transition-colors hover:text-slate-900 dark:hover:text-white">
-            GitHub
-          </a>
-        </div>
       </div>
     </footer>
   </div>
@@ -367,17 +486,11 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, onBeforeUnmount, type Directive } from 'vue'
-import { useRouter } from 'vue-router'
-import { usePreferredReducedMotion, useWindowScroll, useWindowSize } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore, useAppStore } from '@/stores'
 import LocaleSwitcher from '@/components/common/LocaleSwitcher.vue'
 import Icon from '@/components/icons/Icon.vue'
-import StarfieldCanvas from '@/components/home/StarfieldCanvas.vue'
-import MagneticButton from '@/components/home/MagneticButton.vue'
-import SpotlightCard from '@/components/home/SpotlightCard.vue'
-import CodeTerminal, { type TerminalTab } from '@/components/home/CodeTerminal.vue'
-import ParticleField from '@/components/home/ParticleField.vue'
+import KineticFabricCanvas from '@/components/home/KineticFabricCanvas.vue'
 import { useLandingTheme } from '@/composables/useLandingTheme'
 import { sanitizeUrl } from '@/utils/url'
 import { FeatureFlags, isFeatureFlagEnabled } from '@/utils/featureFlags'
@@ -386,8 +499,9 @@ const { t } = useI18n()
 
 const authStore = useAuthStore()
 const appStore = useAppStore()
+const { landingDark, toggleLandingTheme } = useLandingTheme()
 
-// Site settings - directly from appStore (already initialized from injected config)
+// Public site settings
 const siteName = computed(() => appStore.cachedPublicSettings?.site_name || appStore.siteName || 'Sub2API')
 const siteLogo = computed(() => sanitizeUrl(appStore.cachedPublicSettings?.site_logo || appStore.siteLogo || '', { allowRelative: true, allowDataUrl: true }))
 const siteSubtitle = computed(() => appStore.cachedPublicSettings?.site_subtitle || 'AI API Gateway Platform')
@@ -397,249 +511,176 @@ const hasHomeContent = computed(() => homeContent.value.trim().length > 0)
 const compactHomeEnabled = computed(() => appStore.cachedPublicSettings?.compact_home_enabled === true)
 const modelPlazaEnabled = computed(() => isFeatureFlagEnabled(FeatureFlags.modelPlaza))
 
-// Check if homeContent is a URL (for iframe display)
 const isHomeContentUrl = computed(() => {
   const content = homeContent.value.trim()
   return content.startsWith('http://') || content.startsWith('https://')
 })
 
-// Theme
-const isDark = ref(document.documentElement.classList.contains('dark'))
-
-// GitHub URL
 const githubUrl = 'https://github.com/Wei-Shaw/sub2api'
 
 // Auth state
 const isAuthenticated = computed(() => authStore.isAuthenticated)
 const modelPlazaRequiresAuth = computed(
-  () => appStore.cachedPublicSettings?.model_plaza_require_auth === true,
+  () => appStore.cachedPublicSettings?.model_plaza_require_auth === true
 )
 const showModelPlazaEntry = computed(
-  () => modelPlazaEnabled.value && (isAuthenticated.value || !modelPlazaRequiresAuth.value),
+  () => modelPlazaEnabled.value && (isAuthenticated.value || !modelPlazaRequiresAuth.value)
 )
 const isAdmin = computed(() => authStore.isAdmin)
-const dashboardPath = computed(() => isAdmin.value ? '/admin/dashboard' : '/dashboard')
+const dashboardPath = computed(() => (isAdmin.value ? '/admin/dashboard' : '/dashboard'))
+const ctaTarget = computed(() => (isAuthenticated.value ? dashboardPath.value : '/login'))
 const userInitial = computed(() => {
   const user = authStore.user
   if (!user || !user.email) return ''
   return user.email.charAt(0).toUpperCase()
 })
 
-// Current year for footer
 const currentYear = computed(() => new Date().getFullYear())
-
-// Toggle theme
-function toggleTheme() {
-  isDark.value = !isDark.value
-  document.documentElement.classList.toggle('dark', isDark.value)
-  localStorage.setItem('theme', isDark.value ? 'dark' : 'light')
-}
-
-// Initialize theme
-function initTheme() {
-  const savedTheme = localStorage.getItem('theme')
-  if (
-    savedTheme === 'dark' ||
-    (!savedTheme && window.matchMedia('(prefers-color-scheme: dark)').matches)
-  ) {
-    isDark.value = true
-    document.documentElement.classList.add('dark')
-  }
+const reducedMotion = ref(false)
+let motionMediaQuery: MediaQueryList | null = null
+const onMotionChange = (event: MediaQueryListEvent) => {
+  reducedMotion.value = event.matches
 }
 
 onMounted(() => {
-  initTheme()
-
-  // Check auth state
+  if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+    motionMediaQuery = window.matchMedia('(prefers-reduced-motion: reduce)')
+    reducedMotion.value = Boolean(motionMediaQuery?.matches)
+    if (typeof motionMediaQuery?.addEventListener === 'function') {
+      motionMediaQuery.addEventListener('change', onMotionChange)
+    }
+  }
   authStore.checkAuth()
-
-  // Ensure public settings are loaded (will use cache if already loaded from injected config)
   if (!appStore.publicSettingsLoaded) {
     appStore.fetchPublicSettings()
   }
 })
 
-// ==================== 星空落地页 ====================
-const router = useRouter()
-const { landingDark, toggleLandingTheme } = useLandingTheme()
-const reducedMotionPref = usePreferredReducedMotion()
-const reducedMotion = computed(() => reducedMotionPref.value === 'reduce')
-
-const { y: scrollY } = useWindowScroll()
-const { height: winHeight } = useWindowSize()
-const heroZoom = computed(() => Math.min(1, scrollY.value / Math.max(1, winHeight.value)))
-const headerSolid = computed(() => scrollY.value > 24)
-
-// 跃迁：悬停主按钮时星星缓缓向外漂移，点击后全速跃迁再跳转
-const warpLevel = ref(0)
-const particleBurst = ref(0)
-const ctaTarget = computed(() => (isAuthenticated.value ? dashboardPath.value : '/login'))
-const ctaHref = computed(() => router.resolve(ctaTarget.value).href)
-let launchTimer: ReturnType<typeof setTimeout> | null = null
-
-function onCtaHover(hovering: boolean) {
-  if (warpLevel.value >= 1 || reducedMotion.value) return
-  warpLevel.value = hovering ? 0.12 : 0
-}
-
-function launch() {
-  if (reducedMotion.value) {
-    router.push(ctaTarget.value)
-    return
-  }
-  warpLevel.value = 1
-  particleBurst.value++
-  launchTimer = setTimeout(() => router.push(ctaTarget.value), 780)
-}
-
 function scrollToSection(id: string) {
   document.getElementById(id)?.scrollIntoView({ behavior: reducedMotion.value ? 'auto' : 'smooth' })
 }
 
-// Hero 打字机副标题
-const typedPhrases = computed(() => [t('home.star.typed1'), t('home.star.typed2'), t('home.star.typed3')])
-const typedText = ref('')
-let typeTimer: ReturnType<typeof setTimeout> | null = null
-let phraseIndex = 0
-let charIndex = 0
-let deleting = false
+// Metrics strip
+const metricItems = computed(() => [
+  { key: 'm1', num: t('home.mono.metrics.m1Num'), label: t('home.mono.metrics.m1Label') },
+  { key: 'm2', num: t('home.mono.metrics.m2Num'), label: t('home.mono.metrics.m2Label') },
+  { key: 'm3', num: t('home.mono.metrics.m3Num'), label: t('home.mono.metrics.m3Label') },
+  { key: 'm4', num: t('home.mono.metrics.m4Num'), label: t('home.mono.metrics.m4Label') }
+])
 
-function typeTick() {
-  const phrase = typedPhrases.value[phraseIndex % typedPhrases.value.length]
-  if (reducedMotion.value) {
-    typedText.value = phrase
-    return
+// Interactive 4-chapter stage
+const activeChapter = ref(0)
+const chapters = computed(() => [
+  { key: 'routing', num: '01', title: t('home.mono.chapters.c1Title'), desc: t('home.mono.chapters.c1Desc') },
+  { key: 'cache', num: '02', title: t('home.mono.chapters.c2Title'), desc: t('home.mono.chapters.c2Desc') },
+  { key: 'iq', num: '03', title: t('home.mono.chapters.c3Title'), desc: t('home.mono.chapters.c3Desc') },
+  { key: 'ledger', num: '04', title: t('home.mono.chapters.c4Title'), desc: t('home.mono.chapters.c4Desc') }
+])
+
+// Integration code tabs
+const baseUrl = typeof window !== 'undefined' ? window.location.origin : 'https://api.example.com'
+const activeCodeTab = ref<'claude' | 'python' | 'curl'>('claude')
+const copied = ref(false)
+let copyTimer: ReturnType<typeof setTimeout> | null = null
+
+const codeTabs = [
+  { key: 'claude' as const, label: 'Claude Code' },
+  { key: 'python' as const, label: 'Python SDK' },
+  { key: 'curl' as const, label: 'cURL' }
+]
+
+const currentSnippetLines = computed(() => {
+  if (activeCodeTab.value === 'claude') {
+    return [
+      { text: t('home.star.connect.ccComment'), cls: 'mh-c-dim' },
+      { text: `export ANTHROPIC_BASE_URL="${baseUrl}"`, cls: 'mh-c-hi' },
+      { text: 'export ANTHROPIC_AUTH_TOKEN="sk-..."', cls: 'mh-c-hi' },
+      { text: '', cls: '' },
+      { text: '$ claude', cls: '' },
+      { text: `✓ Connected · ${siteName.value}`, cls: 'mh-c-ok' }
+    ]
   }
-  if (!deleting) {
-    charIndex++
-    typedText.value = phrase.slice(0, charIndex)
-    if (charIndex >= phrase.length) {
-      deleting = true
-      typeTimer = setTimeout(typeTick, 2200)
-      return
-    }
-    typeTimer = setTimeout(typeTick, 70)
-  } else {
-    charIndex--
-    typedText.value = phrase.slice(0, charIndex)
-    if (charIndex <= 0) {
-      deleting = false
-      phraseIndex++
-      typeTimer = setTimeout(typeTick, 400)
-      return
-    }
-    typeTimer = setTimeout(typeTick, 28)
+  if (activeCodeTab.value === 'python') {
+    return [
+      { text: 'from openai import OpenAI', cls: '' },
+      { text: '', cls: '' },
+      { text: 'client = OpenAI(', cls: '' },
+      { text: `    base_url="${baseUrl}/v1",`, cls: 'mh-c-hi' },
+      { text: '    api_key="sk-...",', cls: 'mh-c-hi' },
+      { text: ')', cls: '' },
+      { text: 'resp = client.responses.create(model="gpt-5", input="Hello")', cls: '' },
+      { text: 'print(resp.output_text)', cls: '' }
+    ]
   }
+  return [
+    { text: `curl ${baseUrl}/v1/messages \\`, cls: 'mh-c-hi' },
+    { text: '  -H "x-api-key: $API_KEY" \\', cls: '' },
+    { text: '  -H "anthropic-version: 2023-06-01" \\', cls: '' },
+    { text: '  -H "content-type: application/json" \\', cls: '' },
+    { text: '  -d \'{"model":"claude-sonnet-4-5","max_tokens":512,"messages":[{"role":"user","content":"Hello"}]}\'', cls: '' }
+  ]
+})
+
+function copyActiveSnippet() {
+  const raw = currentSnippetLines.value.map((l) => l.text).join('\n')
+  navigator.clipboard?.writeText(raw)
+  copied.value = true
+  if (copyTimer) clearTimeout(copyTimer)
+  copyTimer = setTimeout(() => {
+    copied.value = false
+  }, 1500)
 }
 
-const orbitProviders = computed(() => [
-  { key: 'claude', name: t('home.providers.claude'), letter: 'C', color: '#f97316', desc: t('home.star.orbit.claudeDesc') },
-  { key: 'gpt', name: 'GPT', letter: 'G', color: '#10b981', desc: t('home.star.orbit.gptDesc') },
-  { key: 'gemini', name: t('home.providers.gemini'), letter: 'G', color: '#3b82f6', desc: t('home.star.orbit.geminiDesc') },
-  { key: 'antigravity', name: t('home.providers.antigravity'), letter: 'A', color: '#ec4899', desc: t('home.star.orbit.antigravityDesc') }
-])
-
-const featureCards = computed(() => [
+// Ecosystem 4-column rail
+const ecosystemItems = computed(() => [
   {
-    key: 'gateway',
-    icon: 'key' as const,
-    title: t('home.star.features.gateway'),
-    desc: t('home.star.features.gatewayDesc'),
-    gradient: 'linear-gradient(135deg,#f59e0b,#d946ef)',
-    glow: 'rgba(217,70,239,0.6)'
+    key: 'status',
+    num: '01',
+    title: t('home.mono.ecosystem.e1Title'),
+    desc: t('home.mono.ecosystem.e1Desc'),
+    action: t('home.mono.ecosystem.e1Action'),
+    to: isAuthenticated.value ? '/channel-status' : '/login'
   },
   {
-    key: 'pool',
-    icon: 'server' as const,
-    title: t('home.star.features.pool'),
-    desc: t('home.star.features.poolDesc'),
-    gradient: 'linear-gradient(135deg,#6366f1,#22d3ee)',
-    glow: 'rgba(99,102,241,0.6)'
+    key: 'plaza',
+    num: '02',
+    title: t('home.mono.ecosystem.e2Title'),
+    desc: t('home.mono.ecosystem.e2Desc'),
+    action: t('home.mono.ecosystem.e2Action'),
+    to: showModelPlazaEntry.value ? '/model-plaza' : '/login'
   },
   {
-    key: 'billing',
-    icon: 'chart' as const,
-    title: t('home.star.features.billing'),
-    desc: t('home.star.features.billingDesc'),
-    gradient: 'linear-gradient(135deg,#10b981,#84cc16)',
-    glow: 'rgba(16,185,129,0.55)'
+    key: 'workbench',
+    num: '03',
+    title: t('home.mono.ecosystem.e3Title'),
+    desc: t('home.mono.ecosystem.e3Desc'),
+    action: t('home.mono.ecosystem.e3Action'),
+    to: ctaTarget.value
   },
   {
-    key: 'sticky',
-    icon: 'shield' as const,
-    title: t('home.star.features.sticky'),
-    desc: t('home.star.features.stickyDesc'),
-    gradient: 'linear-gradient(135deg,#ec4899,#f97316)',
-    glow: 'rgba(236,72,153,0.55)'
-  },
-  {
-    key: 'compat',
-    icon: 'globe' as const,
-    title: t('home.star.features.compat'),
-    desc: t('home.star.features.compatDesc'),
-    gradient: 'linear-gradient(135deg,#3b82f6,#a855f7)',
-    glow: 'rgba(59,130,246,0.55)'
+    key: 'affiliate',
+    num: '04',
+    title: t('home.mono.ecosystem.e4Title'),
+    desc: t('home.mono.ecosystem.e4Desc'),
+    action: t('home.mono.ecosystem.e4Action'),
+    to: isAuthenticated.value ? '/affiliate' : '/login'
   }
 ])
 
-const billingPoints = computed(() => [t('home.star.billing.point1'), t('home.star.billing.point2'), t('home.star.billing.point3')])
-
-const baseUrl = window.location.origin
-const terminalTabs = computed<TerminalTab[]>(() => [
-  {
-    key: 'curl',
-    label: 'cURL',
-    lines: [
-      { text: `$ curl ${baseUrl}/v1/messages \\` },
-      { text: '    -H "x-api-key: $API_KEY" \\' },
-      { text: '    -H "content-type: application/json" \\' },
-      { text: `    -d '{"model":"claude-sonnet-4-5","max_tokens":256,` },
-      { text: `         "messages":[{"role":"user","content":"Hello, stars"}]}'` },
-      { text: '' },
-      { text: '200 OK  ✦ routed to the healthiest upstream', kind: 'out' }
-    ]
-  },
-  {
-    key: 'python',
-    label: 'Python',
-    lines: [
-      { text: 'from openai import OpenAI' },
-      { text: '' },
-      { text: `client = OpenAI(base_url="${baseUrl}/v1", api_key="sk-...")` },
-      { text: 'resp = client.chat.completions.create(' },
-      { text: '    model="gpt-5",' },
-      { text: '    messages=[{"role": "user", "content": "Hello, stars"}],' },
-      { text: ')' },
-      { text: 'print(resp.choices[0].message.content)' }
-    ]
-  },
-  {
-    key: 'claude-code',
-    label: 'Claude Code',
-    lines: [
-      { text: t('home.star.connect.ccComment') },
-      { text: `$ export ANTHROPIC_BASE_URL=${baseUrl}` },
-      { text: '$ export ANTHROPIC_AUTH_TOKEN=sk-...' },
-      { text: '$ claude' },
-      { text: '' },
-      { text: `✦ Welcome to Claude Code — powered by ${siteName.value}`, kind: 'out' }
-    ]
-  }
-])
-
-// 滚动进入视口时淡入上浮
+// Scroll-reveal directive (SSR / jsdom safe)
 const revealObservers = new WeakMap<HTMLElement, IntersectionObserver>()
 const vReveal: Directive<HTMLElement> = {
   mounted(el) {
-    el.classList.add('star-reveal')
+    if (typeof IntersectionObserver === 'undefined') return
+    el.classList.add('mh-reveal')
     const io = new IntersectionObserver(
       (entries) => {
         if (entries.some((e) => e.isIntersecting)) {
-          el.classList.add('is-visible')
+          el.classList.add('is-in')
           io.disconnect()
         }
       },
-      { threshold: 0.12 }
+      { threshold: 0.1 }
     )
     io.observe(el)
     revealObservers.set(el, io)
@@ -649,380 +690,622 @@ const vReveal: Directive<HTMLElement> = {
   }
 }
 
-onMounted(() => {
-  typeTimer = setTimeout(typeTick, 900)
-})
-
 onBeforeUnmount(() => {
-  if (typeTimer) clearTimeout(typeTimer)
-  if (launchTimer) clearTimeout(launchTimer)
+  if (copyTimer) clearTimeout(copyTimer)
+  if (motionMediaQuery && typeof motionMediaQuery.removeEventListener === 'function') {
+    motionMediaQuery.removeEventListener('change', onMotionChange)
+  }
 })
 </script>
 
 <style scoped>
-/* ==================== 星空落地页 ==================== */
-/* 主题变量：默认亮色，.dark 覆盖为深色。SpotlightCard / MagneticButton 也读取这些变量 */
-.star-home {
-  --sh-bg: #f8f6f1;
-  --sh-fg: #0f172a;
-  --sh-nav: rgba(51, 65, 85, 0.85);
-  --sh-nav-hover-bg: rgba(15, 23, 42, 0.06);
-  --sh-line: rgba(15, 23, 42, 0.16);
-  --sh-line-soft: rgba(15, 23, 42, 0.1);
-  --sh-surface: rgba(255, 255, 255, 0.65);
-  --sh-surface-hover: rgba(255, 255, 255, 0.95);
-  --sh-accent: #b45309;
-  --sh-caret: #d97706;
-  --sh-chip-fg: #334155;
-  --sh-chapter: rgba(71, 85, 105, 0.9);
-  --sh-title-grad: linear-gradient(180deg, #0f172a 45%, #6d28d9 100%);
-  --sh-h2-grad: linear-gradient(180deg, #0f172a 40%, #7c3aed);
-  --sh-login-hover-border: rgba(180, 83, 9, 0.45);
-  --sh-login-glow: rgba(217, 119, 6, 0.22);
-  --sh-card-bg: linear-gradient(160deg, rgba(255, 255, 255, 0.88), rgba(255, 255, 255, 0.62));
-  --sh-card-border: rgba(15, 23, 42, 0.08);
-  --sh-card-shadow: 0 18px 40px -26px rgba(30, 27, 75, 0.3);
-  --sh-spot: rgba(124, 58, 237, 0.1);
-  --sh-ghost-fg: #1e293b;
-  --sh-ghost-bg: rgba(255, 255, 255, 0.6);
-  --sh-ghost-border: rgba(15, 23, 42, 0.15);
-  --sh-ghost-bg-hover: #ffffff;
-  --sh-ghost-border-hover: rgba(180, 83, 9, 0.45);
-  background: var(--sh-bg);
-  color: var(--sh-fg);
+.mono-home {
+  --mh-bg: #ffffff;
+  --mh-subtle: #f7f7f9;
+  --mh-muted: #efefef;
+  --mh-surface: #ffffff;
+  --mh-glass: rgba(255, 255, 255, 0.86);
+  --mh-ink: #0e0e11;
+  --mh-ink-2: #52525b;
+  --mh-ink-3: #8c8c96;
+  --mh-line: #e7e7ec;
+  --mh-line-strong: #d2d2da;
+  --mh-hover: rgba(14, 14, 17, 0.045);
+  --mh-btn-bg: #2563eb;
+  --mh-btn-hover: #1d4ed8;
+  --mh-btn-fg: #ffffff;
+  --mh-ok: #15803d;
+  --mh-ok-bg: rgba(21, 128, 61, 0.09);
+  --mh-gutter: clamp(20px, 2.6vw, 44px);
+  background: var(--mh-bg);
+  color: var(--mh-ink);
   color-scheme: light;
 }
 
-.star-home.dark {
-  --sh-bg: #04050d;
-  --sh-fg: #ffffff;
-  --sh-nav: rgba(203, 213, 225, 0.8);
-  --sh-nav-hover-bg: rgba(255, 255, 255, 0.08);
-  --sh-line: rgba(255, 255, 255, 0.18);
-  --sh-line-soft: rgba(255, 255, 255, 0.1);
-  --sh-surface: rgba(255, 255, 255, 0.04);
-  --sh-surface-hover: rgba(255, 255, 255, 0.08);
-  --sh-accent: #fcd34d;
-  --sh-caret: #fde68a;
-  --sh-chip-fg: rgba(226, 232, 240, 0.9);
-  --sh-chapter: rgba(203, 213, 225, 0.75);
-  --sh-title-grad: linear-gradient(180deg, #ffffff 45%, #c4b5fd 100%);
-  --sh-h2-grad: linear-gradient(180deg, #ffffff 40%, rgba(196, 181, 253, 0.85));
-  --sh-login-hover-border: rgba(253, 230, 138, 0.55);
-  --sh-login-glow: rgba(253, 230, 138, 0.45);
-  --sh-card-bg: linear-gradient(160deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.015));
-  --sh-card-border: rgba(255, 255, 255, 0.08);
-  --sh-card-shadow: none;
-  --sh-spot: rgba(167, 139, 250, 0.16);
-  --sh-ghost-fg: rgba(226, 232, 240, 0.95);
-  --sh-ghost-bg: rgba(255, 255, 255, 0.04);
-  --sh-ghost-border: rgba(255, 255, 255, 0.14);
-  --sh-ghost-bg-hover: rgba(255, 255, 255, 0.09);
-  --sh-ghost-border-hover: rgba(253, 230, 138, 0.45);
+.mono-home.dark {
+  --mh-bg: #101319;
+  --mh-subtle: #161a22;
+  --mh-muted: #232936;
+  --mh-surface: #1c212b;
+  --mh-glass: rgba(16, 19, 25, 0.88);
+  --mh-ink: #eef2f8;
+  --mh-ink-2: #a9b4c7;
+  --mh-ink-3: #7d89a0;
+  --mh-line: rgba(210, 222, 244, 0.14);
+  --mh-line-strong: rgba(210, 222, 244, 0.28);
+  --mh-hover: rgba(255, 255, 255, 0.065);
+  --mh-btn-bg: #2563eb;
+  --mh-btn-hover: #3b82f6;
+  --mh-btn-fg: #ffffff;
+  --mh-ok: #4ade80;
+  --mh-ok-bg: rgba(74, 222, 128, 0.14);
   color-scheme: dark;
 }
 
-.star-nebula {
-  /* 亮色：晨光般的暖白底与淡彩晕染 */
-  background:
-    radial-gradient(ellipse 60% 45% at 15% 10%, rgba(251, 191, 36, 0.2), transparent 70%),
-    radial-gradient(ellipse 55% 50% at 85% 15%, rgba(167, 139, 250, 0.22), transparent 70%),
-    radial-gradient(ellipse 70% 50% at 50% 100%, rgba(244, 114, 182, 0.14), transparent 70%),
-    radial-gradient(ellipse 40% 35% at 70% 55%, rgba(56, 189, 248, 0.1), transparent 70%),
-    linear-gradient(180deg, #fbf8f2 0%, #f6f3ff 50%, #f8fafc 100%);
-  animation: nebula-drift 26s ease-in-out infinite alternate;
-}
-
-.star-home.dark .star-nebula {
-  background:
-    radial-gradient(ellipse 60% 45% at 15% 10%, rgba(245, 158, 11, 0.13), transparent 70%),
-    radial-gradient(ellipse 55% 50% at 85% 15%, rgba(99, 102, 241, 0.22), transparent 70%),
-    radial-gradient(ellipse 70% 50% at 50% 100%, rgba(217, 70, 239, 0.16), transparent 70%),
-    radial-gradient(ellipse 40% 35% at 70% 55%, rgba(34, 211, 238, 0.07), transparent 70%),
-    linear-gradient(180deg, #04050d 0%, #070818 50%, #05060f 100%);
-}
-
-@keyframes nebula-drift {
-  0% {
-    transform: scale(1) translate3d(0, 0, 0);
-    filter: hue-rotate(0deg);
-  }
-  100% {
-    transform: scale(1.08) translate3d(-1.5%, 1%, 0);
-    filter: hue-rotate(-18deg);
-  }
-}
-
-/* 跃迁结束的白光闪 */
-.star-warp-flash {
-  background: radial-gradient(circle at 50% 50%, rgba(255, 255, 255, 0.95), rgba(253, 230, 138, 0.4) 30%, transparent 70%);
-  opacity: 0;
-  transition: opacity 0.3s ease;
-}
-
-.star-warp-flash.is-on {
-  animation: warp-flash 0.8s ease-in forwards;
-}
-
-@keyframes warp-flash {
-  0%,
-  55% {
-    opacity: 0;
-  }
-  100% {
-    opacity: 1;
-  }
-}
-
-/* Header 按钮 */
-.star-nav-btn {
-  display: inline-flex;
-  align-items: center;
-  border-radius: 0.6rem;
-  padding: 0.5rem;
-  color: var(--sh-nav);
-  transition:
-    color 0.2s ease,
-    background-color 0.2s ease;
-}
-
-.star-nav-btn:hover {
-  color: var(--sh-fg);
-  background: var(--sh-nav-hover-bg);
-}
-
-.star-nav :deep(button) {
-  color: var(--sh-nav);
-}
-
-/* 顶栏登录 / 控制台按钮 */
-.star-login {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5rem;
-  border-radius: 9999px;
-  border: 1px solid var(--sh-line);
-  background: var(--sh-surface);
-  padding: 0.5rem 0.95rem 0.5rem 1.15rem;
-  font-size: 0.85rem;
-  font-weight: 500;
-  color: var(--sh-fg);
-  backdrop-filter: blur(10px);
-  transition:
-    border-color 0.25s ease,
-    background-color 0.25s ease,
-    box-shadow 0.25s ease;
-}
-
-.star-login:hover {
-  border-color: var(--sh-login-hover-border);
-  background: var(--sh-surface-hover);
-  box-shadow: 0 0 24px -6px var(--sh-login-glow);
-}
-
-.star-login__arrow {
-  transform: rotate(-45deg);
-  opacity: 0.75;
-  transition:
-    transform 0.25s ease,
-    opacity 0.25s ease;
-}
-
-.star-login:hover .star-login__arrow {
-  transform: rotate(-45deg) translateX(2px);
-  opacity: 1;
-}
-
-/* Hero */
-.star-hero-title {
-  white-space: pre-line;
-  font-size: clamp(2.3rem, 4vw, 3.6rem);
-  font-weight: 800;
-  line-height: 1.12;
-  letter-spacing: -0.025em;
-  background: var(--sh-title-grad);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
-
-.star-hero-in {
-  animation: hero-in 1s cubic-bezier(0.2, 0.8, 0.2, 1) both;
-  animation-delay: var(--d, 0ms);
-}
-
-@keyframes hero-in {
-  from {
-    opacity: 0;
-    transform: translateY(24px);
-    filter: blur(8px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-    filter: blur(0);
-  }
-}
-
-.star-caret {
-  display: inline-block;
-  width: 2px;
-  height: 1.1em;
-  margin-left: 3px;
-  vertical-align: -0.18em;
-  background: var(--sh-caret);
-  animation: caret-blink 1s step-end infinite;
-}
-
-@keyframes caret-blink {
-  50% {
-    opacity: 0;
-  }
-}
-
-.star-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5rem;
-  border-radius: 9999px;
-  border: 1px solid var(--sh-line-soft);
-  background: var(--sh-surface);
-  padding: 0.5rem 1rem;
-  font-size: 0.85rem;
-  color: var(--sh-chip-fg);
-  backdrop-filter: blur(8px);
-}
-
-.star-scroll-mouse {
-  position: relative;
-  display: block;
-  width: 22px;
-  height: 34px;
-  border-radius: 9999px;
-  border: 1.5px solid var(--sh-line);
-}
-
-.star-scroll-mouse span {
-  position: absolute;
-  left: 50%;
-  top: 6px;
-  width: 3px;
-  height: 7px;
-  margin-left: -1.5px;
-  border-radius: 9999px;
-  background: var(--sh-caret);
-  animation: mouse-wheel 1.8s ease-in-out infinite;
-}
-
-@keyframes mouse-wheel {
-  0% {
-    opacity: 0;
-    transform: translateY(-2px);
-  }
-  30% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-    transform: translateY(12px);
-  }
-}
-
-/* 区块标题 */
-.star-eyebrow {
-  display: inline-block;
-  font-size: 0.75rem;
-  font-weight: 700;
-  letter-spacing: 0.3em;
-  text-transform: uppercase;
-  color: var(--sh-accent);
-}
-
-.star-h2 {
-  white-space: pre-line;
-  margin-top: 0.9rem;
-  font-size: clamp(1.9rem, 4.2vw, 3.2rem);
-  font-weight: 900;
-  line-height: 1.15;
-  letter-spacing: -0.02em;
-  background: var(--sh-h2-grad);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
-
-/* 滚动淡入 */
-.star-reveal {
-  opacity: 0;
-  transform: translateY(36px);
-  transition:
-    opacity 0.9s cubic-bezier(0.2, 0.8, 0.2, 1),
-    transform 0.9s cubic-bezier(0.2, 0.8, 0.2, 1);
-  transition-delay: var(--reveal-delay, 0ms);
-}
-
-.star-reveal.is-visible {
-  opacity: 1;
-  transform: none;
-}
-
-.star-chapter-section {
-  position: relative;
-  display: flex;
-  min-height: 92svh;
-  align-items: center;
-  scroll-margin-top: 4rem;
-  padding: 6rem 1.25rem;
-}
-
-.star-chapter {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  font-size: 0.72rem;
-  font-weight: 600;
-  letter-spacing: 0.22em;
-  color: var(--sh-chapter);
-}
-
-.star-chapter span {
-  color: var(--sh-accent);
-  font-variant-numeric: tabular-nums;
-}
-
-.star-chapter i {
-  width: 1px;
-  height: 0.9rem;
-  background: var(--sh-line);
-}
-
-.star-anchor {
-  margin: 0 auto;
-  aspect-ratio: 6 / 5;
+.mh-fluid {
   width: 100%;
-  max-width: 320px;
+  max-width: 1680px;
+  margin: 0 auto;
+  padding-left: var(--mh-gutter);
+  padding-right: var(--mh-gutter);
 }
 
-@media (min-width: 640px) {
-  .star-anchor {
-    max-width: 440px;
+/* Header */
+.mh-header {
+  background: var(--mh-glass);
+  backdrop-filter: blur(18px);
+  border-bottom: 1px solid var(--mh-line);
+}
+
+.mh-menu-link {
+  padding: 6px 13px;
+  border-radius: 6px;
+  font-size: 13.5px;
+  color: var(--mh-ink-2);
+  transition: color 150ms ease, background-color 150ms ease;
+}
+
+.mh-menu-link:hover {
+  color: var(--mh-ink);
+  background: var(--mh-hover);
+}
+
+.mh-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 34px;
+  width: 34px;
+  border-radius: 6px;
+  color: var(--mh-ink-2);
+  transition: color 150ms ease, background-color 150ms ease;
+}
+
+.mh-icon-btn:hover {
+  color: var(--mh-ink);
+  background: var(--mh-hover);
+}
+
+/* Buttons (tight 6px radius) */
+.mh-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-radius: 6px;
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease, transform 150ms ease;
+}
+
+.mh-btn:active {
+  transform: scale(0.985);
+}
+
+.mh-btn-primary {
+  background: var(--mh-btn-bg);
+  color: var(--mh-btn-fg);
+}
+
+.mh-btn-primary:hover {
+  background: var(--mh-btn-hover);
+}
+
+.mh-btn-outline {
+  background: var(--mh-surface);
+  color: var(--mh-ink);
+  border: 1px solid var(--mh-line-strong);
+}
+
+.mh-btn-outline:hover {
+  background: var(--mh-subtle);
+}
+
+.mh-btn-ghost {
+  color: var(--mh-ink-2);
+}
+
+.mh-btn-ghost:hover {
+  color: var(--mh-ink);
+  background: var(--mh-hover);
+}
+
+.mh-btn-sm {
+  padding: 7px 13px;
+  font-size: 13px;
+}
+
+.mh-btn-lg {
+  padding: 12px 24px;
+  font-size: 14.5px;
+}
+
+/* Seamless Full-Bleed Hero */
+.mh-hero {
+  min-height: calc(100svh - 64px);
+  max-height: 920px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  background: linear-gradient(180deg, #f7f7f9 0%, #fafafb 56%, #ffffff 100%);
+}
+
+.mono-home.dark .mh-hero {
+  background: linear-gradient(180deg, #0d0d10 0%, #0a0a0d 56%, #08080a 100%);
+}
+
+.mh-hero-feather {
+  z-index: 1;
+  background:
+    linear-gradient(180deg, transparent 0%, transparent 66%, var(--mh-bg) 100%),
+    radial-gradient(ellipse 90% 85% at 56% 42%, transparent 55%, var(--mh-bg) 100%);
+  opacity: 0.92;
+}
+
+.mh-hero-inner {
+  width: 100%;
+  max-width: 1680px;
+  margin: 0 auto;
+  padding: clamp(56px, 7vw, 96px) var(--mh-gutter) clamp(52px, 5.5vw, 80px);
+}
+
+.mh-hero-bottom {
+  display: grid;
+  grid-template-columns: 1.25fr 0.75fr;
+  gap: 48px;
+  align-items: end;
+}
+
+.mh-hero-h1 {
+  font-size: clamp(40px, 5vw, 74px);
+  font-weight: 600;
+  letter-spacing: -0.035em;
+  line-height: 1.1;
+  color: var(--mh-ink);
+}
+
+.mh-hero-desc {
+  font-size: clamp(15.5px, 1.2vw, 18px);
+  line-height: 1.75;
+  color: var(--mh-ink-2);
+  max-width: 580px;
+}
+
+.mh-hero-specs {
+  background: var(--mh-glass);
+  backdrop-filter: blur(14px);
+  border: 1px solid var(--mh-line);
+  border-radius: 8px;
+  padding: 6px 24px;
+}
+
+.mh-spec-row {
+  padding: 18px 0;
+  border-bottom: 1px solid var(--mh-line);
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 20px;
+}
+
+.mh-spec-row:last-child {
+  border-bottom: none;
+}
+
+.mh-spec-k {
+  font-family: theme('fontFamily.mono');
+  font-size: 12.5px;
+  color: var(--mh-ink-3);
+  flex-shrink: 0;
+}
+
+.mh-spec-v {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--mh-ink);
+  text-align: right;
+}
+
+/* Metric Rail */
+.mh-rail-section {
+  border-top: 1px solid var(--mh-line);
+  border-bottom: 1px solid var(--mh-line);
+}
+
+.mh-rail-grid-4 {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+}
+
+.mh-rail-cell {
+  padding: 40px var(--mh-gutter);
+  border-right: 1px solid var(--mh-line);
+  transition: background-color 160ms ease;
+}
+
+.mh-rail-cell:last-child {
+  border-right: none;
+}
+
+.mh-rail-cell:hover {
+  background: var(--mh-subtle);
+}
+
+.mh-rail-num {
+  font-size: clamp(30px, 2.8vw, 44px);
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  margin-bottom: 10px;
+}
+
+.mh-rail-label {
+  font-size: 13.5px;
+  color: var(--mh-ink-2);
+  line-height: 1.7;
+}
+
+/* Sections */
+.mh-section {
+  padding: 112px 0;
+}
+
+.mh-sec-head-split {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 36px;
+  flex-wrap: wrap;
+  margin-bottom: 52px;
+}
+
+.mh-sec-label {
+  font-family: theme('fontFamily.mono');
+  font-size: 12px;
+  color: var(--mh-ink-3);
+  letter-spacing: 0.04em;
+  margin-bottom: 12px;
+}
+
+.mh-sec-h2 {
+  font-size: clamp(28px, 3.2vw, 42px);
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1.18;
+}
+
+.mh-sec-p {
+  font-size: 15.5px;
+  color: var(--mh-ink-2);
+  line-height: 1.8;
+  max-width: 460px;
+}
+
+/* Interactive 4-Chapter Stage */
+.mh-chapters {
+  display: grid;
+  grid-template-columns: 0.85fr 1.15fr;
+  border: 1px solid var(--mh-line);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--mh-surface);
+}
+
+.mh-chapter-list {
+  border-right: 1px solid var(--mh-line);
+  display: flex;
+  flex-direction: column;
+}
+
+.mh-chapter-btn {
+  text-align: left;
+  padding: 26px 28px;
+  border-bottom: 1px solid var(--mh-line);
+  position: relative;
+  transition: background-color 150ms ease;
+  flex: 1;
+}
+
+.mh-chapter-btn:last-child {
+  border-bottom: none;
+}
+
+.mh-chapter-btn::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 2.5px;
+  background: var(--mh-ink);
+  transform: scaleY(0);
+  transform-origin: top;
+  transition: transform 240ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.mh-chapter-btn:hover {
+  background: var(--mh-hover);
+}
+
+.mh-chapter-btn.active {
+  background: var(--mh-subtle);
+}
+
+.mh-chapter-btn.active::before {
+  transform: scaleY(1);
+}
+
+.mh-chapter-desc {
+  font-size: 14px;
+  color: var(--mh-ink-2);
+  line-height: 1.75;
+  max-height: 0;
+  opacity: 0;
+  overflow: hidden;
+  margin-left: 30px;
+  transition: max-height 280ms cubic-bezier(0.16, 1, 0.3, 1), opacity 220ms ease, margin-top 220ms ease;
+}
+
+.mh-chapter-btn.active .mh-chapter-desc {
+  max-height: 120px;
+  opacity: 1;
+  margin-top: 10px;
+}
+
+.mh-chapter-stage {
+  background: var(--mh-subtle);
+  padding: clamp(24px, 4vw, 52px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 410px;
+}
+
+.mh-vis-card {
+  width: 100%;
+  max-width: 560px;
+  background: var(--mh-surface);
+  border: 1px solid var(--mh-line);
+  border-radius: 8px;
+  padding: 26px;
+}
+
+.mh-meter-track {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--mh-muted);
+  overflow: hidden;
+}
+
+.mh-meter-fill {
+  height: 100%;
+  border-radius: 3px;
+  background: var(--mh-ink);
+}
+
+.mh-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 12px;
+  border: 1px solid var(--mh-line);
+  background: var(--mh-subtle);
+  color: var(--mh-ink-2);
+}
+
+.mh-tag-ok {
+  border-color: transparent;
+  background: var(--mh-ok-bg);
+  color: var(--mh-ok);
+}
+
+/* Developer Integration Band */
+.mh-dev-band {
+  background: var(--mh-subtle);
+  border-top: 1px solid var(--mh-line);
+  border-bottom: 1px solid var(--mh-line);
+  padding: 108px 0;
+}
+
+.mh-dev-grid {
+  display: grid;
+  grid-template-columns: 0.85fr 1.15fr;
+  gap: 56px;
+  align-items: center;
+}
+
+.mh-code-shell {
+  border-radius: 8px;
+  overflow: hidden;
+  background: #0c0c0f;
+  color: #e8e8ee;
+  border: 1px solid var(--mh-line-strong);
+}
+
+.mh-code-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.mh-code-tab {
+  padding: 5px 11px;
+  border-radius: 4px;
+  font-family: theme('fontFamily.mono');
+  font-size: 12px;
+  color: #8c8c96;
+  transition: color 140ms ease, background-color 140ms ease;
+}
+
+.mh-code-tab:hover {
+  color: #ffffff;
+}
+
+.mh-code-tab.active {
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+}
+
+.mh-code-body {
+  padding: 28px;
+  font-family: theme('fontFamily.mono');
+  font-size: 13px;
+  line-height: 1.9;
+  overflow-x: auto;
+  min-height: 224px;
+}
+
+.mh-c-dim {
+  color: #6e6e78;
+}
+
+.mh-c-hi {
+  color: #ffffff;
+}
+
+.mh-c-ok {
+  color: #4ade80;
+}
+
+/* Ecosystem 4-Column Rail */
+.mh-eco-rail {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  border: 1px solid var(--mh-line);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.mh-eco-item {
+  padding: 34px 30px;
+  border-right: 1px solid var(--mh-line);
+  background: var(--mh-surface);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 26px;
+  transition: background-color 150ms ease;
+}
+
+.mh-eco-item:last-child {
+  border-right: none;
+}
+
+.mh-eco-item:hover {
+  background: var(--mh-subtle);
+}
+
+.mh-eco-arrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--mh-ink-2);
+  transition: color 150ms ease, gap 150ms ease;
+}
+
+.mh-eco-item:hover .mh-eco-arrow {
+  color: var(--mh-ink);
+  gap: 10px;
+}
+
+/* Seamless Closing Band */
+.mh-closing-shell {
+  background: var(--mh-subtle);
+  border-top: 1px solid var(--mh-line);
+}
+
+.mh-closing-box {
+  max-width: 1680px;
+  margin: 0 auto;
+  padding: clamp(68px, 7.5vw, 112px) var(--mh-gutter);
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 36px;
+  flex-wrap: wrap;
+}
+
+.mh-footer {
+  border-top: 1px solid var(--mh-line);
+  padding: 34px 0;
+}
+
+/* Scroll Reveal */
+.mh-reveal {
+  opacity: 0;
+  transform: translateY(16px);
+  transition: opacity 680ms cubic-bezier(0.16, 1, 0.3, 1), transform 680ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.mh-reveal.is-in {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+@media (max-width: 1080px) {
+  .mh-hero-bottom,
+  .mh-chapters,
+  .mh-dev-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .mh-rail-grid-4,
+  .mh-eco-rail {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .mh-chapter-list {
+    border-right: none;
+    border-bottom: 1px solid var(--mh-line);
   }
 }
 
-@media (min-width: 1024px) {
-  .star-anchor {
-    max-width: 560px;
+@media (max-width: 640px) {
+  .mh-rail-grid-4,
+  .mh-eco-rail {
+    grid-template-columns: 1fr;
+  }
+
+  .mh-rail-cell,
+  .mh-eco-item {
+    border-right: none;
+    border-bottom: 1px solid var(--mh-line);
+  }
+
+  .mh-section {
+    padding: 76px 0;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .star-nebula,
-  .star-hero-in,
-  .star-scroll-mouse span {
-    animation: none !important;
-  }
-
-  .star-reveal {
+  .mh-reveal {
     opacity: 1;
     transform: none;
     transition: none;

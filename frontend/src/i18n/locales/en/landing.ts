@@ -165,6 +165,102 @@ export default {
         desc: 'Sign up, create a key, and make your first call in minutes.'
       }
     },
+    mono: {
+      kicker: 'UNIFIED AI API GATEWAY',
+      nav: {
+        architecture: 'Architecture',
+        integrate: 'Integration',
+        ecosystem: 'Ecosystem'
+      },
+      heroTitle: 'One key.\nEvery frontier model.',
+      heroDesc: 'Unified AI API infrastructure built for developers and teams. Native OpenAI, Anthropic, and Gemini compatibility with health-weighted routing, sticky prompt caching, and public model intelligence verification.',
+      primaryCta: 'Create API Key Free',
+      secondaryCta: 'Integration Guide',
+      spec1Key: '01 / Protocols',
+      spec1Val: 'OpenAI · Anthropic · Gemini',
+      spec2Key: '02 / Routing & Cache',
+      spec2Val: 'Health-Weighted · Sticky Sessions',
+      spec3Key: '03 / Verifiable',
+      spec3Val: 'Live Status Board · Public IQ Gallery',
+      authTitle: 'One account.\nTotal model control.',
+      authDesc: 'Issue unified API keys, inspect live channel telemetry and automated model IQ galleries, and track every token with complete clarity.',
+      authSpec1: 'UPTIME 99.98%',
+      authSpec2: 'CACHE SAVING UP TO 90%',
+      authSpec3: 'TLS 1.3',
+      metrics: {
+        m1Num: '99.98%',
+        m1Label: 'Health-weighted multi-upstream scheduling with millisecond automatic failover',
+        m2Num: 'Save up to 90%',
+        m2Label: 'Sticky sessions anchor conversations to maximize prompt cache hits and cut input costs by up to 90%',
+        m3Num: '3 Native APIs',
+        m3Label: 'Full OpenAI, Anthropic Messages, and Gemini compatibility with zero code changes',
+        m4Num: '100% Verified',
+        m4Label: 'Public channel status board and automated model IQ gallery—no silent downgrades'
+      },
+      chapters: {
+        label: '01 / CORE ARCHITECTURE',
+        title: 'Engineered from the ground up for stability and truth.',
+        desc: 'Explore how every request is routed, cached, verified for full intelligence, and metered down to the token.',
+        c1Title: 'Health-Weighted Routing & Failover',
+        c1Desc: 'Continuously scores upstream latency, rate limits, and success rates to dynamically weight traffic and switch seamlessly on faults.',
+        c1PanelTitle: 'Upstream Node Health Weights',
+        c1PanelBadge: 'Auto-Weighted',
+        c1Row1Meta: 'Weight 48% · Score 99.4',
+        c1Row2Meta: 'Weight 34% · Score 97.8',
+        c1Row3Meta: 'Weight 18% · Score 95.1',
+        c2Title: 'Sticky Sessions & Prompt Cache',
+        c2Desc: 'Anchors multi-turn sessions to the same upstream instance, achieving high cache hit rates in Claude Code and Cursor while cutting input costs.',
+        c2PanelTitle: '120K Context Coding Turn Cost Comparison',
+        c2PanelBadge: 'Sticky Session',
+        c2Row1Label: 'Stateless forwarding (frequent cache misses)',
+        c2Row1Val: '$0.48 / turn',
+        c2Row2Label: 'Gateway sticky session (86% cache hit)',
+        c2Row2Val: '$0.09 / turn',
+        c3Title: 'Automated Model IQ Gallery',
+        c3Desc: 'Scheduled reasoning, coding, and SVG geometry evaluations across model groups—results and artifacts are published transparently.',
+        c3PanelTitle: 'Latest Group IQ Inspection',
+        c3PanelBadge: 'Verified Live',
+        c3Row1Label: 'Claude Opus 4.5 · Reasoning & Geometric SVG',
+        c3Row2Label: 'GPT-5 / Codex · Engineering Refactoring',
+        c3Row3Label: 'Gemini 2.5 Pro · Long-Context Retrieval',
+        c4Title: '4-Dimensional Token Ledger & Key Caps',
+        c4Desc: 'Meters input, output, cache write, and cache read independently. Assign per-key spend caps and model groups for effortless governance.',
+        c4PanelTitle: 'Per-Request 4D Token Breakdown',
+        c4CostLabel: 'Actual Cost'
+      },
+      integrate: {
+        label: '02 / DROP-IN COMPATIBILITY',
+        title: 'Change one Base URL.\nShip immediately.',
+        desc: 'Strictly compliant with official OpenAI, Anthropic, and Gemini APIs. Point Claude Code, Codex CLI, Cursor, or any SDK to the gateway and go.',
+        tag1: 'HTTP/2 & SSE',
+        tag2: 'WebSocket Passthrough',
+        tag3: 'Zero Lock-in',
+        baseUrlLabel: 'Base URL'
+      },
+      ecosystem: {
+        label: '03 / PLATFORM ECOSYSTEM',
+        title: 'More than a proxy. A complete AI platform.',
+        desc: 'Monitoring, model discovery, batch image generation, and growth incentives unified under one account.',
+        e1Title: 'Public Channel Status Board',
+        e1Desc: '24/7 automated probes with retries, exposing per-model latency and availability history openly.',
+        e1Action: 'View live status',
+        e2Title: 'Model Plaza & MCP Hub',
+        e2Desc: 'Compare pricing, context windows, and capabilities in one place with ready-to-use MCP integrations.',
+        e2Action: 'Explore Model Plaza',
+        e3Title: 'Batch Image Workbench',
+        e3Desc: 'Submit multiple prompts concurrently, track progress, and export assets in one click.',
+        e3Action: 'Open Workbench',
+        e4Title: 'Affiliate Rebates & Daily Check-in',
+        e4Desc: 'Transparent tiered commission rebates, withdrawal management, and daily rewards.',
+        e4Action: 'View affiliate program'
+      },
+      closing: {
+        label: 'READY TO DEPLOY',
+        title: 'Make reliable, full-strength AI\nyour default infrastructure.',
+        primaryCta: 'Create Free Account',
+        secondaryCta: 'Open Console'
+      }
+    },
     footer: {
       allRightsReserved: 'All rights reserved.'
     }

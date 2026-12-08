@@ -1,71 +1,99 @@
 <template>
-  <!-- 认证页跟随落地页主题（默认深色）：根节点按需带 dark，内部表单控件随之切换 -->
-  <div class="auth-star relative min-h-screen overflow-hidden" :class="{ dark: landingDark }">
-    <div class="auth-nebula pointer-events-none fixed inset-0" aria-hidden="true"></div>
-    <StarfieldCanvas class="fixed inset-0 z-0" :links="false" :light="!landingDark" :reduced-motion="reducedMotion" />
-    <ParticleField :light="!landingDark" :reduced-motion="reducedMotion" />
+  <div class="auth-mono min-h-screen bg-terra-bg text-terra-ink dark:bg-dark-950 dark:text-dark-50" :class="{ dark: landingDark }">
+    <div class="grid min-h-screen lg:grid-cols-[1.12fr_0.88fr]">
+      <!-- Left: Theme-Adaptive Full-Height Kinetic Monochrome Brand Panel -->
+      <aside class="auth-visual relative hidden flex-col justify-between overflow-hidden border-r border-terra-line bg-terra-surface p-10 dark:border-dark-600/80 dark:bg-dark-900 lg:flex xl:p-14">
+        <KineticFabricCanvas :dark="landingDark" :reduced-motion="reducedMotion" :hub-x="0.54" :hub-y="0.44" />
+        <div class="auth-feather pointer-events-none absolute inset-0" aria-hidden="true"></div>
 
-    <!-- 顶栏 -->
-    <header class="relative z-20">
-      <nav class="mx-auto flex h-16 max-w-7xl items-center justify-between px-5 sm:px-8">
-        <router-link to="/home" class="flex min-w-0 items-center gap-2.5">
-          <span class="h-9 w-9 shrink-0 overflow-hidden rounded-xl bg-slate-900/5 p-1 ring-1 ring-slate-900/10 dark:bg-white/10 dark:ring-white/15">
-            <img :src="siteLogo || '/logo.svg'" alt="Logo" class="h-full w-full object-contain" />
-          </span>
-          <span class="truncate text-sm font-semibold tracking-wide text-slate-900 dark:text-white/90 sm:text-base">{{ siteName }}</span>
-        </router-link>
-        <div class="flex items-center gap-2">
-          <button
-            type="button"
-            class="auth-icon-btn"
-            :title="landingDark ? t('home.switchToLight') : t('home.switchToDark')"
-            @click="toggleLandingTheme"
-          >
-            <Icon :name="landingDark ? 'sun' : 'moon'" size="md" />
-          </button>
-          <router-link to="/home" class="auth-back group">
-            <Icon name="arrowLeft" size="xs" :stroke-width="2.2" class="transition-transform group-hover:-translate-x-0.5" />
-            {{ t('home.star.auth.backHome') }}
+        <!-- Top Brand -->
+        <div class="relative z-10">
+          <router-link to="/home" class="inline-flex items-center gap-2.5">
+            <span class="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-md border border-terra-line bg-terra-elevated p-1 dark:border-dark-700 dark:bg-dark-800">
+              <img :src="siteLogo || '/logo.svg'" alt="Logo" class="h-full w-full object-contain" />
+            </span>
+            <span class="truncate text-[15px] font-semibold tracking-tight text-terra-ink dark:text-white">{{ siteName }}</span>
           </router-link>
         </div>
-      </nav>
-    </header>
 
-    <main class="relative z-10 mx-auto grid min-h-[calc(100vh-4rem)] max-w-7xl items-center gap-10 px-5 pb-10 sm:px-8 lg:grid-cols-[1.1fr_1fr]">
-      <!-- 左：品牌区（仅桌面），光尘 ST 由 ParticleField 绘制在锚点处 -->
-      <section data-particle-section="st" class="hidden flex-col justify-center lg:flex">
-        <h2 class="auth-title">{{ t('home.star.heroTitle') }}</h2>
-        <p class="mt-5 max-w-md text-sm leading-7 text-slate-600 dark:text-slate-400">{{ t('home.star.heroDesc') }}</p>
-        <div data-particle-anchor class="mt-6 aspect-[6/5] w-full max-w-[520px]"></div>
-      </section>
-
-      <!-- 右：表单卡片 -->
-      <section class="mx-auto w-full max-w-md">
-        <div class="auth-card">
-          <slot />
+        <!-- Center Editorial Statement -->
+        <div class="relative z-10 max-w-lg">
+          <div class="font-mono text-xs uppercase tracking-[0.08em] text-terra-muted dark:text-dark-400">
+            {{ t('home.mono.kicker') }}
+          </div>
+          <h2 class="mt-4 whitespace-pre-line text-4xl font-semibold leading-[1.14] tracking-[-0.03em] text-terra-ink dark:text-white xl:text-[44px]">
+            {{ t('home.mono.authTitle') }}
+          </h2>
+          <p class="mt-5 text-[15px] leading-[1.8] text-terra-muted dark:text-dark-300">
+            {{ t('home.mono.authDesc') }}
+          </p>
         </div>
 
-        <div class="mt-6 text-center text-sm">
-          <slot name="footer" />
+        <!-- Bottom Quiet Telemetry Specs -->
+        <div class="relative z-10 flex flex-wrap items-center gap-x-6 gap-y-2 font-mono text-xs text-terra-muted dark:text-dark-400">
+          <span>{{ t('home.mono.authSpec1') }}</span>
+          <span>{{ t('home.mono.authSpec2') }}</span>
+          <span>{{ t('home.mono.authSpec3') }}</span>
         </div>
+      </aside>
 
-        <div class="mt-8 text-center text-xs text-slate-500">
+      <!-- Right: Clean Monochrome Form Area -->
+      <div class="flex min-h-screen flex-col justify-between bg-terra-bg px-5 py-6 dark:bg-dark-950 sm:px-10 sm:py-8">
+        <!-- Top Navigation -->
+        <header class="flex items-center justify-between gap-3">
+          <router-link to="/home" class="inline-flex items-center gap-2.5 lg:invisible">
+            <span class="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-md border border-terra-line bg-terra-elevated p-1 dark:border-dark-700 dark:bg-dark-800">
+              <img :src="siteLogo || '/logo.svg'" alt="Logo" class="h-full w-full object-contain" />
+            </span>
+            <span class="truncate text-[15px] font-semibold tracking-tight text-terra-ink dark:text-white">{{ siteName }}</span>
+          </router-link>
+
+          <div class="flex items-center gap-2">
+            <button
+              type="button"
+              class="inline-flex h-8 w-8 items-center justify-center rounded-md border border-terra-line bg-terra-elevated text-terra-muted transition-colors hover:bg-terra-surface hover:text-terra-ink dark:border-dark-700 dark:bg-dark-900 dark:text-dark-300 dark:hover:bg-dark-800 dark:hover:text-white"
+              :title="landingDark ? t('home.switchToLight') : t('home.switchToDark')"
+              @click="toggleLandingTheme"
+            >
+              <Icon :name="landingDark ? 'sun' : 'moon'" size="sm" />
+            </button>
+            <router-link
+              to="/home"
+              class="inline-flex h-8 items-center gap-1.5 rounded-md border border-terra-line bg-terra-elevated px-3 text-[13px] font-medium text-terra-muted transition-colors hover:bg-terra-surface hover:text-terra-ink dark:border-dark-700 dark:bg-dark-900 dark:text-dark-300 dark:hover:bg-dark-800 dark:hover:text-white"
+            >
+              <Icon name="arrowLeft" size="xs" :stroke-width="2" />
+              <span>{{ t('home.star.auth.backHome') }}</span>
+            </router-link>
+          </div>
+        </header>
+
+        <!-- Form Card -->
+        <main class="mx-auto my-10 w-full max-w-[404px]">
+          <div class="auth-card rounded-lg border border-terra-line bg-terra-elevated p-7 shadow-card dark:border-dark-600 dark:bg-dark-800 sm:p-8">
+            <slot />
+          </div>
+
+          <div class="mt-6 text-center text-sm text-terra-muted dark:text-dark-300">
+            <slot name="footer" />
+          </div>
+        </main>
+
+        <!-- Footer Copyright -->
+        <footer class="text-center text-xs text-terra-muted/80 dark:text-dark-400">
           &copy; {{ currentYear }} {{ siteName }}. {{ t('home.footer.allRightsReserved') }}
-        </div>
-      </section>
-    </main>
+        </footer>
+      </div>
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { usePreferredReducedMotion } from '@vueuse/core'
 import { useAppStore } from '@/stores'
 import { sanitizeUrl } from '@/utils/url'
 import Icon from '@/components/icons/Icon.vue'
-import StarfieldCanvas from '@/components/home/StarfieldCanvas.vue'
-import ParticleField from '@/components/home/ParticleField.vue'
+import KineticFabricCanvas from '@/components/home/KineticFabricCanvas.vue'
 import { useLandingTheme } from '@/composables/useLandingTheme'
 
 const { t } = useI18n()
@@ -76,217 +104,52 @@ const siteName = computed(() => appStore.siteName || 'Sub2API')
 const siteLogo = computed(() => sanitizeUrl(appStore.siteLogo || '', { allowRelative: true, allowDataUrl: true }))
 const currentYear = computed(() => new Date().getFullYear())
 
-const reducedMotionPref = usePreferredReducedMotion()
-const reducedMotion = computed(() => reducedMotionPref.value === 'reduce')
+const reducedMotion = ref(false)
+let motionMediaQuery: MediaQueryList | null = null
+const onMotionChange = (event: MediaQueryListEvent) => {
+  reducedMotion.value = event.matches
+}
 
 onMounted(() => {
+  if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+    motionMediaQuery = window.matchMedia('(prefers-reduced-motion: reduce)')
+    reducedMotion.value = Boolean(motionMediaQuery?.matches)
+    if (typeof motionMediaQuery?.addEventListener === 'function') {
+      motionMediaQuery.addEventListener('change', onMotionChange)
+    }
+  }
   appStore.fetchPublicSettings()
+})
+
+onBeforeUnmount(() => {
+  if (motionMediaQuery && typeof motionMediaQuery.removeEventListener === 'function') {
+    motionMediaQuery.removeEventListener('change', onMotionChange)
+  }
 })
 </script>
 
 <style scoped>
-/* 主题变量：默认亮色，.dark 覆盖为深色 */
-.auth-star {
-  --au-bg: #f8f6f1;
-  --au-fg: #0f172a;
-  --au-soft: #334155;
-  --au-line: rgba(15, 23, 42, 0.14);
-  --au-surface: rgba(255, 255, 255, 0.65);
-  --au-surface-hover: #ffffff;
-  --au-hover-border: rgba(180, 83, 9, 0.45);
-  --au-title-grad: linear-gradient(180deg, #0f172a 45%, #6d28d9 100%);
-  --au-card-bg: linear-gradient(160deg, rgba(255, 255, 255, 0.92), rgba(255, 255, 255, 0.78));
-  --au-card-border: rgba(15, 23, 42, 0.08);
-  --au-card-shadow: 0 30px 70px -36px rgba(30, 27, 75, 0.35);
-  --au-card-line: linear-gradient(90deg, transparent, rgba(217, 119, 6, 0.7), rgba(124, 58, 237, 0.5), transparent);
-  --au-input-bg: rgba(255, 255, 255, 0.85);
-  --au-input-bg-focus: #ffffff;
-  --au-input-border: rgba(15, 23, 42, 0.14);
-  --au-input-fg: #0f172a;
-  --au-placeholder: rgba(100, 116, 139, 0.75);
-  --au-focus-border: rgba(217, 119, 6, 0.6);
-  --au-focus-ring: rgba(217, 119, 6, 0.14);
-  --au-label: #334155;
-  --au-link: #b45309;
-  --au-link-hover: #92400e;
-  background: var(--au-bg);
-  color: var(--au-fg);
-  color-scheme: light;
+.auth-feather {
+  background: linear-gradient(180deg, transparent 0%, transparent 62%, #f7f7f9 100%);
 }
 
-.auth-star.dark {
-  --au-bg: #04050d;
-  --au-fg: #ffffff;
-  --au-soft: rgba(226, 232, 240, 0.85);
-  --au-line: rgba(255, 255, 255, 0.14);
-  --au-surface: rgba(255, 255, 255, 0.03);
-  --au-surface-hover: rgba(255, 255, 255, 0.08);
-  --au-hover-border: rgba(253, 230, 138, 0.5);
-  --au-title-grad: linear-gradient(180deg, #ffffff 45%, #c4b5fd 100%);
-  --au-card-bg: linear-gradient(160deg, rgba(23, 23, 42, 0.78), rgba(10, 10, 24, 0.82));
-  --au-card-border: rgba(255, 255, 255, 0.1);
-  --au-card-shadow: 0 30px 80px -30px rgba(99, 102, 241, 0.45);
-  --au-card-line: linear-gradient(90deg, transparent, rgba(253, 230, 138, 0.8), rgba(240, 171, 252, 0.6), transparent);
-  --au-input-bg: rgba(255, 255, 255, 0.04);
-  --au-input-bg-focus: rgba(255, 255, 255, 0.06);
-  --au-input-border: rgba(255, 255, 255, 0.12);
-  --au-input-fg: #f1f5f9;
-  --au-placeholder: rgba(148, 163, 184, 0.6);
-  --au-focus-border: rgba(253, 230, 138, 0.6);
-  --au-focus-ring: rgba(253, 230, 138, 0.12);
-  --au-label: rgba(203, 213, 225, 0.9);
-  --au-link: #fcd34d;
-  --au-link-hover: #fde68a;
-  color-scheme: dark;
+.auth-mono.dark .auth-feather {
+  background: linear-gradient(180deg, transparent 0%, transparent 62%, #161a22 100%);
 }
 
-.auth-nebula {
-  background:
-    radial-gradient(ellipse 55% 45% at 12% 15%, rgba(251, 191, 36, 0.2), transparent 70%),
-    radial-gradient(ellipse 50% 50% at 88% 20%, rgba(167, 139, 250, 0.22), transparent 70%),
-    radial-gradient(ellipse 70% 50% at 50% 105%, rgba(244, 114, 182, 0.14), transparent 70%),
-    linear-gradient(180deg, #fbf8f2 0%, #f6f3ff 55%, #f8fafc 100%);
+.auth-mono :deep(.input) {
+  border-radius: 6px;
 }
 
-.auth-star.dark .auth-nebula {
-  background:
-    radial-gradient(ellipse 55% 45% at 12% 15%, rgba(245, 158, 11, 0.12), transparent 70%),
-    radial-gradient(ellipse 50% 50% at 88% 20%, rgba(99, 102, 241, 0.2), transparent 70%),
-    radial-gradient(ellipse 70% 50% at 50% 105%, rgba(217, 70, 239, 0.15), transparent 70%),
-    linear-gradient(180deg, #04050d 0%, #070818 55%, #05060f 100%);
+.auth-mono :deep(.btn-primary) {
+  border-radius: 6px;
 }
 
-.auth-back,
-.auth-icon-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-  border-radius: 9999px;
-  border: 1px solid var(--au-line);
-  background: var(--au-surface);
-  color: var(--au-soft);
-  backdrop-filter: blur(10px);
-  transition:
-    border-color 0.25s ease,
-    background-color 0.25s ease,
-    color 0.25s ease;
+.auth-mono :deep(.btn-secondary) {
+  border-radius: 6px;
 }
 
-.auth-back {
-  padding: 0.45rem 0.95rem;
-  font-size: 0.8rem;
-}
-
-.auth-icon-btn {
-  justify-content: center;
-  height: 2.15rem;
-  width: 2.15rem;
-}
-
-.auth-back:hover,
-.auth-icon-btn:hover {
-  border-color: var(--au-hover-border);
-  background: var(--au-surface-hover);
-  color: var(--au-fg);
-}
-
-.auth-title {
-  white-space: pre-line;
-  font-size: clamp(2.2rem, 3.4vw, 3.25rem);
-  font-weight: 800;
-  line-height: 1.15;
-  letter-spacing: -0.02em;
-  background: var(--au-title-grad);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
-
-/* 玻璃卡片，顶部一道高光 */
-.auth-card {
-  position: relative;
-  border-radius: 1.75rem;
-  border: 1px solid var(--au-card-border);
-  background: var(--au-card-bg);
-  padding: 2.25rem 2rem;
-  box-shadow: var(--au-card-shadow);
-  backdrop-filter: blur(18px);
-}
-
-.auth-card::before {
-  content: '';
-  position: absolute;
-  left: 12%;
-  right: 12%;
-  top: -1px;
-  height: 1px;
-  background: var(--au-card-line);
-}
-
-@media (min-width: 640px) {
-  .auth-card {
-    padding: 2.5rem 2.5rem;
-  }
-}
-
-/* 表单控件统一到星空配色 */
-.auth-star :deep(.input) {
-  background: var(--au-input-bg);
-  border-color: var(--au-input-border);
-  color: var(--au-input-fg);
-  border-radius: 0.9rem;
-}
-
-.auth-star :deep(.input::placeholder) {
-  color: var(--au-placeholder);
-}
-
-.auth-star :deep(.input:focus) {
-  border-color: var(--au-focus-border);
-  box-shadow: 0 0 0 3px var(--au-focus-ring);
-  background: var(--au-input-bg-focus);
-}
-
-.auth-star :deep(.input-label) {
-  color: var(--au-label);
-}
-
-.auth-star :deep(.btn-primary) {
-  border: 0;
-  border-radius: 9999px;
-  background: linear-gradient(120deg, #d97706 0%, #c026d3 50%, #4f46e5 100%);
-  box-shadow: 0 10px 34px -12px rgba(217, 70, 239, 0.75);
-  transition:
-    box-shadow 0.3s ease,
-    transform 0.2s ease,
-    opacity 0.2s ease;
-}
-
-.auth-star :deep(.btn-primary:hover:not(:disabled)) {
-  transform: translateY(-1px);
-  box-shadow:
-    0 0 40px -6px rgba(217, 70, 239, 0.8),
-    0 0 80px -24px rgba(245, 158, 11, 0.7);
-}
-
-.auth-star :deep(.btn-secondary) {
-  border-radius: 9999px;
-  border: 1px solid var(--au-line);
-  background: var(--au-surface);
-  color: var(--au-soft);
-}
-
-.auth-star :deep(.btn-secondary:hover:not(:disabled)) {
-  border-color: var(--au-hover-border);
-  background: var(--au-surface-hover);
-}
-
-/* 主题色链接（忘记密码、注册等）改为琥珀 / 淡金色 */
-.auth-star :deep(a.text-primary-600) {
-  color: var(--au-link);
-}
-
-.auth-star :deep(a.text-primary-600:hover) {
-  color: var(--au-link-hover);
+.auth-mono :deep(a.text-primary-600) {
+  text-underline-offset: 3px;
 }
 </style>

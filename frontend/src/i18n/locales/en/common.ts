@@ -195,6 +195,13 @@ export default {
     promoCodes: 'Promo Codes',
     settings: 'Settings',
     myAccount: 'My Account',
+    adminSections: {
+      overview: 'Overview',
+      resources: 'Routing & Upstreams',
+      commerce: 'Users & Billing',
+      growth: 'Growth & Ops',
+      system: 'Security & System',
+    },
     lightMode: 'Light Mode',
     darkMode: 'Dark Mode',
     collapse: 'Collapse',

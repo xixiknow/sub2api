@@ -72,49 +72,45 @@
   /* ============ 按钮样式 ============ */
   .btn {
     @apply inline-flex items-center justify-center gap-2;
-    @apply rounded-xl px-4 py-2.5 text-sm font-medium;
-    @apply transition-all duration-200 ease-out;
-    @apply focus:outline-none focus:ring-2 focus:ring-primary-500/50 focus:ring-offset-2;
+    @apply rounded-md px-4 py-2 text-sm font-medium;
+    @apply transition-all duration-150 ease-out;
+    @apply focus:outline-none focus:ring-2 focus:ring-primary-500/35 focus:ring-offset-1 dark:focus:ring-primary-400/40 dark:focus:ring-offset-dark-950;
     @apply disabled:transform-none disabled:cursor-not-allowed disabled:opacity-50;
-    @apply active:scale-[0.98];
+    @apply active:scale-[0.985];
   }
 
   .btn-primary {
-    @apply bg-primary-500;
-    @apply text-white shadow-glass;
-    @apply hover:bg-primary-600 hover:shadow-card-hover;
-    @apply dark:bg-primary-600 dark:hover:bg-primary-500;
+    @apply bg-primary-600 text-white shadow-sm shadow-primary-600/20;
+    @apply hover:bg-primary-700 hover:shadow-md hover:shadow-primary-600/25;
+    @apply dark:bg-primary-500 dark:text-white dark:shadow-primary-500/20 dark:hover:bg-primary-400;
   }
 
   .btn-secondary {
-    @apply bg-terra-elevated dark:bg-dark-800;
-    @apply text-primary-700 dark:text-primary-100;
+    @apply bg-terra-elevated dark:bg-dark-700/85;
+    @apply text-terra-ink dark:text-dark-100;
     @apply border border-terra-line dark:border-dark-600;
     @apply shadow-glass-sm hover:bg-terra-surface dark:hover:bg-dark-700;
-    @apply hover:border-primary-300 dark:hover:border-primary-700;
+    @apply hover:border-primary-300 dark:hover:border-primary-400/60;
   }
 
   .btn-ghost {
-    @apply bg-transparent text-terra-muted dark:text-dark-200;
-    @apply hover:bg-terra-surface dark:hover:bg-dark-800;
+    @apply bg-transparent text-terra-muted dark:text-dark-300;
+    @apply hover:bg-black/[0.045] hover:text-terra-ink dark:hover:bg-white/[0.07] dark:hover:text-white;
   }
 
   .btn-danger {
-    @apply bg-gradient-to-r from-red-500 to-red-600;
-    @apply text-white shadow-md shadow-red-500/25;
-    @apply hover:from-red-600 hover:to-red-700 hover:shadow-lg hover:shadow-red-500/30;
+    @apply bg-red-600 text-white shadow-sm;
+    @apply hover:bg-red-700;
   }
 
   .btn-success {
-    @apply bg-primary-500;
-    @apply text-white shadow-glass;
-    @apply hover:bg-primary-600 hover:shadow-card-hover;
+    @apply bg-emerald-600 text-white shadow-sm;
+    @apply hover:bg-emerald-700;
   }
 
   .btn-warning {
-    @apply bg-accent-500;
-    @apply text-white shadow-glass;
-    @apply hover:bg-accent-600 hover:shadow-card-hover;
+    @apply bg-amber-600 text-white shadow-sm;
+    @apply hover:bg-amber-700;
   }
 
   .btn-stripe {
@@ -146,78 +142,65 @@
   }
 
   .btn-sm {
-    @apply rounded-lg px-3 py-1.5 text-xs;
+    @apply rounded-[5px] px-3 py-1.5 text-xs;
   }
 
   .btn-md {
-    @apply rounded-xl px-4 py-2 text-sm;
+    @apply rounded-md px-4 py-2 text-sm;
   }
 
   .btn-lg {
-    @apply rounded-2xl px-6 py-3 text-base;
+    @apply rounded-md px-5 py-2.5 text-sm;
   }
 
   .btn-icon {
-    @apply rounded-xl p-2.5;
+    @apply rounded-md p-2;
   }
 
 
-  /* ============ 星光主题 ============ */
+  /* ============ 纯净黑白容器（兼容旧类名） ============ */
   .xingguang-shell {
-    background:
-      radial-gradient(circle at 8% 8%, rgba(250, 204, 21, 0.16), transparent 28%),
-      radial-gradient(circle at 88% 12%, rgba(129, 140, 248, 0.18), transparent 30%),
-      linear-gradient(135deg, #fff8ec 0%, #f7f3ff 48%, #eef8ff 100%);
-  }
-
-  .dark .xingguang-shell {
-    background:
-      radial-gradient(circle at 10% 8%, rgba(251, 191, 36, 0.16), transparent 28%),
-      radial-gradient(circle at 88% 10%, rgba(99, 102, 241, 0.22), transparent 32%),
-      linear-gradient(135deg, #0f1020 0%, #14162b 48%, #09111f 100%);
+    @apply bg-terra-bg dark:bg-dark-950;
   }
 
   .xingguang-grid {
-    background-image:
-      linear-gradient(rgba(124, 58, 237, 0.08) 1px, transparent 1px),
-      linear-gradient(90deg, rgba(124, 58, 237, 0.08) 1px, transparent 1px);
-    background-size: 56px 56px;
-    mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.8), transparent);
+    display: none;
   }
 
   .xingguang-card {
-    @apply rounded-3xl border border-white/70 bg-white/70 shadow-glass backdrop-blur-2xl;
-    @apply dark:border-white/10 dark:bg-white/[0.06];
+    @apply rounded-lg border border-terra-line bg-terra-elevated shadow-card;
+    @apply dark:border-dark-600/85 dark:bg-dark-800 dark:shadow-[0_1px_3px_rgba(0,0,0,0.32)];
   }
 
   .xingguang-panel {
-    @apply rounded-3xl border border-amber-200/70 bg-gradient-to-br from-white/90 via-amber-50/80 to-indigo-50/80 shadow-glass backdrop-blur-xl;
-    @apply dark:border-amber-300/20 dark:from-white/[0.08] dark:via-amber-400/[0.07] dark:to-indigo-500/[0.08];
+    @apply rounded-lg border border-terra-line bg-terra-surface shadow-card;
+    @apply dark:border-dark-600/80 dark:bg-dark-900;
   }
 
   .xingguang-title {
-    @apply bg-gradient-to-r from-amber-500 via-fuchsia-500 to-indigo-500 bg-clip-text text-transparent;
+    @apply text-terra-ink dark:text-white;
   }
 
   .xingguang-pill {
-    @apply inline-flex items-center gap-2 rounded-full border border-amber-200/70 bg-white/70 px-3 py-1 text-xs font-semibold text-amber-700 shadow-glass-sm backdrop-blur;
-    @apply dark:border-amber-300/25 dark:bg-white/[0.08] dark:text-amber-200;
+    @apply inline-flex items-center gap-2 rounded border border-terra-line bg-terra-surface px-2.5 py-0.5 text-xs font-medium text-terra-ink;
+    @apply dark:border-dark-600 dark:bg-dark-800 dark:text-dark-100;
   }
 
   .xingguang-orb {
-    @apply pointer-events-none absolute rounded-full blur-3xl;
+    display: none;
   }
 
   /* ============ 输入框样式 ============ */
   .input {
-    @apply w-full rounded-xl px-4 py-2.5 text-sm;
-    @apply bg-terra-elevated dark:bg-dark-800;
+    @apply w-full rounded-md px-3.5 py-2 text-sm;
+    @apply bg-terra-elevated dark:bg-dark-950/90;
     @apply border border-terra-line dark:border-dark-600;
     @apply text-terra-ink dark:text-dark-100;
-    @apply placeholder:text-terra-muted/70 dark:placeholder:text-dark-400;
-    @apply transition-all duration-200;
-    @apply focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/30;
-    @apply disabled:cursor-not-allowed disabled:bg-terra-sunken dark:disabled:bg-dark-900;
+    @apply placeholder:text-terra-muted/65 dark:placeholder:text-dark-400;
+    @apply transition-all duration-150;
+    @apply focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/20;
+    @apply dark:focus:border-primary-400 dark:focus:ring-primary-400/25;
+    @apply disabled:cursor-not-allowed disabled:bg-terra-sunken dark:disabled:bg-dark-900/70;
   }
 
   .dark .input[type='date'],
@@ -257,37 +240,37 @@
 
   /* ============ 玻璃效果 ============ */
   .glass {
-    @apply bg-terra-bg/88 backdrop-blur-xl dark:bg-dark-900/86;
+    @apply bg-terra-bg/88 backdrop-blur-xl dark:bg-dark-900/95;
   }
 
   .glass-card {
-    @apply bg-terra-elevated/85 dark:bg-dark-800/80;
+    @apply bg-terra-elevated/90 dark:bg-dark-800/95;
     @apply backdrop-blur-xl;
     @apply rounded-lg;
-    @apply border border-terra-line/70 dark:border-dark-700/50;
-    @apply shadow-glass;
+    @apply border border-terra-line/80 dark:border-dark-600/85;
+    @apply shadow-glass dark:shadow-[0_1px_3px_rgba(0,0,0,0.35)];
     @apply transition-all duration-300;
   }
 
   /* ============ 卡片样式 ============ */
   .card {
-    @apply bg-terra-elevated dark:bg-dark-800/70;
+    @apply bg-terra-elevated dark:bg-dark-800;
     @apply rounded-lg;
-    @apply border border-terra-line/80 dark:border-dark-700/60;
-    @apply shadow-card;
+    @apply border border-terra-line/90 dark:border-dark-600/80;
+    @apply shadow-card dark:shadow-[0_1px_3px_rgba(0,0,0,0.34),inset_0_1px_0_rgba(255,255,255,0.03)];
     @apply transition-all duration-300;
   }
 
   .card-hover {
     @apply hover:-translate-y-0.5 hover:shadow-card-hover;
-    @apply hover:border-primary-200 dark:hover:border-dark-600;
+    @apply hover:border-primary-300 dark:hover:border-dark-500;
   }
 
   .card-glass {
-    @apply bg-terra-elevated/80 dark:bg-dark-800/70;
+    @apply bg-terra-elevated/90 dark:bg-dark-800/95;
     @apply backdrop-blur-xl;
-    @apply border border-terra-line/70 dark:border-dark-700/50;
-    @apply shadow-glass;
+    @apply border border-terra-line/80 dark:border-dark-600/85;
+    @apply shadow-glass dark:shadow-[0_1px_3px_rgba(0,0,0,0.35)];
   }
 
   .card-header {
@@ -311,13 +294,13 @@
   }
 
   .stat-icon {
-    @apply h-12 w-12 rounded-xl;
+    @apply h-11 w-11 rounded-md;
     @apply flex items-center justify-center;
     @apply text-xl;
   }
 
   .stat-icon-primary {
-    @apply bg-primary-100 text-primary-600 dark:bg-primary-900/30 dark:text-primary-400;
+    @apply bg-primary-50 text-primary-600 dark:bg-primary-500/15 dark:text-primary-400;
   }
 
   .stat-icon-success {
@@ -354,7 +337,7 @@
 
   /* ============ 表格样式 ============ */
   .table-container {
-    @apply overflow-x-auto rounded-lg border border-terra-line dark:border-dark-700;
+    @apply overflow-x-auto rounded-lg border border-terra-line bg-terra-elevated dark:border-dark-600/80 dark:bg-dark-800;
   }
 
   .table {
@@ -364,14 +347,14 @@
   .table th {
     @apply px-4 py-3 text-left font-medium;
     @apply text-terra-muted dark:text-dark-300;
-    @apply bg-terra-surface dark:bg-dark-800/60;
-    @apply border-b border-terra-line dark:border-dark-700;
+    @apply bg-terra-surface dark:bg-dark-900/85;
+    @apply border-b border-terra-line dark:border-dark-600/80;
   }
 
   .table td {
     @apply px-4 py-3;
-    @apply text-terra-ink dark:text-gray-300;
-    @apply border-b border-terra-line/70 dark:border-dark-800;
+    @apply text-terra-ink dark:text-dark-100;
+    @apply border-b border-terra-line/75 dark:border-dark-700/90;
   }
 
   .table tr:last-child td {
@@ -380,17 +363,17 @@
 
   .table tbody tr {
     @apply transition-colors duration-150;
-    @apply hover:bg-terra-surface dark:hover:bg-dark-800/50;
+    @apply hover:bg-terra-surface dark:hover:bg-dark-700/55;
   }
 
   /* ============ 徽章样式 ============ */
   .badge {
     @apply inline-flex items-center gap-1;
-    @apply rounded-full px-2.5 py-0.5 text-xs font-medium;
+    @apply rounded px-2 py-0.5 text-xs font-medium;
   }
 
   .badge-primary {
-    @apply bg-primary-100 text-primary-700 dark:bg-primary-900/40 dark:text-primary-300;
+    @apply bg-primary-50 text-primary-700 dark:bg-primary-500/15 dark:text-primary-300;
   }
 
   .badge-success {
@@ -410,7 +393,7 @@
   }
 
   .badge-purple {
-    @apply bg-accent-100 text-accent-700 dark:bg-accent-900/30 dark:text-accent-300;
+    @apply bg-accent-50 text-accent-700 dark:bg-accent-500/15 dark:text-accent-300;
   }
 
   /* ============ 下拉菜单 ============ */
@@ -418,15 +401,15 @@
     @apply absolute z-50;
     @apply bg-terra-elevated dark:bg-dark-800;
     @apply rounded-lg;
-    @apply border border-terra-line dark:border-dark-700;
-    @apply shadow-card;
+    @apply border border-terra-line dark:border-dark-600;
+    @apply shadow-card dark:shadow-[0_12px_32px_rgba(0,0,0,0.48)];
     @apply py-1;
     @apply origin-top-right animate-scale-in;
   }
 
   .dropdown-item {
     @apply px-4 py-2 text-sm;
-    @apply text-terra-ink dark:text-gray-300;
+    @apply text-terra-ink dark:text-dark-100;
     @apply hover:bg-terra-surface dark:hover:bg-dark-700;
     @apply cursor-pointer transition-colors;
     @apply flex items-center gap-2;
@@ -435,7 +418,7 @@
   /* ============ 模态框 ============ */
   .modal-overlay {
     @apply fixed inset-0 z-50;
-    @apply bg-terra-ink/45 backdrop-blur-sm;
+    @apply bg-terra-ink/45 backdrop-blur-sm dark:bg-black/70;
     @apply flex items-center justify-center p-2 sm:p-4;
   }
 
@@ -443,8 +426,8 @@
     @apply w-full;
     @apply max-h-[95vh] sm:max-h-[90vh];
     @apply bg-terra-elevated dark:bg-dark-800;
-    @apply rounded-lg shadow-card-hover;
-    @apply border border-terra-line dark:border-dark-700;
+    @apply rounded-lg shadow-card-hover dark:shadow-[0_20px_48px_rgba(0,0,0,0.58)];
+    @apply border border-terra-line dark:border-dark-600;
     @apply flex flex-col;
   }
 
@@ -535,8 +518,8 @@
   .dialog-container {
     @apply flex w-full flex-col;
     @apply max-h-[90vh];
-    @apply rounded-lg bg-terra-elevated dark:bg-dark-800;
-    @apply shadow-card-hover;
+    @apply rounded-lg border border-terra-line bg-terra-elevated dark:border-dark-600 dark:bg-dark-800;
+    @apply shadow-card-hover dark:shadow-[0_20px_48px_rgba(0,0,0,0.58)];
   }
 
   .dialog-header {
@@ -584,52 +567,58 @@
   /* ============ 侧边栏 ============ */
   .sidebar {
     @apply fixed inset-y-0 left-0 z-40;
-    @apply w-64 bg-terra-elevated dark:bg-dark-900;
-    @apply border-r border-terra-line dark:border-dark-800;
+    @apply w-64 bg-terra-surface dark:bg-dark-900;
+    @apply border-r border-terra-line dark:border-dark-600/80;
     @apply flex flex-col;
     @apply transition-transform duration-300;
     transition-property: width, transform;
   }
 
   .sidebar-header {
-    @apply h-16 px-6;
+    @apply h-[60px] px-5;
     @apply flex items-center gap-3;
-    @apply border-b border-terra-line dark:border-dark-800;
+    @apply border-b border-terra-line dark:border-dark-700;
     transition:
       padding 0.2s ease,
       gap 0.2s ease;
   }
 
   .sidebar-nav {
-    @apply flex-1 overflow-y-auto px-3 py-4;
+    @apply flex-1 overflow-y-auto px-2.5 py-3.5;
   }
 
   .sidebar-link {
-    @apply flex items-center gap-3 rounded-lg py-2.5;
+    @apply relative flex items-center gap-2.5 rounded-md py-2;
     @apply overflow-hidden;
-    @apply text-sm font-medium;
+    @apply text-[13.5px] font-medium;
     @apply text-terra-muted dark:text-dark-300;
-    @apply transition-all duration-200;
-    @apply hover:bg-terra-surface dark:hover:bg-dark-800;
-    @apply hover:text-terra-ink dark:hover:text-white;
-    padding-left: 1.0625rem;
-    padding-right: 0.875rem;
+    @apply transition-colors duration-150;
+    @apply hover:bg-black/[0.045] dark:hover:bg-white/[0.07];
+    @apply hover:text-terra-ink dark:hover:text-dark-50;
+    padding-left: 0.9375rem;
+    padding-right: 0.75rem;
   }
 
   .sidebar-link-active {
-    @apply bg-primary-50 dark:bg-primary-900/30;
-    @apply text-primary-700 dark:text-primary-300;
-    @apply hover:bg-primary-100 dark:hover:bg-primary-900/40;
+    @apply bg-primary-50/90 dark:bg-primary-500/15;
+    @apply text-primary-700 font-semibold dark:text-primary-300;
+    @apply dark:ring-1 dark:ring-inset dark:ring-primary-400/25;
+    @apply hover:bg-primary-100/80 dark:hover:bg-primary-500/20;
+  }
+
+  .sidebar-link-active::before {
+    content: '';
+    @apply absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r bg-primary-600 dark:bg-primary-400;
   }
 
   .sidebar-section {
-    @apply mb-6;
+    @apply mb-5;
   }
 
   .sidebar-section-title {
-    @apply mb-2 px-3;
-    @apply text-xs font-semibold uppercase tracking-wider;
-    @apply text-accent-600/70 dark:text-dark-500;
+    @apply mb-1.5 px-2.5;
+    @apply text-[11px] font-medium tracking-wider;
+    @apply text-terra-muted/75 dark:text-dark-400;
   }
 
   /* ============ 页面头部 ============ */
@@ -682,20 +671,20 @@
   /* ============ 标签页 ============ */
   .tabs {
     @apply flex gap-1 p-1;
-    @apply rounded-lg bg-terra-sunken dark:bg-dark-800;
+    @apply rounded-md border border-transparent bg-terra-sunken dark:border-dark-700 dark:bg-dark-900;
   }
 
   .tab {
-    @apply rounded-lg px-4 py-2 text-sm font-medium;
-    @apply text-terra-muted dark:text-dark-400;
-    @apply transition-all duration-200;
-    @apply hover:text-gray-900 dark:hover:text-white;
+    @apply rounded-[5px] px-3.5 py-1.5 text-sm font-medium;
+    @apply text-terra-muted dark:text-dark-300;
+    @apply transition-all duration-150;
+    @apply hover:text-terra-ink dark:hover:text-white;
   }
 
   .tab-active {
     @apply bg-terra-elevated dark:bg-dark-700;
-    @apply text-terra-ink dark:text-white;
-    @apply shadow-sm;
+    @apply text-primary-700 dark:text-primary-300;
+    @apply shadow-sm dark:ring-1 dark:ring-inset dark:ring-dark-600;
   }
 
   /* ============ 进度条 ============ */
@@ -800,7 +789,7 @@
 
   /* 玻璃效果 */
   .glass {
-    @apply bg-terra-bg/88 backdrop-blur-xl dark:bg-dark-800/80;
+    @apply bg-terra-bg/88 backdrop-blur-xl dark:bg-dark-900/95;
   }
 
   /* 隐藏滚动条 */

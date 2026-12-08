@@ -27,7 +27,7 @@
       </div>
 
       <label
-        class="relative flex w-full items-center rounded-xl border border-gray-200 bg-white px-3 py-1.5 text-sm focus-within:border-primary-300 focus-within:ring-2 focus-within:ring-primary-100 dark:border-dark-700 dark:bg-dark-800 dark:focus-within:ring-primary-500/20 sm:w-72"
+        class="relative flex w-full items-center rounded-md border border-terra-line bg-white px-3 py-1.5 text-sm focus-within:border-primary-500 focus-within:ring-2 focus-within:ring-primary-500/20 dark:border-dark-600 dark:bg-dark-950/90 dark:focus-within:border-primary-400 dark:focus-within:ring-primary-400/25 sm:w-72"
       >
         <Icon name="search" size="sm" class="mr-2 flex-shrink-0 text-gray-400" />
         <input
@@ -49,7 +49,7 @@
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div class="flex items-center gap-2">
         <span class="text-xs text-gray-500 dark:text-gray-400">{{ t('channelStatusBoard.timeRange') }}</span>
-        <div class="inline-flex rounded-xl bg-gray-100/80 p-0.5 dark:bg-dark-800" role="group">
+        <div class="inline-flex rounded-md border border-transparent bg-terra-sunken p-0.5 dark:border-dark-700 dark:bg-dark-900" role="group">
           <button
             v-for="option in ranges"
             :key="option.value"
