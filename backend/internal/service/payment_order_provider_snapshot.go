@@ -178,7 +178,7 @@ func validateProviderSnapshotMetadata(order *dbent.PaymentOrder, providerKey str
 				return fmt.Errorf("alipay app_id mismatch: expected %s, got %s", expected, actual)
 			}
 		}
-	case payment.TypeEasyPay, payment.TypeDulupay:
+	case payment.TypeEasyPay:
 		if expected := strings.TrimSpace(snapshot.MerchantID); expected != "" {
 			actual := strings.TrimSpace(metadata["pid"])
 			if actual == "" {
@@ -186,6 +186,16 @@ func validateProviderSnapshotMetadata(order *dbent.PaymentOrder, providerKey str
 			}
 			if !strings.EqualFold(expected, actual) {
 				return fmt.Errorf("%s pid mismatch: expected %s, got %s", providerKey, expected, actual)
+			}
+		}
+	case payment.TypeDulupay:
+		if expected := strings.TrimSpace(snapshot.MerchantID); expected != "" {
+			actual := strings.TrimSpace(metadata["user_no"])
+			if actual == "" {
+				return fmt.Errorf("dulupay user_no missing")
+			}
+			if !strings.EqualFold(expected, actual) {
+				return fmt.Errorf("dulupay user_no mismatch: expected %s, got %s", expected, actual)
 			}
 		}
 	case payment.TypeStripe:

@@ -105,8 +105,14 @@ func (h *PaymentWebhookHandler) handleNotify(c *gin.Context, providerKey string)
 	}
 
 	headers := make(map[string]string)
-	for k := range c.Request.Header {
-		headers[strings.ToLower(k)] = c.GetHeader(k)
+	for k, vals := range c.Request.Header {
+		lower := strings.ToLower(k)
+		if providerKey == payment.TypeDulupay && strings.HasPrefix(lower, "dulupay-") && len(vals) > 1 {
+			slog.Error("[Payment Webhook] duplicate dulupay header", "provider", providerKey, "header", k)
+			c.String(http.StatusBadRequest, "verify failed")
+			return
+		}
+		headers[lower] = c.GetHeader(k)
 	}
 
 	verifiedProvider, notification, err := verifyNotificationWithProviders(c.Request.Context(), providers, rawBody, headers)
@@ -162,10 +168,17 @@ func (h *PaymentWebhookHandler) handleNotify(c *gin.Context, providerKey string)
 // This allows looking up the correct provider instance before verification.
 func extractOutTradeNo(rawBody, providerKey string) string {
 	switch providerKey {
-	case payment.TypeEasyPay, payment.TypeDulupay, payment.TypeAlipay:
+	case payment.TypeEasyPay, payment.TypeAlipay:
 		values, err := url.ParseQuery(rawBody)
 		if err == nil {
 			return values.Get("out_trade_no")
+		}
+	case payment.TypeDulupay:
+		var payload struct {
+			OutTradeNo string `json:"out_trade_no"`
+		}
+		if err := json.Unmarshal([]byte(rawBody), &payload); err == nil {
+			return strings.TrimSpace(payload.OutTradeNo)
 		}
 	case payment.TypeAirwallex:
 		var payload struct {
@@ -227,6 +240,8 @@ func writeSuccessResponse(c *gin.Context, providerKey string) {
 		c.JSON(http.StatusOK, wxpaySuccessResponse{Code: wxpaySuccessCode, Message: wxpaySuccessMessage})
 	case payment.TypeStripe, payment.TypeAirwallex:
 		c.String(http.StatusOK, "")
+	case payment.TypeDulupay:
+		c.Data(http.StatusOK, "text/plain; charset=UTF-8", []byte("success"))
 	default:
 		c.String(http.StatusOK, "success")
 	}

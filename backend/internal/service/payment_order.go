@@ -308,7 +308,7 @@ func buildPaymentOrderProviderSnapshot(sel *payment.InstanceSelection, req Creat
 		}
 	}
 	if providerKey == payment.TypeDulupay {
-		if merchantID := strings.TrimSpace(sel.Config["pid"]); merchantID != "" {
+		if merchantID := strings.TrimSpace(sel.Config["userNo"]); merchantID != "" {
 			snapshot["merchant_id"] = merchantID
 		}
 	}

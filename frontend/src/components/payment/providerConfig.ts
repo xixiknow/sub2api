@@ -141,10 +141,26 @@ export const PROVIDER_CONFIG_FIELDS: Record<string, ConfigFieldDef[]> = {
     { key: 'cidWxpay', label: '', sensitive: false, optional: true },
   ],
   dulupay: [
-    { key: 'pid', label: 'PID', sensitive: false },
+    { key: 'userNo', label: '', sensitive: false, hintKey: 'admin.settings.payment.field_dulupayUserNoHint' },
+    { key: 'keyId', label: '', sensitive: false, hintKey: 'admin.settings.payment.field_dulupayKeyIdHint' },
     { key: 'merchantPrivateKey', label: '', sensitive: true },
     { key: 'platformPublicKey', label: '', sensitive: true },
-    { key: 'apiBase', label: '', sensitive: false, defaultValue: 'https://api.dulupay.com' },
+    { key: 'apiBase', label: '', sensitive: false, defaultValue: 'https://api.dulupay.com/openapi/v1' },
+    {
+      key: 'payScene',
+      label: '',
+      sensitive: false,
+      optional: true,
+      defaultValue: 'auto',
+      hintKey: 'admin.settings.payment.field_dulupayPaySceneHint',
+      options: [
+        { value: 'auto', label: 'auto' },
+        { value: 'qrcode', label: 'qrcode' },
+        { value: 'h5', label: 'h5' },
+        { value: 'cashier', label: 'cashier' },
+      ],
+    },
+    { key: 'channelId', label: '', sensitive: false, optional: true, clearable: true, hintKey: 'admin.settings.payment.field_dulupayChannelIdHint' },
   ],
   alipay: [
     { key: 'appId', label: 'App ID', sensitive: false },

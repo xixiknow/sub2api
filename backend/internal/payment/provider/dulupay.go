@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"bytes"
 	"context"
 	"crypto"
 	"crypto/rand"
@@ -8,74 +9,139 @@ import (
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
-	"sort"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Wei-Shaw/sub2api/internal/payment"
 )
 
 const (
-	dulupayDefaultAPIBase  = "https://api.dulupay.com"
+	dulupayDefaultAPIBase  = "https://api.dulupay.com/openapi/v1"
 	dulupayHTTPTimeout     = 10 * time.Second
-	dulupaySignTypeRSA     = "RSA"
-	dulupaySignTypeSHA256  = "SHA256WithRSA"
-	dulupayDefaultMethod   = "web"
-	dulupayDevicePC        = "pc"
-	dulupayDeviceMobile    = "mobile"
-	dulupayNotifySuccess   = "TRADE_SUCCESS"
-	dulupayStatusUnpaid    = "0"
-	dulupayStatusPaid      = "1"
-	dulupayStatusRefunded  = "2"
+	dulupayClockSkewSec    = int64(300)
 	maxDulupayResponseSize = 1 << 20
+
+	dulupaySceneAuto    = "auto"
+	dulupaySceneQRCode  = "qrcode"
+	dulupaySceneH5      = "h5"
+	dulupaySceneCashier = "cashier"
+
+	dulupayEventPaymentSuccess = "payment.success"
+
+	dulupayHeaderUserNo       = "DuluPay-User-No"
+	dulupayHeaderKeyID        = "DuluPay-Key-Id"
+	dulupayHeaderTimestamp    = "DuluPay-Timestamp"
+	dulupayHeaderNonce        = "DuluPay-Nonce"
+	dulupayHeaderSignature    = "DuluPay-Signature"
+	dulupayHeaderRequestNonce = "DuluPay-Request-Nonce"
+	dulupayHeaderTradeNo      = "DuluPay-Trade-No"
+
+	dulupayOrderStatusPending  = 0
+	dulupayOrderStatusPaid     = 1
+	dulupayOrderStatusRefunded = 2
+	dulupayOrderStatusFrozen   = 3
+	dulupayOrderStatusPreAuth  = 4
+
+	dulupayRefundStatusPending = 0
+	dulupayRefundStatusSuccess = 1
+	dulupayRefundStatusFailed  = 2
 )
 
-// Dulupay implements payment.Provider for Dulupay V2 RSA payments.
+var (
+	dulupayUserNoRegex   = regexp.MustCompile(`^[1-9][0-9]{11}$`)
+	dulupayHex32Regex    = regexp.MustCompile(`^[a-f0-9]{32}$`)
+	dulupayUnix10Regex   = regexp.MustCompile(`^[1-9][0-9]{9}$`)
+	dulupayTrade19Regex  = regexp.MustCompile(`^[0-9]{19}$`)
+	dulupayAmountRegex   = regexp.MustCompile(`^(?:0|[1-9][0-9]{0,7})\.[0-9]{2}$`)
+	dulupayOrderKeyRegex = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+)
+
+// Dulupay implements payment.Provider, payment.RefundQueryProvider,
+// payment.CancelableProvider, and payment.MerchantIdentityProvider for the
+// DuluPay OpenAPI v1 protocol (JSON + RSA-2048 SHA-256 PKCS#1 v1.5 headers).
 type Dulupay struct {
-	instanceID string
-	config     map[string]string
-	httpClient *http.Client
-	privateKey *rsa.PrivateKey
-	publicKey  *rsa.PublicKey
+	instanceID    string
+	config        map[string]string
+	userNo        string
+	keyID         string
+	platformKeyID string
+	apiBase       string
+	httpClient    *http.Client
+	privateKey    *rsa.PrivateKey
+	publicKey     *rsa.PublicKey
+	nowFunc       func() time.Time
 }
 
-// NewDulupay creates a Dulupay provider.
-// config keys: pid, merchantPrivateKey, platformPublicKey, apiBase, notifyUrl, returnUrl
+// NewDulupay creates a DuluPay OpenAPI v1 provider.
+// Required config keys: userNo, keyId, merchantPrivateKey, platformPublicKey
+// Optional config keys: apiBase, payScene (auto|qrcode|h5|cashier), channelId, sitename, notifyUrl, returnUrl
 func NewDulupay(instanceID string, config map[string]string) (*Dulupay, error) {
-	for _, k := range []string{"pid", "merchantPrivateKey", "platformPublicKey"} {
+	for _, k := range []string{"userNo", "keyId", "merchantPrivateKey", "platformPublicKey"} {
 		if strings.TrimSpace(config[k]) == "" {
 			return nil, fmt.Errorf("dulupay config missing required key: %s", k)
 		}
+	}
+
+	userNo := strings.TrimSpace(config["userNo"])
+	if !dulupayUserNoRegex.MatchString(userNo) {
+		return nil, fmt.Errorf("dulupay invalid userNo: must be a 12-digit number starting with 1-9")
+	}
+	keyID := strings.ToLower(strings.TrimSpace(config["keyId"]))
+	if !dulupayHex32Regex.MatchString(keyID) {
+		return nil, fmt.Errorf("dulupay invalid keyId: must be 32 lowercase hex characters")
 	}
 
 	privateKey, err := parseRSAPrivateKey(config["merchantPrivateKey"])
 	if err != nil {
 		return nil, fmt.Errorf("dulupay parse merchantPrivateKey: %w", err)
 	}
+	if privateKey.N.BitLen() < 2048 {
+		return nil, fmt.Errorf("dulupay merchantPrivateKey must be at least 2048 bits")
+	}
+
 	publicKey, err := parseRSAPublicKey(config["platformPublicKey"])
 	if err != nil {
 		return nil, fmt.Errorf("dulupay parse platformPublicKey: %w", err)
 	}
-
-	cfg := cloneStringMap(config)
-	cfg["apiBase"] = normalizeDulupayAPIBase(cfg["apiBase"])
-	if cfg["apiBase"] == "" {
-		cfg["apiBase"] = dulupayDefaultAPIBase
+	platformKeyID, err := computeDulupayPlatformKeyID(publicKey)
+	if err != nil {
+		return nil, fmt.Errorf("dulupay derive platform key id: %w", err)
 	}
 
+	cfg := cloneStringMap(config)
+	apiBase := normalizeDulupayAPIBase(cfg["apiBase"])
+	if apiBase == "" {
+		apiBase = dulupayDefaultAPIBase
+	}
+	cfg["apiBase"] = apiBase
+
 	return &Dulupay{
-		instanceID: instanceID,
-		config:     cfg,
-		httpClient: &http.Client{Timeout: dulupayHTTPTimeout},
+		instanceID:    instanceID,
+		config:        cfg,
+		userNo:        userNo,
+		keyID:         keyID,
+		platformKeyID: platformKeyID,
+		apiBase:       apiBase,
+		httpClient: &http.Client{
+			Timeout: dulupayHTTPTimeout,
+			CheckRedirect: func(*http.Request, []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
+		},
 		privateKey: privateKey,
 		publicKey:  publicKey,
+		nowFunc:    time.Now,
 	}, nil
 }
 
@@ -86,327 +152,675 @@ func (d *Dulupay) SupportedTypes() []payment.PaymentType {
 }
 
 func (d *Dulupay) MerchantIdentityMetadata() map[string]string {
-	if d == nil {
+	if d == nil || d.userNo == "" {
 		return nil
 	}
-	pid := strings.TrimSpace(d.config["pid"])
-	if pid == "" {
-		return nil
-	}
-	return map[string]string{"pid": pid}
+	return map[string]string{"user_no": d.userNo}
 }
 
 func (d *Dulupay) CreatePayment(ctx context.Context, req payment.CreatePaymentRequest) (*payment.CreatePaymentResponse, error) {
-	notifyURL, returnURL := d.resolveURLs(req)
-	params := map[string]string{
-		"pid":          d.config["pid"],
-		"method":       dulupayValueOrDefault(d.config["method"], dulupayDefaultMethod),
-		"device":       dulupayDevice(req.IsMobile),
-		"type":         req.PaymentType,
-		"out_trade_no": req.OrderID,
-		"notify_url":   notifyURL,
-		"return_url":   returnURL,
-		"name":         req.Subject,
-		"money":        req.Amount,
-		"clientip":     req.ClientIP,
-		"timestamp":    strconv.FormatInt(time.Now().Unix(), 10),
-	}
-	body, err := d.postSigned(ctx, "/api/pay/create", params)
+	amount, err := formatDulupayAmount(req.Amount)
 	if err != nil {
 		return nil, fmt.Errorf("dulupay create: %w", err)
 	}
-	var resp struct {
-		Code         any    `json:"code"`
-		Msg          string `json:"msg"`
-		TradeNo      string `json:"trade_no"`
-		PayType      string `json:"pay_type"`
-		PayInfo      string `json:"pay_info"`
-		PayURL       string `json:"payurl"`
-		PayURLAlt    string `json:"pay_url"`
-		QRCode       string `json:"qrcode"`
-		QRCodeAlt    string `json:"qr_code"`
-		URLScheme    string `json:"urlscheme"`
-		URLSchemeAlt string `json:"url_scheme"`
-		Sign         string `json:"sign"`
-		SignType     string `json:"sign_type"`
-	}
-	if err := json.Unmarshal(body, &resp); err != nil {
-		return nil, fmt.Errorf("dulupay parse create: %w", err)
-	}
-	if !dulupayCodeOK(resp.Code) {
-		return nil, fmt.Errorf("dulupay error: %s", strings.TrimSpace(resp.Msg))
+	outTradeNo := strings.TrimSpace(req.OrderID)
+	if !dulupayOrderKeyRegex.MatchString(outTradeNo) {
+		return nil, fmt.Errorf("dulupay create: invalid out_trade_no")
 	}
 
-	result := &payment.CreatePaymentResponse{TradeNo: strings.TrimSpace(resp.TradeNo)}
-	dulupayApplyTypedPaymentInfo(result, resp.PayType, resp.PayInfo)
-	dulupayApplyDirectPaymentFields(result, resp.PayURL, resp.PayURLAlt, resp.QRCode, resp.QRCodeAlt, resp.URLScheme, resp.URLSchemeAlt)
-	return result, nil
-}
+	notifyURL, returnURL := d.resolveURLs(req)
+	notifyURL = sanitizeDulupayNotifyURL(notifyURL)
+	if notifyURL == "" {
+		return nil, fmt.Errorf("dulupay create: missing notify_url")
+	}
 
-func dulupayApplyTypedPaymentInfo(result *payment.CreatePaymentResponse, payType, payInfo string) {
-	if result == nil {
-		return
+	clientIP := strings.TrimSpace(req.ClientIP)
+	if clientIP == "" {
+		clientIP = "127.0.0.1"
 	}
-	payType = strings.ToLower(strings.TrimSpace(payType))
-	payInfo = strings.TrimSpace(payInfo)
-	if payInfo == "" {
-		return
+
+	subject := sanitizeDulupayText(req.Subject, 64)
+	if subject == "" {
+		subject = "Order " + outTradeNo
+		subject = sanitizeDulupayText(subject, 64)
 	}
-	switch payType {
-	case "qrcode":
-		dulupaySetQRCode(result, payInfo)
-	case "jump":
-		dulupaySetPayURL(result, payInfo)
-	case "urlscheme", "jsapi":
-		dulupaySetPayURL(result, payInfo)
-	case "html":
-		dulupaySetPayURL(result, dulupayHTMLPayURL(payInfo))
-	default:
-		if dulupayLooksLikeURL(payInfo) {
-			dulupaySetPayURL(result, payInfo)
-		} else {
-			dulupaySetQRCode(result, payInfo)
+
+	scene := d.resolvePayScene(req.IsMobile)
+	payload := map[string]string{
+		"out_trade_no": outTradeNo,
+		"amount":       amount,
+		"subject":      subject,
+		"notify_url":   notifyURL,
+		"client_ip":    clientIP,
+	}
+	if returnURL != "" {
+		payload["return_url"] = returnURL
+	}
+
+	var path string
+	switch scene {
+	case dulupaySceneCashier:
+		path = "/pay/cashier"
+		if sitename := sanitizeDulupayText(d.config["sitename"], 64); sitename != "" {
+			payload["sitename"] = sitename
+		}
+	case dulupaySceneH5:
+		path = "/pay/h5"
+		payload["pay_method"] = normalizeDulupayPayMethod(req.PaymentType)
+		if chID := strings.TrimSpace(d.config["channelId"]); chID != "" {
+			payload["channel_id"] = chID
+		}
+	default: // dulupaySceneQRCode
+		path = "/pay/qrcode"
+		payload["pay_method"] = normalizeDulupayPayMethod(req.PaymentType)
+		if chID := strings.TrimSpace(d.config["channelId"]); chID != "" {
+			payload["channel_id"] = chID
 		}
 	}
-}
 
-func dulupayApplyDirectPaymentFields(result *payment.CreatePaymentResponse, payURL, payURLAlt, qrCode, qrCodeAlt, urlScheme, urlSchemeAlt string) {
-	if result == nil {
-		return
+	rawData, err := d.postSignedJSON(ctx, path, payload)
+	if err != nil {
+		return nil, fmt.Errorf("dulupay create (%s): %w", scene, err)
 	}
-	dulupaySetQRCode(result, qrCode)
-	dulupaySetQRCode(result, qrCodeAlt)
-	dulupaySetPayURL(result, payURL)
-	dulupaySetPayURL(result, payURLAlt)
-	dulupaySetPayURL(result, urlScheme)
-	dulupaySetPayURL(result, urlSchemeAlt)
-}
 
-func dulupaySetPayURL(result *payment.CreatePaymentResponse, payURL string) {
-	payURL = strings.TrimSpace(payURL)
-	if result == nil || payURL == "" {
-		return
+	var data struct {
+		TradeNo     string `json:"trade_no"`
+		OutTradeNo  string `json:"out_trade_no"`
+		Status      int    `json:"status"`
+		CashierURL  string `json:"cashier_url"`
+		QRCode      string `json:"qr_code"`
+		PaymentType string `json:"payment_type"`
+		H5URL       string `json:"h5_url"`
+		HTML        string `json:"html"`
+		SchemeURL   string `json:"scheme_url"`
 	}
-	if result.PayURL == "" {
-		result.PayURL = payURL
+	if err := json.Unmarshal(rawData, &data); err != nil {
+		return nil, fmt.Errorf("dulupay parse create data: %w", err)
 	}
-}
 
-func dulupaySetQRCode(result *payment.CreatePaymentResponse, qrCode string) {
-	qrCode = strings.TrimSpace(qrCode)
-	if result == nil || qrCode == "" || result.QRCode != "" {
-		return
+	res := &payment.CreatePaymentResponse{
+		TradeNo: strings.TrimSpace(data.TradeNo),
 	}
-	result.QRCode = qrCode
-}
+	switch scene {
+	case dulupaySceneCashier:
+		res.PayURL = strings.TrimSpace(data.CashierURL)
+	case dulupaySceneQRCode:
+		res.QRCode = strings.TrimSpace(data.QRCode)
+	case dulupaySceneH5:
+		switch strings.ToLower(strings.TrimSpace(data.PaymentType)) {
+		case "redirect":
+			res.PayURL = strings.TrimSpace(data.H5URL)
+		case "form":
+			res.PayURL = dulupayHTMLPayURL(data.HTML)
+		default:
+			if v := strings.TrimSpace(data.H5URL); v != "" {
+				res.PayURL = v
+			} else if v := strings.TrimSpace(data.SchemeURL); v != "" {
+				res.PayURL = v
+			} else if v := strings.TrimSpace(data.HTML); v != "" {
+				res.PayURL = dulupayHTMLPayURL(v)
+			}
+		}
+	}
 
-func dulupayLooksLikeURL(value string) bool {
-	value = strings.ToLower(strings.TrimSpace(value))
-	return strings.HasPrefix(value, "http://") ||
-		strings.HasPrefix(value, "https://") ||
-		strings.Contains(value, "://")
+	return res, nil
 }
 
 func (d *Dulupay) QueryOrder(ctx context.Context, tradeNo string) (*payment.QueryOrderResponse, error) {
-	tradeNo = strings.TrimSpace(tradeNo)
-	if tradeNo == "" {
-		return nil, fmt.Errorf("dulupay query missing trade number")
+	ref := strings.TrimSpace(tradeNo)
+	if ref == "" {
+		return nil, fmt.Errorf("dulupay query missing order identifier")
 	}
-	params := map[string]string{
-		"pid":          d.config["pid"],
-		"out_trade_no": tradeNo,
-		"timestamp":    strconv.FormatInt(time.Now().Unix(), 10),
+
+	payload := map[string]string{}
+	if dulupayTrade19Regex.MatchString(ref) {
+		payload["trade_no"] = ref
+	} else {
+		payload["out_trade_no"] = ref
 	}
-	body, err := d.postSigned(ctx, "/api/pay/query", params)
+
+	rawData, err := d.postSignedJSON(ctx, "/pay/query", payload)
 	if err != nil {
 		return nil, fmt.Errorf("dulupay query: %w", err)
 	}
-	var resp struct {
-		Code        any    `json:"code"`
-		Msg         string `json:"msg"`
-		TradeNo     string `json:"trade_no"`
-		OutTradeNo  string `json:"out_trade_no"`
-		Status      any    `json:"status"`
-		TradeStatus string `json:"trade_status"`
-		Money       string `json:"money"`
-		PaidAt      string `json:"paid_at"`
-		EndTime     string `json:"endtime"`
-		EndTimeAlt  string `json:"end_time"`
-		AddTime     string `json:"addtime"`
+
+	var data struct {
+		TradeNo      string  `json:"trade_no"`
+		OutTradeNo   string  `json:"out_trade_no"`
+		Status       int     `json:"status"`
+		Amount       string  `json:"amount"`
+		PayAmount    *string `json:"pay_amount"`
+		PayMethod    *string `json:"pay_method"`
+		RefundAmount string  `json:"refund_amount"`
+		PaidAt       *string `json:"paid_at"`
+		Attach       string  `json:"attach"`
 	}
-	if err := json.Unmarshal(body, &resp); err != nil {
-		return nil, fmt.Errorf("dulupay parse query: %w", err)
+	if err := json.Unmarshal(rawData, &data); err != nil {
+		return nil, fmt.Errorf("dulupay parse query data: %w", err)
 	}
-	if !dulupayCodeOK(resp.Code) {
-		return nil, fmt.Errorf("dulupay query error: %s", strings.TrimSpace(resp.Msg))
-	}
+
 	var status string
-	switch strings.TrimSpace(fmt.Sprint(resp.Status)) {
-	case dulupayStatusPaid:
+	switch data.Status {
+	case dulupayOrderStatusPaid:
 		status = payment.ProviderStatusPaid
-	case dulupayStatusRefunded:
+	case dulupayOrderStatusRefunded:
 		status = payment.ProviderStatusRefunded
-	case dulupayStatusUnpaid, "":
+	case dulupayOrderStatusPending, dulupayOrderStatusPreAuth:
 		status = payment.ProviderStatusPending
+	case dulupayOrderStatusFrozen:
+		status = payment.ProviderStatusFailed
 	default:
 		status = payment.ProviderStatusFailed
 	}
-	if strings.EqualFold(resp.TradeStatus, dulupayNotifySuccess) {
-		status = payment.ProviderStatusPaid
+
+	amount, _ := strconv.ParseFloat(strings.TrimSpace(data.Amount), 64)
+	paidAt := ""
+	if data.PaidAt != nil {
+		paidAt = strings.TrimSpace(*data.PaidAt)
 	}
-	amount, _ := strconv.ParseFloat(resp.Money, 64)
-	paidAt := strings.TrimSpace(resp.PaidAt)
-	if paidAt == "" {
-		paidAt = strings.TrimSpace(resp.EndTime)
+
+	meta := d.MerchantIdentityMetadata()
+	if meta == nil {
+		meta = map[string]string{}
 	}
-	if paidAt == "" {
-		paidAt = strings.TrimSpace(resp.EndTimeAlt)
+	if data.PayMethod != nil && strings.TrimSpace(*data.PayMethod) != "" {
+		meta["pay_method"] = strings.TrimSpace(*data.PayMethod)
 	}
-	if paidAt == "" {
-		paidAt = strings.TrimSpace(resp.AddTime)
+	if data.PayAmount != nil && strings.TrimSpace(*data.PayAmount) != "" {
+		meta["pay_amount"] = strings.TrimSpace(*data.PayAmount)
 	}
+
 	return &payment.QueryOrderResponse{
-		TradeNo:  dulupayValueOrDefault(resp.TradeNo, tradeNo),
+		TradeNo:  dulupayValueOrDefault(data.TradeNo, ref),
 		Status:   status,
 		Amount:   amount,
 		PaidAt:   paidAt,
-		Metadata: d.MerchantIdentityMetadata(),
+		Metadata: meta,
 	}, nil
 }
 
-func (d *Dulupay) VerifyNotification(_ context.Context, rawBody string, _ map[string]string) (*payment.PaymentNotification, error) {
-	values, err := url.ParseQuery(rawBody)
-	if err != nil {
-		return nil, fmt.Errorf("parse notify: %w", err)
-	}
-	params := make(map[string]string, len(values))
-	for k := range values {
-		params[k] = values.Get(k)
-	}
-	sign := params["sign"]
-	if sign == "" {
-		return nil, fmt.Errorf("missing sign")
-	}
-	if signType := strings.TrimSpace(params["sign_type"]); signType != "" && !dulupaySignTypeSupported(signType) {
-		return nil, fmt.Errorf("unsupported sign_type: %s", signType)
-	}
-	if !dulupayVerifySign(params, d.publicKey, sign) {
-		return nil, fmt.Errorf("invalid signature")
+func (d *Dulupay) CancelPayment(ctx context.Context, tradeNo string) error {
+	ref := strings.TrimSpace(tradeNo)
+	if ref == "" {
+		return fmt.Errorf("dulupay close missing order identifier")
 	}
 
-	status := payment.ProviderStatusFailed
-	if params["trade_status"] == dulupayNotifySuccess || strings.TrimSpace(params["status"]) == dulupayStatusPaid {
-		status = payment.ProviderStatusSuccess
+	payload := map[string]string{}
+	if dulupayTrade19Regex.MatchString(ref) {
+		payload["trade_no"] = ref
+	} else {
+		payload["out_trade_no"] = ref
 	}
-	amount, _ := strconv.ParseFloat(params["money"], 64)
-	metadata := d.MerchantIdentityMetadata()
-	if metadata == nil {
-		metadata = map[string]string{}
+
+	if _, err := d.postSignedJSON(ctx, "/pay/close", payload); err != nil {
+		return fmt.Errorf("dulupay close: %w", err)
 	}
-	for _, k := range []string{"pid", "api_trade_no", "type"} {
-		if v := strings.TrimSpace(params[k]); v != "" {
-			metadata[k] = v
-		}
+	return nil
+}
+
+func (d *Dulupay) VerifyNotification(_ context.Context, rawBody string, headers map[string]string) (*payment.PaymentNotification, error) {
+	hdrUserNo := headerLookup(headers, dulupayHeaderUserNo)
+	hdrTradeNo := headerLookup(headers, dulupayHeaderTradeNo)
+	hdrKeyID := strings.ToLower(headerLookup(headers, dulupayHeaderKeyID))
+	hdrTimestamp := headerLookup(headers, dulupayHeaderTimestamp)
+	hdrNonce := strings.ToLower(headerLookup(headers, dulupayHeaderNonce))
+	hdrSignature := headerLookup(headers, dulupayHeaderSignature)
+
+	if hdrUserNo == "" || hdrTradeNo == "" || hdrKeyID == "" || hdrTimestamp == "" || hdrNonce == "" || hdrSignature == "" {
+		return nil, fmt.Errorf("dulupay notify missing required signature headers")
 	}
+	if hdrUserNo != d.userNo {
+		return nil, fmt.Errorf("dulupay notify user_no mismatch")
+	}
+	if !dulupayTrade19Regex.MatchString(hdrTradeNo) {
+		return nil, fmt.Errorf("dulupay notify invalid trade_no header")
+	}
+	if hdrKeyID != d.platformKeyID {
+		return nil, fmt.Errorf("dulupay notify key_id mismatch")
+	}
+	if !dulupayHex32Regex.MatchString(hdrNonce) {
+		return nil, fmt.Errorf("dulupay notify invalid nonce")
+	}
+	if err := d.verifyTimestampWindow(hdrTimestamp); err != nil {
+		return nil, fmt.Errorf("dulupay notify: %w", err)
+	}
+
+	bodyDigest := sha256Hex([]byte(rawBody))
+	canonical := buildDulupayNotifyCanonical(hdrUserNo, hdrTradeNo, hdrKeyID, hdrTimestamp, hdrNonce, bodyDigest)
+	if !dulupayVerifyRSASignature(canonical, d.publicKey, hdrSignature) {
+		return nil, fmt.Errorf("dulupay notify invalid signature")
+	}
+
+	var payload struct {
+		Event      string `json:"event"`
+		UserNo     string `json:"user_no"`
+		TradeNo    string `json:"trade_no"`
+		OutTradeNo string `json:"out_trade_no"`
+		Amount     string `json:"amount"`
+		PayAmount  string `json:"pay_amount"`
+		PayMethod  string `json:"pay_method"`
+		PaidAt     string `json:"paid_at"`
+		Attach     string `json:"attach"`
+	}
+	if err := json.Unmarshal([]byte(rawBody), &payload); err != nil {
+		return nil, fmt.Errorf("dulupay parse notify json: %w", err)
+	}
+
+	if strings.TrimSpace(payload.Event) != dulupayEventPaymentSuccess {
+		// Unrecognized or non-payment event: acknowledge 200 without fulfilling.
+		return nil, nil
+	}
+	if strings.TrimSpace(payload.UserNo) != hdrUserNo {
+		return nil, fmt.Errorf("dulupay notify body user_no mismatch")
+	}
+	if strings.TrimSpace(payload.TradeNo) != hdrTradeNo {
+		return nil, fmt.Errorf("dulupay notify body trade_no mismatch")
+	}
+
+	// Per DuluPay OpenAPI v1 spec, compare original order `amount` against local
+	// order; `pay_amount` may differ due to channel fees/adjustments.
+	amount, err := strconv.ParseFloat(strings.TrimSpace(payload.Amount), 64)
+	if err != nil {
+		return nil, fmt.Errorf("dulupay notify invalid amount: %w", err)
+	}
+
+	metadata := map[string]string{
+		"user_no": hdrUserNo,
+	}
+	if v := strings.TrimSpace(payload.PayMethod); v != "" {
+		metadata["pay_method"] = v
+	}
+	if v := strings.TrimSpace(payload.PayAmount); v != "" {
+		metadata["pay_amount"] = v
+	}
+	if v := strings.TrimSpace(payload.PaidAt); v != "" {
+		metadata["paid_at"] = v
+	}
+
 	return &payment.PaymentNotification{
-		TradeNo:  params["trade_no"],
-		OrderID:  params["out_trade_no"],
+		TradeNo:  hdrTradeNo,
+		OrderID:  strings.TrimSpace(payload.OutTradeNo),
 		Amount:   amount,
-		Status:   status,
+		Status:   payment.ProviderStatusSuccess,
 		RawData:  rawBody,
 		Metadata: metadata,
 	}, nil
 }
 
 func (d *Dulupay) Refund(ctx context.Context, req payment.RefundRequest) (*payment.RefundResponse, error) {
-	params := map[string]string{
-		"pid":       d.config["pid"],
-		"money":     req.Amount,
-		"timestamp": strconv.FormatInt(time.Now().Unix(), 10),
-	}
-	if orderID := strings.TrimSpace(req.OrderID); orderID != "" {
-		params["out_trade_no"] = orderID
-	} else if tradeNo := strings.TrimSpace(req.TradeNo); tradeNo != "" {
-		params["trade_no"] = tradeNo
-	} else {
-		return nil, fmt.Errorf("dulupay refund missing order identifier")
-	}
-	if reason := strings.TrimSpace(req.Reason); reason != "" {
-		params["reason"] = reason
-	}
-	body, err := d.postSigned(ctx, "/api/pay/refund", params)
+	amount, err := formatDulupayAmount(req.Amount)
 	if err != nil {
 		return nil, fmt.Errorf("dulupay refund: %w", err)
 	}
-	var resp struct {
-		Code     any    `json:"code"`
-		Msg      string `json:"msg"`
-		RefundID string `json:"refund_id"`
-		TradeNo  string `json:"trade_no"`
+
+	outRefundNo := buildDulupayOutRefundNo(req.OrderID, req.TradeNo, d.now())
+	payload := map[string]string{
+		"out_refund_no": outRefundNo,
+		"amount":        amount,
 	}
-	if err := json.Unmarshal(body, &resp); err != nil {
-		return nil, fmt.Errorf("dulupay parse refund: %w", err)
+	if tradeNo := strings.TrimSpace(req.TradeNo); dulupayTrade19Regex.MatchString(tradeNo) {
+		payload["trade_no"] = tradeNo
+	} else if orderID := strings.TrimSpace(req.OrderID); orderID != "" {
+		payload["out_trade_no"] = orderID
+	} else if tradeNo != "" {
+		payload["out_trade_no"] = tradeNo
+	} else {
+		return nil, fmt.Errorf("dulupay refund missing order identifier")
 	}
-	if !dulupayCodeOK(resp.Code) {
-		return nil, fmt.Errorf("dulupay refund failed: %s", strings.TrimSpace(resp.Msg))
+
+	rawData, err := d.postSignedJSON(ctx, "/pay/refund", payload)
+	if err != nil {
+		return nil, fmt.Errorf("dulupay refund: %w", err)
 	}
+
+	var data struct {
+		RefundNo    string `json:"refund_no"`
+		OutRefundNo string `json:"out_refund_no"`
+		Status      int    `json:"status"`
+	}
+	if err := json.Unmarshal(rawData, &data); err != nil {
+		return nil, fmt.Errorf("dulupay parse refund data: %w", err)
+	}
+
 	return &payment.RefundResponse{
-		RefundID: dulupayValueOrDefault(resp.RefundID, dulupayValueOrDefault(resp.TradeNo, req.OrderID)),
-		Status:   payment.ProviderStatusSuccess,
+		RefundID: dulupayValueOrDefault(data.RefundNo, dulupayValueOrDefault(data.OutRefundNo, outRefundNo)),
+		Status:   mapDulupayRefundStatus(data.Status),
 	}, nil
 }
 
-func (d *Dulupay) resolveURLs(req payment.CreatePaymentRequest) (string, string) {
-	notifyURL := req.NotifyURL
-	if notifyURL == "" {
-		notifyURL = d.config["notifyUrl"]
+func (d *Dulupay) QueryRefund(ctx context.Context, req payment.RefundQueryRequest) (*payment.RefundResponse, error) {
+	ref := strings.TrimSpace(req.RefundID)
+	if ref == "" {
+		return nil, fmt.Errorf("dulupay refundquery missing refund identifier")
 	}
-	returnURL := req.ReturnURL
+
+	payload := map[string]string{}
+	if dulupayTrade19Regex.MatchString(ref) {
+		payload["refund_no"] = ref
+	} else {
+		payload["out_refund_no"] = ref
+	}
+
+	rawData, err := d.postSignedJSON(ctx, "/pay/refundquery", payload)
+	if err != nil {
+		return nil, fmt.Errorf("dulupay refundquery: %w", err)
+	}
+
+	var data struct {
+		RefundNo    string `json:"refund_no"`
+		OutRefundNo string `json:"out_refund_no"`
+		Status      int    `json:"status"`
+	}
+	if err := json.Unmarshal(rawData, &data); err != nil {
+		return nil, fmt.Errorf("dulupay parse refundquery data: %w", err)
+	}
+
+	return &payment.RefundResponse{
+		RefundID: dulupayValueOrDefault(data.RefundNo, ref),
+		Status:   mapDulupayRefundStatus(data.Status),
+	}, nil
+}
+
+func (d *Dulupay) resolvePayScene(isMobile bool) string {
+	scene := strings.ToLower(strings.TrimSpace(d.config["payScene"]))
+	switch scene {
+	case dulupaySceneQRCode, dulupaySceneH5, dulupaySceneCashier:
+		return scene
+	default: // auto
+		if isMobile {
+			return dulupaySceneH5
+		}
+		return dulupaySceneQRCode
+	}
+}
+
+func (d *Dulupay) resolveURLs(req payment.CreatePaymentRequest) (string, string) {
+	notifyURL := strings.TrimSpace(req.NotifyURL)
+	if notifyURL == "" {
+		notifyURL = strings.TrimSpace(d.config["notifyUrl"])
+	}
+	returnURL := strings.TrimSpace(req.ReturnURL)
 	if returnURL == "" {
-		returnURL = d.config["returnUrl"]
+		returnURL = strings.TrimSpace(d.config["returnUrl"])
 	}
 	return notifyURL, returnURL
 }
 
-func (d *Dulupay) postSigned(ctx context.Context, path string, params map[string]string) ([]byte, error) {
-	params = cloneStringMap(params)
-	sign, err := dulupaySign(params, d.privateKey)
-	if err != nil {
-		return nil, err
+func (d *Dulupay) now() time.Time {
+	if d.nowFunc != nil {
+		return d.nowFunc()
 	}
-	params["sign"] = sign
-	params["sign_type"] = dulupaySignTypeRSA
+	return time.Now()
+}
 
-	form := url.Values{}
-	for k, v := range params {
-		form.Set(k, v)
+func (d *Dulupay) postSignedJSON(ctx context.Context, path string, payload map[string]string) (json.RawMessage, error) {
+	rawReqBody, err := json.Marshal(payload)
+	if err != nil {
+		return nil, fmt.Errorf("marshal request: %w", err)
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, d.endpoint(path), strings.NewReader(form.Encode()))
+
+	fullURL := strings.TrimRight(d.apiBase, "/") + "/" + strings.TrimLeft(path, "/")
+	parsedURL, err := url.Parse(fullURL)
+	if err != nil {
+		return nil, fmt.Errorf("invalid endpoint url: %w", err)
+	}
+	exactPath := parsedURL.Path
+
+	nonce, err := generateDulupayNonce()
+	if err != nil {
+		return nil, fmt.Errorf("generate nonce: %w", err)
+	}
+	ts := strconv.FormatInt(d.now().Unix(), 10)
+	reqDigest := sha256Hex(rawReqBody)
+	canonical := buildDulupayRequestCanonical(exactPath, d.userNo, d.keyID, ts, nonce, reqDigest)
+
+	sig, err := dulupaySignRSA(canonical, d.privateKey)
+	if err != nil {
+		return nil, fmt.Errorf("sign request: %w", err)
+	}
+
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, fullURL, bytes.NewReader(rawReqBody))
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	httpReq.Header.Set("Content-Type", "application/json; charset=UTF-8")
+	httpReq.Header.Set(dulupayHeaderUserNo, d.userNo)
+	httpReq.Header.Set(dulupayHeaderKeyID, d.keyID)
+	httpReq.Header.Set(dulupayHeaderTimestamp, ts)
+	httpReq.Header.Set(dulupayHeaderNonce, nonce)
+	httpReq.Header.Set(dulupayHeaderSignature, sig)
+
 	client := d.httpClient
 	if client == nil {
-		client = &http.Client{Timeout: dulupayHTTPTimeout}
+		client = &http.Client{
+			Timeout: dulupayHTTPTimeout,
+			CheckRedirect: func(*http.Request, []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
+		}
 	}
-	resp, err := client.Do(req)
+
+	resp, err := client.Do(httpReq)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxDulupayResponseSize))
+
+	rawRespBody, err := io.ReadAll(io.LimitReader(resp.Body, maxDulupayResponseSize))
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("read response: %w", err)
 	}
-	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		return nil, fmt.Errorf("HTTP %d: %s", resp.StatusCode, strings.Join(strings.Fields(string(body)), " "))
+
+	// Mandatory response signature verification (including error responses).
+	if err := d.verifyResponseSignature(resp, exactPath, nonce, rawRespBody); err != nil {
+		return nil, fmt.Errorf("response verify failed (HTTP %d): %w", resp.StatusCode, err)
 	}
-	return body, nil
+
+	var envelope struct {
+		Code int             `json:"code"`
+		Msg  string          `json:"msg"`
+		Data json.RawMessage `json:"data"`
+	}
+	if err := json.Unmarshal(rawRespBody, &envelope); err != nil {
+		return nil, fmt.Errorf("parse response json (HTTP %d): %w", resp.StatusCode, err)
+	}
+	if resp.StatusCode != http.StatusOK || envelope.Code != 0 {
+		msg := strings.TrimSpace(envelope.Msg)
+		if msg == "" {
+			msg = fmt.Sprintf("HTTP %d", resp.StatusCode)
+		}
+		return nil, fmt.Errorf("dulupay api error (code=%d): %s", envelope.Code, msg)
+	}
+	return envelope.Data, nil
 }
 
-func (d *Dulupay) endpoint(path string) string {
-	return strings.TrimRight(d.config["apiBase"], "/") + "/" + strings.TrimLeft(path, "/")
+func (d *Dulupay) verifyResponseSignature(resp *http.Response, exactPath, reqNonce string, rawBody []byte) error {
+	hdrUserNo, err := singleHeaderValue(resp.Header, dulupayHeaderUserNo)
+	if err != nil {
+		return err
+	}
+	hdrReqNonce, err := singleHeaderValue(resp.Header, dulupayHeaderRequestNonce)
+	if err != nil {
+		return err
+	}
+	hdrKeyID, err := singleHeaderValue(resp.Header, dulupayHeaderKeyID)
+	if err != nil {
+		return err
+	}
+	hdrTimestamp, err := singleHeaderValue(resp.Header, dulupayHeaderTimestamp)
+	if err != nil {
+		return err
+	}
+	hdrNonce, err := singleHeaderValue(resp.Header, dulupayHeaderNonce)
+	if err != nil {
+		return err
+	}
+	hdrSignature, err := singleHeaderValue(resp.Header, dulupayHeaderSignature)
+	if err != nil {
+		return err
+	}
+
+	if hdrUserNo != d.userNo {
+		return fmt.Errorf("user_no mismatch")
+	}
+	if hdrReqNonce != reqNonce {
+		return fmt.Errorf("request_nonce mismatch")
+	}
+	if strings.ToLower(hdrKeyID) != d.platformKeyID {
+		return fmt.Errorf("platform key_id mismatch")
+	}
+	if !dulupayHex32Regex.MatchString(strings.ToLower(hdrNonce)) {
+		return fmt.Errorf("invalid response nonce")
+	}
+	if err := d.verifyTimestampWindow(hdrTimestamp); err != nil {
+		return err
+	}
+
+	bodyDigest := sha256Hex(rawBody)
+	canonical := buildDulupayResponseCanonical(
+		resp.StatusCode,
+		exactPath,
+		hdrUserNo,
+		hdrReqNonce,
+		strings.ToLower(hdrKeyID),
+		hdrTimestamp,
+		strings.ToLower(hdrNonce),
+		bodyDigest,
+	)
+	if !dulupayVerifyRSASignature(canonical, d.publicKey, hdrSignature) {
+		return fmt.Errorf("invalid platform signature")
+	}
+	return nil
+}
+
+func (d *Dulupay) verifyTimestampWindow(tsStr string) error {
+	if !dulupayUnix10Regex.MatchString(tsStr) {
+		return fmt.Errorf("invalid timestamp format")
+	}
+	ts, err := strconv.ParseInt(tsStr, 10, 64)
+	if err != nil {
+		return fmt.Errorf("invalid timestamp")
+	}
+	diff := d.now().Unix() - ts
+	if diff < 0 {
+		diff = -diff
+	}
+	if diff > dulupayClockSkewSec {
+		return fmt.Errorf("timestamp outside ±%ds window", dulupayClockSkewSec)
+	}
+	return nil
+}
+
+func buildDulupayRequestCanonical(exactPath, userNo, keyID, timestamp, nonce, bodySHA256 string) string {
+	return "DULUPAY-REQUEST-V1\nPOST\n" +
+		exactPath + "\n" +
+		userNo + "\n" +
+		keyID + "\n" +
+		timestamp + "\n" +
+		nonce + "\n" +
+		bodySHA256 + "\n"
+}
+
+func buildDulupayResponseCanonical(statusCode int, exactPath, userNo, reqNonce, platformKeyID, respTs, respNonce, bodySHA256 string) string {
+	return "DULUPAY-RESPONSE-V1\n" +
+		strconv.Itoa(statusCode) + "\n" +
+		exactPath + "\n" +
+		userNo + "\n" +
+		reqNonce + "\n" +
+		platformKeyID + "\n" +
+		respTs + "\n" +
+		respNonce + "\n" +
+		bodySHA256 + "\n"
+}
+
+func buildDulupayNotifyCanonical(userNo, tradeNo, platformKeyID, notifyTs, notifyNonce, bodySHA256 string) string {
+	return "DULUPAY-NOTIFY-V1\n" +
+		userNo + "\n" +
+		tradeNo + "\n" +
+		platformKeyID + "\n" +
+		notifyTs + "\n" +
+		notifyNonce + "\n" +
+		bodySHA256 + "\n"
+}
+
+func computeDulupayPlatformKeyID(pub *rsa.PublicKey) (string, error) {
+	der, err := x509.MarshalPKIXPublicKey(pub)
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(der)
+	return hex.EncodeToString(sum[:])[:32], nil
+}
+
+func generateDulupayNonce() (string, error) {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b[:]), nil
+}
+
+func sha256Hex(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
+func dulupaySignRSA(canonical string, key *rsa.PrivateKey) (string, error) {
+	if key == nil {
+		return "", fmt.Errorf("missing RSA private key")
+	}
+	digest := sha256.Sum256([]byte(canonical))
+	sig, err := rsa.SignPKCS1v15(rand.Reader, key, crypto.SHA256, digest[:])
+	if err != nil {
+		return "", err
+	}
+	return base64.StdEncoding.EncodeToString(sig), nil
+}
+
+func dulupayVerifyRSASignature(canonical string, key *rsa.PublicKey, sigBase64 string) bool {
+	if key == nil {
+		return false
+	}
+	sig, err := base64.StdEncoding.DecodeString(strings.TrimSpace(sigBase64))
+	if err != nil {
+		return false
+	}
+	digest := sha256.Sum256([]byte(canonical))
+	return rsa.VerifyPKCS1v15(key, crypto.SHA256, digest[:], sig) == nil
+}
+
+func singleHeaderValue(h http.Header, name string) (string, error) {
+	vals := h.Values(name)
+	if len(vals) == 0 {
+		return "", fmt.Errorf("missing header %s", name)
+	}
+	if len(vals) > 1 {
+		return "", fmt.Errorf("duplicate header %s", name)
+	}
+	val := strings.TrimSpace(vals[0])
+	if val == "" {
+		return "", fmt.Errorf("empty header %s", name)
+	}
+	return val, nil
+}
+
+func headerLookup(headers map[string]string, name string) string {
+	if headers == nil {
+		return ""
+	}
+	if v, ok := headers[name]; ok {
+		return strings.TrimSpace(v)
+	}
+	lower := strings.ToLower(name)
+	if v, ok := headers[lower]; ok {
+		return strings.TrimSpace(v)
+	}
+	for k, v := range headers {
+		if strings.EqualFold(k, name) {
+			return strings.TrimSpace(v)
+		}
+	}
+	return ""
 }
 
 func normalizeDulupayAPIBase(apiBase string) string {
@@ -418,70 +832,121 @@ func normalizeDulupayAPIBase(apiBase string) string {
 		parsed.RawQuery = ""
 		parsed.Fragment = ""
 		parsed.RawPath = ""
-		parsed.Path = trimDulupayEndpointPath(parsed.Path)
+		p := strings.TrimRight(strings.TrimSpace(parsed.Path), "/")
+		lower := strings.ToLower(p)
+		for _, ep := range []string{
+			"/pay/cashier", "/pay/qrcode", "/pay/miniapp", "/pay/app",
+			"/pay/jsapi", "/pay/h5", "/pay/barcode", "/pay/query",
+			"/pay/close", "/pay/refund", "/pay/refundquery",
+		} {
+			if strings.HasSuffix(lower, ep) {
+				p = strings.TrimRight(p[:len(p)-len(ep)], "/")
+				break
+			}
+		}
+		if p == "" {
+			p = "/openapi/v1"
+		}
+		parsed.Path = p
 		return strings.TrimRight(parsed.String(), "/")
 	}
-	return strings.TrimRight(trimDulupayEndpointPath(base), "/")
+	return strings.TrimRight(base, "/")
 }
 
-func trimDulupayEndpointPath(path string) string {
-	path = strings.TrimRight(strings.TrimSpace(path), "/")
-	lower := strings.ToLower(path)
-	for _, endpoint := range []string{"/api/pay/create", "/api/pay/query", "/api/pay/refund"} {
-		if strings.HasSuffix(lower, endpoint) {
-			return strings.TrimRight(path[:len(path)-len(endpoint)], "/")
+func normalizeDulupayPayMethod(paymentType string) string {
+	switch strings.ToLower(strings.TrimSpace(paymentType)) {
+	case payment.TypeAlipay, payment.TypeAlipayDirect:
+		return "alipay"
+	case payment.TypeWxpay, payment.TypeWxpayDirect:
+		return "wxpay"
+	default:
+		return strings.ToLower(strings.TrimSpace(paymentType))
+	}
+}
+
+func formatDulupayAmount(raw string) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if dulupayAmountRegex.MatchString(trimmed) {
+		val, err := strconv.ParseFloat(trimmed, 64)
+		if err == nil && val > 0 {
+			return trimmed, nil
 		}
 	}
-	return path
+	val, err := strconv.ParseFloat(trimmed, 64)
+	if err != nil || math.IsNaN(val) || math.IsInf(val, 0) || val <= 0 || val > 99999999.99 {
+		return "", fmt.Errorf("invalid amount: %q", raw)
+	}
+	formatted := fmt.Sprintf("%.2f", val)
+	if !dulupayAmountRegex.MatchString(formatted) {
+		return "", fmt.Errorf("invalid amount: %q", raw)
+	}
+	return formatted, nil
 }
 
-func dulupaySign(params map[string]string, key *rsa.PrivateKey) (string, error) {
-	if key == nil {
-		return "", fmt.Errorf("missing RSA private key")
-	}
-	digest := sha256.Sum256([]byte(dulupaySignContent(params)))
-	sig, err := rsa.SignPKCS1v15(rand.Reader, key, crypto.SHA256, digest[:])
-	if err != nil {
-		return "", err
-	}
-	return base64.StdEncoding.EncodeToString(sig), nil
-}
-
-func dulupayVerifySign(params map[string]string, key *rsa.PublicKey, sign string) bool {
-	if key == nil {
-		return false
-	}
-	sig, err := base64.StdEncoding.DecodeString(strings.TrimSpace(sign))
-	if err != nil {
-		return false
-	}
-	digest := sha256.Sum256([]byte(dulupaySignContent(params)))
-	err = rsa.VerifyPKCS1v15(key, crypto.SHA256, digest[:], sig)
-	return err == nil
-}
-
-func dulupaySignTypeSupported(signType string) bool {
-	signType = strings.TrimSpace(signType)
-	return strings.EqualFold(signType, dulupaySignTypeRSA) || strings.EqualFold(signType, dulupaySignTypeSHA256)
-}
-
-func dulupaySignContent(params map[string]string) string {
-	keys := make([]string, 0, len(params))
-	for k, v := range params {
-		if k == "sign" || k == "sign_type" || v == "" {
+// sanitizeDulupayText removes ASCII control chars and 4-byte UTF-8 runes
+// (rejected by DuluPay OpenAPI v1) and truncates safely to maxRunes.
+func sanitizeDulupayText(s string, maxRunes int) string {
+	var b strings.Builder
+	count := 0
+	for _, r := range strings.TrimSpace(s) {
+		if r < 0x20 || r == 0x7f {
 			continue
 		}
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	var buf strings.Builder
-	for i, k := range keys {
-		if i > 0 {
-			_ = buf.WriteByte('&')
+		if utf8.RuneLen(r) > 3 {
+			continue
 		}
-		_, _ = buf.WriteString(k + "=" + params[k])
+		if maxRunes > 0 && count >= maxRunes {
+			break
+		}
+		b.WriteRune(r)
+		count++
 	}
-	return buf.String()
+	return strings.TrimSpace(b.String())
+}
+
+func sanitizeDulupayNotifyURL(u string) string {
+	u = strings.TrimSpace(u)
+	if u == "" {
+		return ""
+	}
+	return strings.ReplaceAll(u, "|", "%7C")
+}
+
+func buildDulupayOutRefundNo(orderID, tradeNo string, now time.Time) string {
+	base := strings.TrimSpace(orderID)
+	if base == "" {
+		base = strings.TrimSpace(tradeNo)
+	}
+	var cleaned strings.Builder
+	for _, r := range base {
+		if (r >= 'A' && r <= 'Z') || (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '_' || r == '-' {
+			cleaned.WriteRune(r)
+		}
+	}
+	suffix := "_" + strconv.FormatInt(now.Unix(), 10)
+	prefix := "rf_"
+	maxBase := 64 - len(prefix) - len(suffix)
+	baseStr := cleaned.String()
+	if len(baseStr) > maxBase {
+		baseStr = baseStr[:maxBase]
+	}
+	if baseStr == "" {
+		baseStr = "ord"
+	}
+	return prefix + baseStr + suffix
+}
+
+func mapDulupayRefundStatus(status int) string {
+	switch status {
+	case dulupayRefundStatusSuccess:
+		return payment.ProviderStatusSuccess
+	case dulupayRefundStatusPending:
+		return payment.ProviderStatusPending
+	case dulupayRefundStatusFailed:
+		return payment.ProviderStatusFailed
+	default:
+		return payment.ProviderStatusFailed
+	}
 }
 
 func parseRSAPrivateKey(raw string) (*rsa.PrivateKey, error) {
@@ -554,31 +1019,6 @@ func chunkBase64(s string, n int) string {
 	return b.String()
 }
 
-func dulupayDevice(isMobile bool) string {
-	if isMobile {
-		return dulupayDeviceMobile
-	}
-	return dulupayDevicePC
-}
-
-func dulupayCodeOK(code any) bool {
-	switch v := code.(type) {
-	case float64:
-		return int(v) == 0 || int(v) == 1
-	case int:
-		return v == 0 || v == 1
-	case string:
-		switch strings.TrimSpace(v) {
-		case "0", "1":
-			return true
-		default:
-			return false
-		}
-	default:
-		return false
-	}
-}
-
 func dulupayValueOrDefault(value, fallback string) string {
 	value = strings.TrimSpace(value)
 	if value != "" {
@@ -596,4 +1036,6 @@ func dulupayHTMLPayURL(html string) string {
 }
 
 var _ payment.Provider = (*Dulupay)(nil)
+var _ payment.RefundQueryProvider = (*Dulupay)(nil)
+var _ payment.CancelableProvider = (*Dulupay)(nil)
 var _ payment.MerchantIdentityProvider = (*Dulupay)(nil)
