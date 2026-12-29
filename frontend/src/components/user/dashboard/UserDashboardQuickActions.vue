@@ -1,83 +1,72 @@
 <template>
-  <div class="card">
-    <div class="border-b border-gray-100 px-6 py-4 dark:border-dark-700">
-      <h2 class="text-lg font-semibold text-gray-900 dark:text-white">{{ t('dashboard.quickActions') }}</h2>
+  <section class="card min-w-0 p-5">
+    <h2 class="font-semibold">{{ t('userConsole.apiAccess') }}</h2>
+    <p class="mb-1.5 mt-4 text-xs text-terra-muted dark:text-dark-300">Base URL</p>
+    <button
+      type="button"
+      class="flex w-full items-center gap-3 rounded-lg border border-terra-line bg-terra-surface px-3 py-2.5 text-left transition-colors hover:border-primary-500 dark:border-dark-600 dark:bg-dark-900 dark:hover:border-primary-400"
+      :aria-label="t('userConsole.copyUrl')"
+      :title="apiBase"
+      @click="copyToClipboard(apiBase)"
+    >
+      <code class="min-w-0 flex-1 truncate text-xs">{{ apiBase }}</code>
+      <Icon :name="copied ? 'check' : 'copy'" size="sm" class="shrink-0 text-terra-muted dark:text-dark-300" />
+    </button>
+    <div class="mt-4 flex flex-wrap gap-2">
+      <router-link to="/keys?create=1" class="btn btn-primary grow-[4] gap-1.5 whitespace-nowrap px-2">
+        <Icon name="key" size="sm" /> {{ t('dashboard.createApiKey') }}
+      </router-link>
+      <div v-if="!authStore.isSimpleMode" class="flex gap-2" :class="{ 'grow': canRecharge }">
+        <router-link v-if="canRecharge" to="/purchase?tab=recharge" class="btn btn-secondary grow gap-1.5 whitespace-nowrap px-2">
+          <Icon name="creditCard" size="sm" /> {{ t('nav.recharge') }}
+        </router-link>
+        <router-link to="/purchase?tab=redeem" class="btn btn-secondary grow gap-1.5 whitespace-nowrap" :class="{ 'px-2': canRecharge }">
+          <Icon name="gift" size="sm" /> {{ t('dashboard.redeemCode') }}
+        </router-link>
+      </div>
     </div>
-    <div class="space-y-3 p-4">
-      <button @click="router.push('/keys')" class="group flex w-full items-center gap-4 rounded-xl bg-gray-50 p-4 text-left transition-all duration-200 hover:bg-gray-100 dark:bg-dark-800/50 dark:hover:bg-dark-800">
-        <div class="flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-xl bg-primary-100 transition-transform group-hover:scale-105 dark:bg-primary-900/30">
-          <Icon name="key" size="lg" class="text-primary-600 dark:text-primary-400" />
-        </div>
-        <div class="min-w-0 flex-1">
-          <p class="text-sm font-medium text-gray-900 dark:text-white">{{ t('dashboard.createApiKey') }}</p>
-          <p class="text-xs text-gray-500 dark:text-dark-400">{{ t('dashboard.generateNewKey') }}</p>
-        </div>
-        <Icon
-          name="chevronRight"
-          size="md"
-          class="text-gray-400 transition-colors group-hover:text-primary-500 dark:text-dark-500"
-        />
-      </button>
-
-      <button @click="router.push('/usage')" class="group flex w-full items-center gap-4 rounded-xl bg-gray-50 p-4 text-left transition-all duration-200 hover:bg-gray-100 dark:bg-dark-800/50 dark:hover:bg-dark-800">
-        <div class="flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-xl bg-emerald-100 transition-transform group-hover:scale-105 dark:bg-emerald-900/30">
-          <Icon name="chart" size="lg" class="text-emerald-600 dark:text-emerald-400" />
-        </div>
-        <div class="min-w-0 flex-1">
-          <p class="text-sm font-medium text-gray-900 dark:text-white">{{ t('dashboard.viewUsage') }}</p>
-          <p class="text-xs text-gray-500 dark:text-dark-400">{{ t('dashboard.checkDetailedLogs') }}</p>
-        </div>
-        <Icon
-          name="chevronRight"
-          size="md"
-          class="text-gray-400 transition-colors group-hover:text-emerald-500 dark:text-dark-500"
-        />
-      </button>
-
-      <button v-if="canUseBatchImage" @click="router.push('/batch-image')" class="group flex w-full items-center gap-4 rounded-xl bg-gray-50 p-4 text-left transition-all duration-200 hover:bg-gray-100 dark:bg-dark-800/50 dark:hover:bg-dark-800">
-        <div class="flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-xl bg-sky-100 transition-transform group-hover:scale-105 dark:bg-sky-900/30">
-          <Icon name="sparkles" size="lg" class="text-sky-600 dark:text-sky-400" />
-        </div>
-        <div class="min-w-0 flex-1">
-          <p class="text-sm font-medium text-gray-900 dark:text-white">{{ t('dashboard.batchImageAgent') }}</p>
-          <p class="text-xs text-gray-500 dark:text-dark-400">{{ t('dashboard.batchImageAgentDesc') }}</p>
-        </div>
-        <Icon
-          name="chevronRight"
-          size="md"
-          class="text-gray-400 transition-colors group-hover:text-sky-500 dark:text-dark-500"
-        />
-      </button>
-
-      <button @click="router.push('/redeem')" class="group flex w-full items-center gap-4 rounded-xl bg-gray-50 p-4 text-left transition-all duration-200 hover:bg-gray-100 dark:bg-dark-800/50 dark:hover:bg-dark-800">
-        <div class="flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-xl bg-amber-100 transition-transform group-hover:scale-105 dark:bg-amber-900/30">
-          <Icon name="gift" size="lg" class="text-amber-600 dark:text-amber-400" />
-        </div>
-        <div class="min-w-0 flex-1">
-          <p class="text-sm font-medium text-gray-900 dark:text-white">{{ t('dashboard.redeemCode') }}</p>
-          <p class="text-xs text-gray-500 dark:text-dark-400">{{ t('dashboard.addBalanceWithCode') }}</p>
-        </div>
-        <Icon
-          name="chevronRight"
-          size="md"
-          class="text-gray-400 transition-colors group-hover:text-amber-500 dark:text-dark-500"
-        />
-      </button>
-    </div>
-  </div>
+    <nav class="mt-4 divide-y divide-terra-line text-sm dark:divide-dark-600" :aria-label="t('dashboard.quickActions')">
+      <router-link
+        v-for="page in modelPages"
+        :key="page.path"
+        :to="page.to ?? page.path"
+        class="flex items-center gap-2 py-3 hover:text-primary-600 dark:hover:text-primary-300"
+      >
+        <Icon :name="page.path === '/monitor' ? 'chart' : 'grid'" size="sm" />
+        {{ page.label }}
+        <Icon name="chevronRight" size="sm" class="ml-auto text-terra-muted dark:text-dark-300" />
+      </router-link>
+      <a v-if="docUrl" :href="docUrl" target="_blank" rel="noopener noreferrer" class="flex items-center gap-2 pt-3 hover:text-primary-600 dark:hover:text-primary-300">
+        <Icon name="book" size="sm" /> {{ t('nav.docs') }}
+        <Icon name="arrowRight" size="sm" class="ml-auto -rotate-45 text-terra-muted dark:text-dark-300" />
+      </a>
+    </nav>
+  </section>
 </template>
 
 <script setup lang="ts">
-import { onMounted } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
-import { useBatchImageAccess } from '@/composables/useBatchImageAccess'
-const router = useRouter()
-const { t } = useI18n()
-const { canUseBatchImage, refreshBatchImageAccess } = useBatchImageAccess()
+import { useAppStore } from '@/stores/app'
+import { useAuthStore } from '@/stores/auth'
+import { useClipboard } from '@/composables/useClipboard'
+import { useConsoleNavigation } from '@/composables/useConsoleNavigation'
+import { sanitizeUrl } from '@/utils/url'
 
-onMounted(() => {
-  void refreshBatchImageAccess()
+const { t } = useI18n()
+const appStore = useAppStore()
+const authStore = useAuthStore()
+const { copied, copyToClipboard } = useClipboard()
+const { sections } = useConsoleNavigation()
+const canRecharge = computed(() => {
+  const settings = appStore.cachedPublicSettings
+  return settings?.payment_enabled === true && !settings.payment_balance_disabled
 })
+const modelPages = computed(() => {
+  const pages = sections.value.find(section => section.id === 'models')?.pages ?? []
+  return pages.filter((page, index) => index === 0 || page.path === '/monitor')
+})
+const docUrl = computed(() => sanitizeUrl(appStore.docUrl))
+const apiBase = computed(() => appStore.cachedPublicSettings?.api_base_url?.trim() || window.location.origin)
 </script>

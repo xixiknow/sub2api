@@ -1,7 +1,8 @@
 <template>
   <AppLayout>
     <div class="space-y-6">
-      <UsageStatsCards v-if="usageStats" :stats="usageStats" :show-account-cost="false" :strike-standard-cost="true" />
+      <AccountUsage />
+      <UsageStatsCards class="usage-metrics" v-if="usageStats" :stats="usageStats" :show-account-cost="false" :strike-standard-cost="true" />
 
       <p v-else class="card p-4 text-sm text-gray-500" role="status">
         {{ endpointStatsLoading ? t('common.loading') : t('usage.statsUnavailable') }}
@@ -19,15 +20,19 @@
               />
             </div>
             <div class="ml-auto flex items-center gap-2">
-              <span class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ t('admin.dashboard.granularity') }}:</span>
-              <div class="w-28">
+              <button type="button" class="btn btn-secondary" :aria-expanded="chartsOpen" @click="chartsOpen = !chartsOpen">
+                {{ t('userConsole.charts') }}
+                <Icon :name="chartsOpen ? 'chevronUp' : 'chevronDown'" size="sm" />
+              </button>
+              <span v-if="chartsOpen" class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ t('admin.dashboard.granularity') }}:</span>
+              <div v-if="chartsOpen" class="w-28">
                 <Select v-model="granularity" :options="granularityOptions" @change="loadChartData" />
               </div>
             </div>
           </div>
         </div>
 
-        <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <div v-if="chartsOpen" class="grid grid-cols-1 gap-6 lg:grid-cols-2">
           <ModelDistributionChart
             v-model:metric="modelDistributionMetric"
             :model-stats="requestedModelStats"
@@ -51,7 +56,7 @@
           />
         </div>
 
-        <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <div v-if="chartsOpen" class="grid grid-cols-1 gap-6 lg:grid-cols-2">
           <EndpointDistributionChart
             v-model:source="endpointDistributionSource"
             v-model:metric="endpointDistributionMetric"
@@ -71,9 +76,13 @@
         </div>
       </div>
 
-      <div class="card p-6">
-        <div class="flex flex-wrap items-end justify-between gap-4">
-          <div v-if="activeTab === 'errors'" class="flex flex-1 flex-wrap items-end gap-4">
+      <div class="card p-3 sm:p-4">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <button type="button" class="btn btn-secondary" :aria-expanded="filtersOpen" @click="filtersOpen = !filtersOpen">
+            <Icon name="filter" size="sm" /> {{ t('userConsole.filters') }}
+            <span v-if="activeFilterCount" class="badge badge-gray">{{ activeFilterCount }}</span>
+          </button>
+          <div v-show="filtersOpen" v-if="activeTab === 'errors'" class="order-last flex w-full flex-wrap items-end gap-4">
             <div class="w-full sm:w-auto sm:min-w-[220px]">
               <label class="input-label">{{ t('usage.errors.keyName') }}</label>
               <Select v-model="errorFilter.api_key_id" :options="errorKeyOptions" @change="applyErrorFilters" />
@@ -99,7 +108,7 @@
               <Select v-model="errorFilter.status_code" :options="errorStatusOptions" @change="applyErrorFilters" />
             </div>
           </div>
-          <div v-else class="flex flex-1 flex-wrap items-end gap-4">
+          <div v-show="filtersOpen" v-else class="order-last flex w-full flex-wrap items-end gap-4">
             <div class="w-full sm:w-auto sm:min-w-[220px]">
               <label class="input-label">{{ t('usage.apiKeyFilter') }}</label>
               <Select v-model="filters.api_key_id" :options="apiKeyOptions" @change="applyFilters" />
@@ -130,7 +139,7 @@
             </div>
           </div>
 
-          <div class="flex w-full flex-wrap items-center justify-end gap-3 sm:w-auto">
+          <div class="flex flex-wrap items-center gap-2">
             <button type="button" @click="refreshData" :disabled="activeTab === 'errors' ? errorLoading : loading" class="btn btn-secondary">
               {{ t('common.refresh') }}
             </button>
@@ -226,6 +235,8 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import type { LocationQuery } from 'vue-router'
+import AccountUsage from '@/components/user/dashboard/AccountUsage.vue'
 import { useAppStore } from '@/stores/app'
 import { FeatureFlags, resolveFeatureFlag } from '@/utils/featureFlags'
 import { keysAPI, usageAPI, userGroupsAPI } from '@/api'
@@ -352,25 +363,51 @@ const getGranularityForRange = (start: string, end: string): 'day' | 'hour' => {
   return Math.ceil((endTime - startTime) / (1000 * 60 * 60 * 24)) <= 1 ? 'hour' : 'day'
 }
 
-const defaultRange = getLast24HoursRangeDates()
+const props = defineProps<{ initialQuery?: LocationQuery }>()
+function resolveUsageQuery(query: LocationQuery = {}) {
+  const range = getLast24HoursRangeDates()
+  const validDay = (day: unknown): day is string => typeof day === 'string' &&
+    /^\d{4}-\d{2}-\d{2}$/.test(day) && formatLocalDate(new Date(day + 'T00:00:00')) === day
+  if (query.range === 'today') {
+    range.start = range.end
+  } else if (validDay(query.start) && validDay(query.end) && query.start <= query.end) {
+    range.start = query.start
+    range.end = query.end
+  }
+  const key = Number(query.key)
+  const metric: DistributionMetric = query.metric === 'cost' ? 'actual_cost' : 'tokens'
+  return { ...range, key: Number.isSafeInteger(key) && key > 0 ? key : undefined, metric, showCharts: query.metric !== 'requests' }
+}
+
+const defaultRange = resolveUsageQuery(props.initialQuery)
 const startDate = ref(defaultRange.start)
 const endDate = ref(defaultRange.end)
 const granularity = ref<'day' | 'hour'>(getGranularityForRange(startDate.value, endDate.value))
 
-const modelDistributionMetric = ref<DistributionMetric>('tokens')
-const groupDistributionMetric = ref<DistributionMetric>('tokens')
-const endpointDistributionMetric = ref<DistributionMetric>('tokens')
+const chartsOpen = ref(defaultRange.showCharts)
+const modelDistributionMetric = ref<DistributionMetric>(defaultRange.metric)
+const groupDistributionMetric = ref<DistributionMetric>(defaultRange.metric)
+const endpointDistributionMetric = ref<DistributionMetric>(defaultRange.metric)
 const endpointDistributionSource = ref<EndpointSource>('inbound')
 const activeTab = ref<'usage' | 'errors'>('usage')
 const errorViewEnabled = computed(() => appStore.cachedPublicSettings?.allow_user_view_error_requests ?? false)
 
 const filters = ref<UsageQueryParams>({
   start_date: startDate.value,
+  api_key_id: defaultRange.key,
   end_date: endDate.value,
   request_type: undefined,
   native_compaction_v2: null,
   billing_type: null,
   billing_mode: null,
+})
+
+const filtersOpen = ref(!!defaultRange.key)
+const activeFilterCount = computed(() => {
+  const values = activeTab.value === 'errors' ? errorFilter.value : filters.value
+  return Object.entries(values).filter(([key, value]) =>
+    key !== 'start_date' && key !== 'end_date' && value != null && value !== ''
+  ).length
 })
 
 const pagination = reactive({
@@ -564,12 +601,21 @@ const refreshData = () => {
   if (activeTab.value === 'errors') void loadErrors()
 }
 
-const resetFilters = () => {
-  const range = getLast24HoursRangeDates()
+function restoreFilters(query?: LocationQuery) {
+  const range = resolveUsageQuery(query)
+  if (query) {
+    activeTab.value = 'usage'
+    chartsOpen.value = range.showCharts
+    filtersOpen.value = !!range.key
+    modelDistributionMetric.value = range.metric
+    groupDistributionMetric.value = range.metric
+    endpointDistributionMetric.value = range.metric
+  }
   startDate.value = range.start
   endDate.value = range.end
   filters.value = {
     start_date: range.start,
+    api_key_id: range.key,
     end_date: range.end,
     request_type: undefined,
     native_compaction_v2: null,
@@ -583,6 +629,9 @@ const resetFilters = () => {
     applyErrorFilters()
   }
 }
+
+const resetFilters = () => restoreFilters()
+watch(() => props.initialQuery, query => restoreFilters(query ?? {}))
 
 const onDateRangeChange = (range: { startDate: string; endDate: string; preset: string | null }) => {
   startDate.value = range.startDate
@@ -950,3 +999,15 @@ watch(endpointDistributionSource, () => {
   // Endpoint source switching is handled by the chart component using already loaded stats.
 })
 </script>
+
+<style scoped>
+@media (max-width: 639px) {
+  .usage-metrics :deep(.card > .rounded-lg:first-child) {
+    display: none;
+  }
+  .usage-metrics :deep(.text-xl) {
+    font-size: 1.1rem;
+    overflow-wrap: anywhere;
+  }
+}
+</style>

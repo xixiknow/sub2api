@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="512" height="512" role="img" aria-label="Stable AI">
+  <title>Stable AI</title>
+  <rect width="128" height="128" rx="25" fill="#fff"/>
+  <path transform="translate(14 17.5)" fill="#0c0d0f" d="M0 88C2 45 14 14 39 6C31 13 28 19 28 27C28 48 64 53 64 69C64 77 54 83 41 88Z M61 5C86 12 98 44 100 88H65C75 81 80 74 80 65C80 42 44 36 44 24C44 17 51 10 61 5Z"/>
+</svg>

@@ -1,16 +1,57 @@
 <template>
   <AppLayout>
-    <div class="mx-auto max-w-4xl space-y-6">
+    <div :class="['mx-auto space-y-6', isWideTab ? 'max-w-6xl' : 'max-w-4xl']">
       <div v-if="loading" class="flex items-center justify-center py-20">
         <div class="h-8 w-8 animate-spin rounded-full border-4 border-primary-500 border-t-transparent"></div>
       </div>
       <template v-else>
+        <!-- Unified Account Asset Summary (shared across recharge / redeem / card / orders) -->
+        <div
+          v-if="paymentPhase === 'select' && !selectedPlan"
+          class="card flex flex-wrap items-center justify-between gap-4 px-5 py-4"
+          data-testid="wallet-summary-bar"
+        >
+          <div class="flex flex-wrap items-center gap-x-6 gap-y-2">
+            <div>
+              <p class="text-xs font-medium text-gray-400 dark:text-dark-400">{{ t('payment.rechargeAccount') }}</p>
+              <p class="mt-0.5 text-base font-semibold text-gray-900 dark:text-white">{{ user?.username || '' }}</p>
+            </div>
+            <div class="h-8 w-px bg-gray-200 dark:bg-dark-700 hidden sm:block" />
+            <div>
+              <p class="text-xs font-medium text-gray-400 dark:text-dark-400">{{ t('payment.currentBalance') }}</p>
+              <p class="mt-0.5 font-mono text-lg font-bold text-emerald-600 dark:text-emerald-400">
+                ${{ user?.balance?.toFixed(2) || '0.00' }}
+              </p>
+            </div>
+            <div v-if="user?.concurrency !== undefined" class="h-8 w-px bg-gray-200 dark:bg-dark-700 hidden sm:block" />
+            <div v-if="user?.concurrency !== undefined">
+              <p class="text-xs font-medium text-gray-400 dark:text-dark-400">{{ t('redeem.concurrency') }}</p>
+              <p class="mt-0.5 text-sm font-semibold text-gray-900 dark:text-white">
+                {{ user.concurrency }} {{ t('redeem.requests') }}
+              </p>
+            </div>
+          </div>
+        </div>
+
         <!-- Tab Switcher (hide during payment and subscription confirm) -->
-        <div v-if="tabs.length > 1 && paymentPhase === 'select' && !selectedPlan" class="flex space-x-1 rounded-xl bg-gray-100 p-1 dark:bg-dark-800">
-          <button v-for="tab in tabs" :key="tab.key"
-            class="flex-1 rounded-lg px-4 py-2.5 text-sm font-medium transition-all"
+        <div
+          v-if="tabs.length > 1 && paymentPhase === 'select' && !selectedPlan"
+          class="flex flex-wrap gap-1 rounded-xl bg-gray-100 p-1 dark:bg-dark-800"
+          role="tablist"
+        >
+          <button
+            v-for="tab in tabs"
+            :key="tab.key"
+            type="button"
+            role="tab"
+            :aria-selected="activeTab === tab.key"
+            :data-testid="`purchase-tab-${tab.key}`"
+            class="min-w-[5.5rem] flex-1 rounded-lg px-4 py-2.5 text-sm font-medium transition-all"
             :class="activeTab === tab.key ? 'bg-white text-gray-900 shadow dark:bg-dark-700 dark:text-white' : 'text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-300'"
-            @click="activeTab = tab.key">{{ tab.label }}</button>
+            @click="selectTab(tab.key)"
+          >
+            {{ tab.label }}
+          </button>
         </div>
         <!-- Payment in progress (shared by recharge and subscription) -->
         <template v-if="paymentPhase === 'paying'">
@@ -39,12 +80,6 @@
           </div>
           <!-- Top-up Tab -->
           <template v-else-if="activeTab === 'recharge'">
-            <!-- Recharge Account Card -->
-            <div class="card p-5">
-              <p class="text-xs font-medium text-gray-400 dark:text-gray-500">{{ t('payment.rechargeAccount') }}</p>
-              <p class="mt-1 text-base font-semibold text-gray-900 dark:text-white">{{ user?.username || '' }}</p>
-              <p class="mt-0.5 text-sm font-medium text-green-600 dark:text-green-400">{{ t('payment.currentBalance') }}: {{ user?.balance?.toFixed(2) || '0.00' }}</p>
-            </div>
             <div v-if="enabledMethods.length === 0" class="card py-16 text-center">
               <p class="text-gray-500 dark:text-gray-400">{{ t('payment.notAvailable') }}</p>
             </div>
@@ -114,7 +149,63 @@
               </span>
               <span v-else>{{ t('payment.createOrder') }} {{ formatSelectedPaymentAmount(totalAmount) }}</span>
             </button>
+            <div
+              v-if="rechargeCard.enabled"
+              class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-gray-200 bg-gray-50/80 px-4 py-3 text-xs text-gray-600 dark:border-dark-700 dark:bg-dark-800/70 dark:text-dark-300"
+            >
+              <span>{{ t('payment.rechargeCardHint') }}</span>
+              <div class="flex items-center gap-3">
+                <button
+                  v-if="rechargeCard.mode === 'iframe'"
+                  type="button"
+                  class="font-medium text-primary-600 hover:underline dark:text-primary-400"
+                  @click="selectTab('card')"
+                >
+                  {{ t('rechargeCard.buyNow') }}
+                </button>
+                <a
+                  v-else
+                  :href="rechargeCard.url"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="font-medium text-primary-600 hover:underline dark:text-primary-400"
+                  @click="selectTab('redeem')"
+                >
+                  {{ t('rechargeCard.buyNowNewWindow') }}
+                </a>
+                <button
+                  type="button"
+                  class="font-medium text-gray-700 hover:underline dark:text-dark-200"
+                  @click="openRedeemAndFocus"
+                >
+                  {{ t('payment.goRedeem') }}
+                </button>
+              </div>
+            </div>
             </template>
+          </template>
+          <!-- Redeem Tab -->
+          <template v-else-if="activeTab === 'redeem'">
+            <RedeemPanel
+              ref="redeemPanelRef"
+              :recharge-card="rechargeCard"
+              @open-card-shop="selectTab('card')"
+            />
+          </template>
+          <!-- Recharge Card Shop Tab (iframe mode only) -->
+          <template v-else-if="activeTab === 'card'">
+            <RechargeCardPanel
+              :embedded="true"
+              @go-redeem="openRedeemAndFocus"
+            />
+          </template>
+          <!-- Orders Tab -->
+          <template v-else-if="activeTab === 'orders'">
+            <OrdersPanel
+              :embedded="true"
+              :show-back-to-recharge="hasRechargeTab"
+              @go-recharge="selectTab('recharge')"
+            />
           </template>
           <!-- Subscribe Tab -->
           <template v-else-if="activeTab === 'subscription'">
@@ -240,7 +331,7 @@
             </template>
           </template>
         </template>
-        <div v-if="(checkout.help_text || checkout.help_image_url) && paymentPhase === 'select' && !selectedPlan" class="card p-4">
+        <div v-if="(checkout.help_text || checkout.help_image_url) && paymentPhase === 'select' && !selectedPlan && (activeTab === 'recharge' || activeTab === 'subscription')" class="card p-4">
           <div class="flex flex-col items-center gap-3">
             <img v-if="checkout.help_image_url" :src="checkout.help_image_url" alt=""
               class="h-40 max-w-full cursor-pointer rounded-lg object-contain transition-opacity hover:opacity-80"
@@ -279,7 +370,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, watch } from 'vue'
+import { ref, computed, nextTick, onMounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { marked } from 'marked'
 import DOMPurify from 'dompurify'
@@ -290,6 +381,10 @@ import { usePaymentStore } from '@/stores/payment'
 import { useSubscriptionStore } from '@/stores/subscriptions'
 import { useAppStore } from '@/stores'
 import { FeatureFlags, resolveFeatureFlag } from '@/utils/featureFlags'
+import { resolveRechargeCard } from '@/utils/rechargeCard'
+import RedeemPanel from '@/components/user/payment/RedeemPanel.vue'
+import RechargeCardPanel from '@/components/user/payment/RechargeCardPanel.vue'
+import OrdersPanel from '@/components/user/payment/OrdersPanel.vue'
 import { paymentAPI } from '@/api/payment'
 import { extractApiErrorMessage, extractI18nErrorMessage } from '@/utils/apiError'
 import { isMobileDevice } from '@/utils/device'
@@ -346,11 +441,14 @@ function subscriptionPeakRateLabel(sub: { group?: PeakRateFields | null }): stri
   return formatPeakRateWindow(sub.group, serverTimezoneLabel(appStore.cachedPublicSettings?.server_utc_offset))
 }
 
+type PaymentTabKey = 'recharge' | 'redeem' | 'card' | 'subscription' | 'orders'
+
 const loading = ref(true)
 const submitting = ref(false)
 const errorMessage = ref('')
 const errorHintMessage = ref('')
-const activeTab = ref<'recharge' | 'subscription'>('recharge')
+const activeTab = ref<PaymentTabKey>('recharge')
+const redeemPanelRef = ref<InstanceType<typeof RedeemPanel> | null>(null)
 const amount = ref<number | null>(null)
 const selectedMethod = ref('')
 const selectedPlan = ref<SubscriptionPlan | null>(null)
@@ -545,24 +643,71 @@ const renderedBonusNotice = computed(() => {
   return DOMPurify.sanitize(marked.parse(raw, { async: false, gfm: true, breaks: true }))
 })
 
-// 订阅功能开关（public settings 的 subscription_enabled，opt-out）。关闭后购买页只保留充值：
-// 不再渲染「订阅」tab，只剩单个 tab 时顶部切换器也随之隐藏。
+// 支付功能开关、充值卡网配置与订阅功能开关
+const paymentEnabled = computed(() => resolveFeatureFlag(appStore.cachedPublicSettings, FeatureFlags.payment))
+const rechargeCard = computed(() => resolveRechargeCard(appStore.cachedPublicSettings))
 const subscriptionEnabled = computed(() => resolveFeatureFlag(appStore.cachedPublicSettings, FeatureFlags.subscription))
+const hasRechargeTab = computed(() => paymentEnabled.value && !checkout.value.balance_disabled)
 
 const tabs = computed(() => {
-  const result: { key: 'recharge' | 'subscription'; label: string }[] = []
-  if (!checkout.value.balance_disabled) result.push({ key: 'recharge', label: t('payment.tabTopUp') })
-  if (subscriptionEnabled.value) result.push({ key: 'subscription', label: t('payment.tabSubscribe') })
+  const result: { key: PaymentTabKey; label: string }[] = []
+  if (hasRechargeTab.value) result.push({ key: 'recharge', label: t('payment.tabTopUp') })
+  result.push({ key: 'redeem', label: t('payment.tabRedeem') })
+  if (rechargeCard.value.enabled && rechargeCard.value.mode === 'iframe') {
+    result.push({ key: 'card', label: t('rechargeCard.title') })
+  }
+  if (paymentEnabled.value && subscriptionEnabled.value) {
+    result.push({ key: 'subscription', label: t('payment.tabSubscribe') })
+  }
+  if (paymentEnabled.value) {
+    result.push({ key: 'orders', label: t('nav.myOrders') })
+  }
   return result
 })
 
-// tab 列表随 checkout（balance_disabled）与订阅开关变化。当前 tab 不在列表里时收敛到第一个可用 tab，
-// 两个方向都覆盖：关闭订阅 → 回到充值；仅订阅站点重新打开订阅 → 进入订阅。列表为空时模板展示不可用提示。
+const isWideTab = computed(() => activeTab.value === 'card' || activeTab.value === 'orders')
+
+function parseQueryTab(raw: unknown): PaymentTabKey | null {
+  if (raw === 'recharge' || raw === 'redeem' || raw === 'card' || raw === 'subscription' || raw === 'orders') {
+    return raw
+  }
+  return null
+}
+
+function selectTab(tab: PaymentTabKey) {
+  if (!tabs.value.some((item) => item.key === tab)) return
+  activeTab.value = tab
+  if (tab !== 'subscription') selectedPlan.value = null
+  if (route.query.tab !== tab) {
+    const nextQuery: Record<string, any> = { ...route.query, tab }
+    if (tab !== 'subscription') {
+      delete nextQuery.group
+    }
+    router.replace({ path: route.path, query: nextQuery })
+  }
+}
+
+function openRedeemAndFocus() {
+  selectTab('redeem')
+  nextTick(() => {
+    redeemPanelRef.value?.focusInput()
+  })
+}
+
+// tab 列表随 checkout（balance_disabled）、支付开关、卡网模式与订阅开关变化。
+// 当前 tab 不在列表里时收敛到第一个可用 tab。
 watch(tabs, (available) => {
   if (available.some((tab) => tab.key === activeTab.value)) return
   const leavingSubscription = activeTab.value === 'subscription'
-  activeTab.value = available[0]?.key ?? 'recharge'
+  activeTab.value = available[0]?.key ?? 'redeem'
   if (leavingSubscription) selectedPlan.value = null
+})
+
+watch(() => route.query.tab, (rawTab) => {
+  const parsed = parseQueryTab(rawTab)
+  if (parsed && tabs.value.some((tab) => tab.key === parsed)) {
+    activeTab.value = parsed
+  }
 })
 
 const visibleMethods = computed(() => getVisibleMethods(checkout.value.methods))
@@ -1164,48 +1309,50 @@ async function resumeWechatPaymentFromQuery() {
 
 onMounted(async () => {
   try {
-    const res = await paymentAPI.getCheckoutInfo()
-    checkout.value = res.data
-    if (enabledMethods.value.length) {
-      const order: readonly string[] = METHOD_ORDER
-      const sorted = [...enabledMethods.value].sort((a, b) => {
-        const ai = order.indexOf(a)
-        const bi = order.indexOf(b)
-        return (ai === -1 ? 999 : ai) - (bi === -1 ? 999 : bi)
-      })
-      selectedMethod.value = sorted[0]
-    }
-    if (typeof window !== 'undefined') {
-      if (hasWechatResumeQuery(route.query)) {
-        removeRecoverySnapshot()
+    if (paymentEnabled.value) {
+      const res = await paymentAPI.getCheckoutInfo()
+      checkout.value = res.data
+      if (enabledMethods.value.length) {
+        const order: readonly string[] = METHOD_ORDER
+        const sorted = [...enabledMethods.value].sort((a, b) => {
+          const ai = order.indexOf(a)
+          const bi = order.indexOf(b)
+          return (ai === -1 ? 999 : ai) - (bi === -1 ? 999 : bi)
+        })
+        selectedMethod.value = sorted[0]
       }
-      const routeResumeToken = typeof route.query.resume_token === 'string'
-        ? route.query.resume_token
-        : typeof route.query.wechat_resume_token === 'string'
-          ? route.query.wechat_resume_token
-          : undefined
-      const restored = readPaymentRecoverySnapshot(
-        window.localStorage.getItem(PAYMENT_RECOVERY_STORAGE_KEY),
-        { resumeToken: routeResumeToken },
-      )
-      if (restored) {
-        paymentState.value = restored
-        paymentPhase.value = 'paying'
-        const restoredMethod = normalizeVisibleMethod(restored.paymentType)
-          || (visibleMethods.value[restored.paymentType] ? restored.paymentType : '')
-        if (restoredMethod) {
-          selectedMethod.value = restoredMethod
+      if (typeof window !== 'undefined') {
+        if (hasWechatResumeQuery(route.query)) {
+          removeRecoverySnapshot()
         }
-      } else {
-        removeRecoverySnapshot()
+        const routeResumeToken = typeof route.query.resume_token === 'string'
+          ? route.query.resume_token
+          : typeof route.query.wechat_resume_token === 'string'
+            ? route.query.wechat_resume_token
+            : undefined
+        const restored = readPaymentRecoverySnapshot(
+          window.localStorage.getItem(PAYMENT_RECOVERY_STORAGE_KEY),
+          { resumeToken: routeResumeToken },
+        )
+        if (restored) {
+          paymentState.value = restored
+          paymentPhase.value = 'paying'
+          const restoredMethod = normalizeVisibleMethod(restored.paymentType)
+            || (visibleMethods.value[restored.paymentType] ? restored.paymentType : '')
+          if (restoredMethod) {
+            selectedMethod.value = restoredMethod
+          }
+        } else {
+          removeRecoverySnapshot()
+        }
       }
+      await resumeWechatPaymentFromQuery()
     }
-    await resumeWechatPaymentFromQuery()
-    // balance_disabled → the tabs watcher above moves activeTab to the subscription tab (when enabled).
-    // Handle renewal navigation: ?tab=subscription&group=123 (ignored when subscriptions are disabled)
-    if (route.query.tab === 'subscription' && subscriptionEnabled.value) {
-      activeTab.value = 'subscription'
-      if (route.query.group) {
+
+    const requestedTab = parseQueryTab(route.query.tab)
+    if (requestedTab && tabs.value.some((tab) => tab.key === requestedTab)) {
+      activeTab.value = requestedTab
+      if (requestedTab === 'subscription' && route.query.group) {
         const groupId = Number(route.query.group)
         const groupPlans = checkout.value.plans.filter(p => p.group_id === groupId)
         if (groupPlans.length === 1) {
@@ -1215,11 +1362,13 @@ onMounted(async () => {
           showRenewalModal.value = true
         }
       }
+    } else if (!tabs.value.some((tab) => tab.key === activeTab.value)) {
+      activeTab.value = tabs.value[0]?.key ?? 'redeem'
     }
   } catch (err: unknown) { appStore.showError(extractI18nErrorMessage(err, t, 'payment.errors', t('common.error'))) }
   finally { loading.value = false }
-  // Fetch active subscriptions (uses cache, non-blocking); skipped when the subscription feature is off
-  if (subscriptionEnabled.value) {
+  // Fetch active subscriptions (uses cache, non-blocking); skipped when payment or subscription feature is off
+  if (paymentEnabled.value && subscriptionEnabled.value) {
     subscriptionStore.fetchActiveSubscriptions().catch(() => {})
   }
 })

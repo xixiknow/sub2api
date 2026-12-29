@@ -23,6 +23,13 @@
 
       <!-- Platform-specific content -->
       <template v-else>
+        <div class="flex items-center gap-3 rounded-lg border border-terra-line px-3 py-2 dark:border-dark-600">
+          <span class="shrink-0 text-xs text-terra-muted dark:text-dark-300">Base URL</span>
+          <code class="min-w-0 flex-1 truncate text-sm" :title="apiBase">{{ apiBase }}</code>
+          <button type="button" class="btn-ghost btn-icon shrink-0" :aria-label="t('common.copy') + ' Base URL'" @click="copyContent(apiBase, -1)">
+            <Icon :name="copiedIndex === -1 ? 'check' : 'copy'" size="sm" />
+          </button>
+        </div>
         <!-- Description -->
         <p class="text-sm text-gray-600 dark:text-gray-400">
           {{ platformDescription }}
@@ -314,6 +321,7 @@ const emit = defineEmits<Emits>()
 
 const { t } = useI18n()
 const { copyToClipboard: clipboardCopy } = useClipboard()
+const apiBase = computed(() => props.baseUrl || window.location.origin)
 
 const copiedIndex = ref<number | null>(null)
 const activeTab = ref<string>('unix')

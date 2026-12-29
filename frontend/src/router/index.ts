@@ -207,6 +207,7 @@ const routes: RouteRecordRaw[] = [
     path: '/keys',
     name: 'Keys',
     component: () => import('@/views/user/KeysView.vue'),
+    props: route => ({ allowUsage: !useAuthStore().isSimpleMode, createOnOpen: route.query.create === '1', initialGroup: Number(route.query.group) || undefined }),
     meta: {
       requiresAuth: true,
       requiresAdmin: false,
@@ -232,6 +233,7 @@ const routes: RouteRecordRaw[] = [
     path: '/usage',
     name: 'Usage',
     component: () => import('@/views/user/UsageView.vue'),
+    props: route => ({ initialQuery: route.query }),
     meta: {
       requiresAuth: true,
       requiresAdmin: false,
@@ -253,6 +255,13 @@ const routes: RouteRecordRaw[] = [
     meta: { requiresAuth: true, requiresAdmin: false, requiresImageWorkbench: true, title: 'Image workbench', titleKey: 'imageWorkbench.title', descriptionKey: 'imageWorkbench.description' }
   },
   {
+    path: '/image-workbench/history',
+    name: 'ImageWorkbenchHistory',
+    component: () => import('@/views/user/ImageWorkbenchView.vue'),
+    props: { historyOnly: true },
+    meta: { requiresAuth: true, requiresAdmin: false, requiresImageWorkbench: true, title: 'My creations', titleKey: 'userConsole.history' }
+  },
+  {
     path: '/contact',
     name: 'Contact',
     component: () => import('@/views/user/ContactView.vue'),
@@ -261,7 +270,7 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/redeem',
     name: 'Redeem',
-    component: () => import('@/views/user/RedeemView.vue'),
+    redirect: { path: '/purchase', query: { tab: 'redeem' } },
     meta: {
       requiresAuth: true,
       requiresAdmin: false,
@@ -281,6 +290,12 @@ const routes: RouteRecordRaw[] = [
       titleKey: 'affiliate.title',
       descriptionKey: 'affiliate.description'
     }
+  },
+  {
+    path: '/rewards/history',
+    name: 'RewardHistory',
+    component: () => import('@/views/user/RewardHistoryView.vue'),
+    meta: { requiresAuth: true, requiresAdmin: false, title: 'Reward history', titleKey: 'userConsole.rewardsHistory' }
   },
   {
     path: '/available-channels',
@@ -321,6 +336,9 @@ const routes: RouteRecordRaw[] = [
     path: '/profile',
     name: 'Profile',
     component: () => import('@/views/user/ProfileView.vue'),
+    props: route => ({
+      section: route.hash === '#security' ? 'security' : route.hash === '#notifications' ? 'notifications' : 'profile',
+    }),
     meta: {
       requiresAuth: true,
       requiresAdmin: false,
@@ -343,9 +361,15 @@ const routes: RouteRecordRaw[] = [
     }
   },
   {
+    path: '/purchase/activity',
+    name: 'BillingActivity',
+    component: () => import('@/views/user/BillingActivityView.vue'),
+    meta: { requiresAuth: true, requiresAdmin: false, title: 'Account activity', titleKey: 'userConsole.records' }
+  },
+  {
     path: '/recharge-card',
     name: 'RechargeCard',
-    component: () => import('@/views/user/RechargeCardView.vue'),
+    redirect: { path: '/purchase', query: { tab: 'card' } },
     meta: { requiresAuth: true, title: 'Recharge Card Shop', titleKey: 'rechargeCard.title' }
   },
   {
@@ -355,16 +379,15 @@ const routes: RouteRecordRaw[] = [
     meta: {
       requiresAuth: true,
       requiresAdmin: false,
-      title: 'Purchase Subscription',
-      titleKey: 'nav.buySubscription',
-      descriptionKey: 'purchase.description',
-      requiresPayment: true
+      title: 'Recharge & Redeem',
+      titleKey: 'nav.rechargeRedeem',
+      descriptionKey: 'purchase.rechargeRedeemDescription'
     }
   },
   {
     path: '/orders',
     name: 'OrderList',
-    component: () => import('@/views/user/UserOrdersView.vue'),
+    redirect: { path: '/purchase', query: { tab: 'orders' } },
     meta: {
       requiresAuth: true,
       requiresAdmin: false,
@@ -1069,6 +1092,8 @@ router.beforeEach(async (to, _from, next) => {
   // 签到和联系页是 opt-in 开关：设置已加载且未开启时拦截直达。
   if (
     (to.meta.requiresCheckin && appStore.publicSettingsLoaded && appStore.cachedPublicSettings?.checkin_enabled !== true) ||
+    (to.name === 'RewardHistory' && appStore.publicSettingsLoaded &&
+      !appStore.cachedPublicSettings?.checkin_enabled && !appStore.cachedPublicSettings?.affiliate_enabled) ||
     (to.meta.requiresImageWorkbench && appStore.publicSettingsLoaded && appStore.cachedPublicSettings?.image_workbench_enabled !== true) ||
     (to.meta.requiresContactPage && appStore.publicSettingsLoaded && appStore.cachedPublicSettings?.contact_page_enabled !== true)
   ) {
@@ -1082,7 +1107,11 @@ router.beforeEach(async (to, _from, next) => {
       '/admin/subscriptions',
       '/admin/redeem',
       '/checkin',
+      '/rewards/history',
       '/subscriptions',
+      '/purchase',
+      '/recharge-card',
+      '/orders',
       '/redeem'
     ]
 

@@ -31,6 +31,13 @@
         >
           {{ t('modelPlaza.badges.subscription') }}
         </span>
+        <router-link
+          v-if="canCreate"
+          :to="{ path: '/keys', query: { create: '1', group: group.id } }"
+          class="ml-auto inline-flex items-center gap-1 text-sm font-medium hover:underline"
+        >
+          {{ t('userConsole.useGroup') }} <Icon name="arrowRight" size="sm" />
+        </router-link>
       </div>
       <p v-if="group.description" class="mt-2 text-sm text-gray-500 dark:text-dark-400">
         {{ group.description }}
@@ -87,6 +94,7 @@ import { useAppStore } from '@/stores/app'
 
 const props = defineProps<{
   group: ModelPlazaGroup
+  canCreate?: boolean
 }>()
 
 const { t } = useI18n()

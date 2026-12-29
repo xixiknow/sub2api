@@ -49,12 +49,10 @@ export function resolveRouteMetaKeys(
   options: RouteTitleOptions = {},
 ): RouteMetaKeys {
   if (route.name === PURCHASE_ROUTE_NAME) {
-    if (options.billingMode === 'recharge_only') {
-      return { titleKey: 'nav.recharge', descriptionKey: 'purchase.rechargeDescription' }
-    }
     if (options.billingMode === 'subscription_only') {
-      return { titleKey: 'nav.subscribe', descriptionKey: 'purchase.subscriptionDescription' }
+      return { titleKey: 'nav.subscribeRedeem', descriptionKey: 'purchase.subscriptionRedeemDescription' }
     }
+    return { titleKey: 'nav.rechargeRedeem', descriptionKey: 'purchase.rechargeRedeemDescription' }
   }
   return {
     titleKey: typeof route.meta.titleKey === 'string' ? route.meta.titleKey : undefined,

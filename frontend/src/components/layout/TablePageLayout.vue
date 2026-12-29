@@ -46,8 +46,15 @@ onUnmounted(() => {
 <style scoped>
 /* 桌面端：Flexbox 布局 */
 .table-page-layout {
-  @apply flex flex-col gap-6;
-  height: calc(100vh - 64px - 4rem); /* 减去 header + lg:p-8 的上下padding */
+  @apply flex min-w-0 flex-col gap-4;
+  /* Match the console header and main padding. */
+  height: calc(100dvh - 4rem - 3rem);
+  min-height: 28rem;
+}
+
+.table-page-layout.mobile-mode {
+  height: auto;
+  min-height: 0;
 }
 
 .layout-section-fixed {
@@ -60,7 +67,7 @@ onUnmounted(() => {
 
 /* 表格滚动容器 - 增强版表体滚动方案 */
 .table-scroll-container {
-  @apply flex flex-col overflow-hidden h-full bg-white dark:bg-dark-800 rounded-2xl border border-gray-200 dark:border-dark-700 shadow-sm;
+  @apply flex h-full flex-col overflow-hidden;
 }
 
 .table-scroll-container :deep(.table-wrapper) {
@@ -84,11 +91,11 @@ onUnmounted(() => {
 }
 
 .table-scroll-container :deep(th) {
-  @apply px-5 py-4 text-left text-sm font-medium text-gray-600 dark:text-dark-300 border-b border-gray-200 dark:border-dark-600/80;
+  @apply px-4 py-3 text-left text-xs font-semibold text-gray-600 dark:text-dark-300 border-b border-gray-200 dark:border-dark-600/80;
 }
 
 .table-scroll-container :deep(td) {
-  @apply px-5 py-4 text-sm text-gray-700 dark:text-dark-100 border-b border-gray-100 dark:border-dark-700/90;
+  @apply px-4 py-3 text-sm text-gray-700 dark:text-dark-100 border-b border-gray-100 dark:border-dark-700/90;
 }
 
 /* 移动端：恢复正常滚动 */

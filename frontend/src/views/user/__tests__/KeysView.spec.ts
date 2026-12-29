@@ -393,9 +393,7 @@ describe('user KeysView column settings', () => {
       'group',
       'current_concurrency',
       'usage',
-      'expires_at',
       'status',
-      'created_at',
       'actions',
     ])
     expect(visibleColumnKeys(wrapper)).not.toContain('rate_limit')
@@ -473,7 +471,7 @@ describe('user KeysView column settings', () => {
 
     expect(visibleColumnKeys(wrapper)).toContain('rate_limit')
     expect(localStorage.getItem('api-key-hidden-columns')).toBe(
-      JSON.stringify(['id', 'last_used_at', 'last_used_ip'])
+      JSON.stringify(['id', 'last_used_at', 'last_used_ip', 'created_at', 'expires_at'])
     )
     expect(localStorage.getItem('api-key-column-settings-version')).toBe('3')
   })

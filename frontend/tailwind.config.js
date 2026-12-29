@@ -5,58 +5,67 @@ export default {
   theme: {
     extend: {
       colors: {
-        // Functional Interactive Primary (refined cobalt blue for buttons, toggles, links, active states)
+        gray: {
+          50: '#f7f8f8',
+          100: '#eef0f0',
+          200: '#e0e3e4',
+          300: '#c8cdcf',
+          400: '#90989b',
+          500: '#667074',
+          600: '#4c565b',
+          700: '#353c40',
+          800: '#24292c',
+          900: '#161a1c',
+          950: '#0c1012'
+        },
         primary: {
-          50: '#eff6ff',
-          100: '#dbeafe',
-          200: '#bfdbfe',
-          300: '#93c5fd',
-          400: '#60a5fa',
-          500: '#3b82f6',
-          600: '#2563eb',
-          700: '#1d4ed8',
-          800: '#1e40af',
-          900: '#1e3a8a',
-          950: '#172554'
+          50: '#eef8f6',
+          100: '#d6eeea',
+          200: '#b1e1dc',
+          300: '#74cdc1',
+          400: '#42b5a7',
+          500: '#128678',
+          600: '#086b61',
+          700: '#0b574f',
+          800: '#104740',
+          900: '#103d39',
+          950: '#052623'
         },
-        // Refined Indigo/Violet Secondary Accent
         accent: {
-          50: '#f5f3ff',
-          100: '#ede9fe',
-          200: '#ddd6fe',
-          300: '#c4b5fd',
-          400: '#a78bfa',
-          500: '#8b5cf6',
-          600: '#7c3aed',
-          700: '#6d28d9',
-          800: '#5b21b6',
-          900: '#4c1d95',
-          950: '#2e1065'
+          50: '#f2f5f6',
+          100: '#e0e8eb',
+          200: '#c6d4da',
+          300: '#9fb6c1',
+          400: '#7594a4',
+          500: '#537585',
+          600: '#425f6e',
+          700: '#374f5c',
+          800: '#30424d',
+          900: '#2b3942',
+          950: '#19252c'
         },
-        // Architectural Neutral Surface Tokens (backwards-compatible token names)
         terra: {
           bg: '#ffffff',
-          surface: '#f7f8fa',
-          sunken: '#f1f3f6',
+          surface: '#f6f7f7',
+          sunken: '#eef0f0',
           elevated: '#ffffff',
-          line: '#e4e7ee',
-          ink: '#0f172a',
-          muted: '#5b6475',
+          line: '#e0e3e4',
+          ink: '#121618',
+          muted: '#586266',
           amber: '#d97706'
         },
-        // Comfortable Layered Graphite Dark Mode (clear elevation & crisp boundaries)
         dark: {
-          50: '#f4f7fb',
-          100: '#e7ecf4',
-          200: '#cfd6e3',
-          300: '#a9b4c7',
-          400: '#7d89a0',
-          500: '#4d5870',
-          600: '#363f52',
-          700: '#272e3c',
-          800: '#1c212b',
-          900: '#161a22',
-          950: '#101319'
+          50: '#f7f8f8',
+          100: '#eceeee',
+          200: '#d8dbdc',
+          300: '#b5bcbe',
+          400: '#949da0',
+          500: '#646f73',
+          600: '#41484b',
+          700: '#303638',
+          800: '#202426',
+          900: '#171b1d',
+          950: '#101315'
         }
       },
       opacity: {
@@ -65,7 +74,7 @@ export default {
       },
       fontFamily: {
         display: [
-          'Inter',
+          'Instrument Sans',
           'PingFang SC',
           'HarmonyOS Sans SC',
           'Noto Sans SC',
@@ -75,7 +84,7 @@ export default {
           'sans-serif'
         ],
         sans: [
-          'Inter',
+          'Instrument Sans',
           'PingFang SC',
           'HarmonyOS Sans SC',
           'Noto Sans SC',
@@ -106,12 +115,12 @@ export default {
       },
       backgroundImage: {
         'gradient-radial': 'radial-gradient(var(--tw-gradient-stops))',
-        'gradient-primary': 'linear-gradient(135deg, #2563eb 0%, #3b82f6 100%)',
-        'gradient-dark': 'linear-gradient(180deg, #1c212b 0%, #101319 100%)',
+        'gradient-primary': 'linear-gradient(135deg, #22282a 0%, #101315 100%)',
+        'gradient-dark': 'linear-gradient(180deg, #202426 0%, #101315 100%)',
         'gradient-glass':
           'linear-gradient(180deg, rgba(255,255,255,0.92) 0%, rgba(247,248,250,0.86) 100%)',
         'mesh-gradient':
-          'linear-gradient(180deg, #ffffff 0%, #f7f8fa 100%)'
+          'linear-gradient(180deg, #ffffff 0%, #f6f7f7 100%)'
       },
       animation: {
         'fade-in': 'fadeIn 0.3s ease-out',
@@ -157,6 +166,10 @@ export default {
         xs: '2px'
       },
       borderRadius: {
+        md: '0.5rem',
+        lg: '0.7rem',
+        xl: '0.875rem',
+        '2xl': '1rem',
         '4xl': '1.25rem'
       }
     }

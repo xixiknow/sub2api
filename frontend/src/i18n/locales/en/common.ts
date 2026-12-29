@@ -210,6 +210,8 @@ export default {
     github: 'GitHub',
     mySubscriptions: 'My Subscriptions',
     buySubscription: 'Recharge / Subscription',
+    rechargeRedeem: 'Recharge & Redeem',
+    subscribeRedeem: 'Subscribe & Redeem',
     recharge: 'Recharge',
     subscribe: 'Subscription',
     docs: 'Docs',

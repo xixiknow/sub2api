@@ -1,7 +1,7 @@
 <template>
   <!-- 后台内嵌形态:?embedded=1 且已登录,套完整后台布局 -->
   <AppLayout v-if="isEmbedded">
-    <ModelPlazaContent :response="data" :loading="loading" :error="loadFailed" embedded />
+    <ModelPlazaContent :response="data" :loading="loading" :error="loadFailed" :available-groups="availableGroups" embedded />
   </AppLayout>
 
   <!-- 独立形态:自带导航条(logo/站名 + 登录/回后台) -->
@@ -20,6 +20,7 @@ import AppLayout from '@/components/layout/AppLayout.vue'
 import PlazaNavBar from '@/components/modelPlaza/PlazaNavBar.vue'
 import ModelPlazaContent from '@/components/modelPlaza/ModelPlazaContent.vue'
 import { getModelPlaza, type ModelPlazaResponse } from '@/api/modelPlaza'
+import { userGroupsAPI } from '@/api/groups'
 import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
 
@@ -33,10 +34,16 @@ const isEmbedded = computed(() => route.query.embedded === '1' && authStore.isAu
 const data = ref<ModelPlazaResponse | null>(null)
 const loading = ref(true)
 const loadFailed = ref(false)
+const availableGroups = ref(new Set<number>())
 
 onMounted(async () => {
   // 独立形态导航条需要站点名/Logo;有 __APP_CONFIG__ 注入时同步命中缓存。
   void appStore.fetchPublicSettings()
+  if (isEmbedded.value) {
+    void userGroupsAPI.getAvailable().then(groups => {
+      availableGroups.value = new Set(groups.map(group => group.id))
+    }).catch(error => console.warn('Failed to load available groups:', error))
+  }
   try {
     data.value = await getModelPlaza()
   } catch {

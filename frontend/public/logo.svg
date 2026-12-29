@@ -1,35 +1,89 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title desc">
-  <title id="title">Sub2API</title>
-  <desc id="desc">Minimal monochrome Sub2API gateway monogram formed by two interlocking routed conduits.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-4 -7.5 108 108" width="432" height="432" role="img" aria-label="Stable AI">
+  <title>Stable AI</title>
+  <style>
+    .saFlowinksymbol-compact { display: none }
+    .saFlowinksymbol-water { opacity: 0; stroke-dashoffset: 57; animation: saFlowinksymbolTravel 4.4s cubic-bezier(.32,.12,.59,.91) infinite, saFlowinksymbolFade 4.4s ease-in-out infinite }
+    @keyframes saFlowinksymbolTravel {
+      1% { stroke-dashoffset: 57 }
+      73%, 100% { stroke-dashoffset: -101 }
+    }
+    @keyframes saFlowinksymbolFade {
+      1% { opacity: 0 }
+      14%, 55% { opacity: 1 }
+      73%, 100% { opacity: 0 }
+    }
+    @media (max-width: 68px) {
+      .saFlowinksymbol-compact { display: inline }
+      .saFlowinksymbol-full { display: none }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .saFlowinksymbol-water { animation: none; display: none }
+    }
+  </style>
   <defs>
-    <linearGradient id="s2a-tile" x1="256" y1="16" x2="256" y2="496" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#19191E"/>
-      <stop offset="1" stop-color="#0A0A0D"/>
+    <linearGradient id="saFlowinksymbolmist" x1="0" y1="6" x2="0" y2="88" gradientUnits="userSpaceOnUse">
+      <stop stop-color="white" stop-opacity="0"/>
+      <stop offset=".14" stop-color="white"/>
+      <stop offset=".84" stop-color="white"/>
+      <stop offset="1" stop-color="white" stop-opacity="0"/>
     </linearGradient>
-    <linearGradient id="s2a-rim" x1="64" y1="16" x2="448" y2="496" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.22"/>
-      <stop offset="0.5" stop-color="#FFFFFF" stop-opacity="0.08"/>
-      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.14"/>
-    </linearGradient>
-    <linearGradient id="s2a-lower" x1="240" y1="232" x2="388" y2="388" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#D4D4DC"/>
-      <stop offset="1" stop-color="#F4F4F6"/>
-    </linearGradient>
+    <mask id="saFlowinksymbolbanks" maskUnits="userSpaceOnUse" x="0" y="6" width="100" height="82">
+      <rect x="0" y="6" width="100" height="82" fill="url(#saFlowinksymbolmist)"/>
+    </mask>
+    <path id="saFlowinksymbola" d="M44.17 5.765C35.7 12.295 31.76 18.53 31.76 26.295 31.76 45.18 67.76 50.415 67.76 68.06 67.76 76.295 58.935 82.53 46.64 88" pathLength="100"/>
+    <path id="saFlowinksymbolb" d="M50 5.5C41 11.5 36 18 36 25.5 36 42 72 47.5 72 67 72 75.5 64.5 82 53 88" pathLength="100"/>
+    <path id="saFlowinksymbolc" d="M55.83 5.235C46.3 10.705 40.24 17.47 40.24 24.705 40.24 38.82 76.24 44.585 76.24 65.94 76.24 74.705 70.065 81.47 59.36 88" pathLength="100"/>
   </defs>
-
-  <!-- Monochrome carbon tile -->
-  <rect x="16" y="16" width="480" height="480" rx="112" fill="url(#s2a-tile)"/>
-  <rect x="18.5" y="18.5" width="475" height="475" rx="109.5" fill="none" stroke="url(#s2a-rim)" stroke-width="5"/>
-
-  <!-- Upper conduit: top-right inlet -> concentric bend -> 45° gateway bevel -->
-  <path
-    fill="#FFFFFF"
-    d="M364 124 A24 24 0 0 1 364 172 H202 A30 30 0 0 0 202 232 H260 L212 280 H202 A78 78 0 0 1 202 124 Z"
-  />
-
-  <!-- Lower conduit: 180° rotational mirror -> 45° gateway bevel -> concentric bend -> bottom-left outlet -->
-  <path
-    fill="url(#s2a-lower)"
-    d="M148 388 A24 24 0 0 1 148 340 H310 A30 30 0 0 0 310 280 H252 L300 232 H310 A78 78 0 0 1 310 388 Z"
-  />
+  <path fill="#0c0d0f" d="M0 88C2 45 14 14 39 6C31 13 28 19 28 27C28 48 64 53 64 69C64 77 54 83 41 88Z M61 5C86 12 98 44 100 88H65C75 81 80 74 80 65C80 42 44 36 44 24C44 17 51 10 61 5Z"/>
+  <g transform="translate(0 0)" mask="url(#saFlowinksymbolbanks)">
+    <g class="saFlowinksymbol-water" stroke="#0c0d0f" fill="none">
+      <g class="saFlowinksymbol-full">
+        <g opacity=".59">
+        <use href="#saFlowinksymbola" stroke-width="0.12" stroke-dasharray="0 0.06 36.91 220"/>
+        <use href="#saFlowinksymbola" stroke-width="0.33" stroke-dasharray="0 0.47 36.30 220"/>
+        <use href="#saFlowinksymbola" stroke-width="0.54" stroke-dasharray="0 1.30 35.07 220"/>
+        <use href="#saFlowinksymbola" stroke-width="0.75" stroke-dasharray="0 2.59 33.16 220"/>
+        <use href="#saFlowinksymbola" stroke-width="0.97" stroke-dasharray="0 4.43 30.43 220"/>
+        <use href="#saFlowinksymbola" stroke-width="1.18" stroke-dasharray="0 6.99 26.65 220"/>
+        <use href="#saFlowinksymbola" stroke-width="1.39" stroke-dasharray="0 10.64 21.24 220"/>
+        <use href="#saFlowinksymbola" stroke-width="1.60" stroke-dasharray="0 16.72 12.23 220"/>
+        </g>
+        <g opacity=".93">
+        <use href="#saFlowinksymbolb" stroke-width="0.14" stroke-dasharray="0 6.03 48.96 220"/>
+        <use href="#saFlowinksymbolb" stroke-width="0.38" stroke-dasharray="0 6.20 48.70 220"/>
+        <use href="#saFlowinksymbolb" stroke-width="0.63" stroke-dasharray="0 6.55 48.18 220"/>
+        <use href="#saFlowinksymbolb" stroke-width="0.87" stroke-dasharray="0 7.08 47.40 220"/>
+        <use href="#saFlowinksymbolb" stroke-width="1.12" stroke-dasharray="0 7.80 46.34 220"/>
+        <use href="#saFlowinksymbolb" stroke-width="1.37" stroke-dasharray="0 8.71 44.99 220"/>
+        <use href="#saFlowinksymbolb" stroke-width="1.61" stroke-dasharray="0 9.84 43.31 220"/>
+        <use href="#saFlowinksymbolb" stroke-width="1.86" stroke-dasharray="0 11.22 41.26 220"/>
+        <use href="#saFlowinksymbolb" stroke-width="2.11" stroke-dasharray="0 12.88 38.80 220"/>
+        <use href="#saFlowinksymbolb" stroke-width="2.35" stroke-dasharray="0 14.89 35.83 220"/>
+        <use href="#saFlowinksymbolb" stroke-width="2.60" stroke-dasharray="0 17.33 32.21 220"/>
+        <use href="#saFlowinksymbolb" stroke-width="2.85" stroke-dasharray="0 20.38 27.69 220"/>
+        <use href="#saFlowinksymbolb" stroke-width="3.09" stroke-dasharray="0 24.42 21.72 220"/>
+        <use href="#saFlowinksymbolb" stroke-width="3.34" stroke-dasharray="0 30.76 12.32 220"/>
+        </g>
+        <g opacity=".72">
+        <use href="#saFlowinksymbolc" stroke-width="0.11" stroke-dasharray="0 16.04 27.93 220"/>
+        <use href="#saFlowinksymbolc" stroke-width="0.32" stroke-dasharray="0 16.36 27.47 220"/>
+        <use href="#saFlowinksymbolc" stroke-width="0.53" stroke-dasharray="0 16.99 26.54 220"/>
+        <use href="#saFlowinksymbolc" stroke-width="0.73" stroke-dasharray="0 17.96 25.09 220"/>
+        <use href="#saFlowinksymbolc" stroke-width="0.94" stroke-dasharray="0 19.35 23.03 220"/>
+        <use href="#saFlowinksymbolc" stroke-width="1.14" stroke-dasharray="0 21.29 20.17 220"/>
+        <use href="#saFlowinksymbolc" stroke-width="1.35" stroke-dasharray="0 24.05 16.08 220"/>
+        <use href="#saFlowinksymbolc" stroke-width="1.56" stroke-dasharray="0 28.65 9.26 220"/>
+        </g>
+      </g>
+      <g class="saFlowinksymbol-compact">
+        <use href="#saFlowinksymbolb" stroke-width="0.51" stroke-dasharray="0 2.11 52.84 220"/>
+        <use href="#saFlowinksymbolb" stroke-width="1.44" stroke-dasharray="0 2.89 51.68 220"/>
+        <use href="#saFlowinksymbolb" stroke-width="2.37" stroke-dasharray="0 4.46 49.36 220"/>
+        <use href="#saFlowinksymbolb" stroke-width="3.30" stroke-dasharray="0 6.94 45.68 220"/>
+        <use href="#saFlowinksymbolb" stroke-width="4.23" stroke-dasharray="0 10.59 40.28 220"/>
+        <use href="#saFlowinksymbolb" stroke-width="5.15" stroke-dasharray="0 15.97 32.30 220"/>
+        <use href="#saFlowinksymbolb" stroke-width="6.08" stroke-dasharray="0 25.16 18.70 220"/>
+      </g>
+    </g>
+  </g>
 </svg>

@@ -177,7 +177,6 @@
                 <span v-else class="text-sm text-gray-400 dark:text-dark-500">{{
                   t('keys.noGroup')
                 }}</span>
-                <span class="text-xs text-gray-500 dark:text-gray-400">{{ t('keys.selectGroup') }}</span>
                 <svg
                   class="h-3.5 w-3.5 text-gray-400 opacity-60 transition-opacity group-hover/dropdown:opacity-100"
                   fill="none"
@@ -209,7 +208,13 @@
           </template>
 
           <template #cell-usage="{ row }">
-            <div class="text-sm">
+            <component
+              :is="allowUsage ? 'router-link' : 'div'"
+              :to="allowUsage ? { path: '/usage', query: { key: row.id, metric: 'cost' } } : undefined"
+              :title="allowUsage ? t('userConsole.usage') : undefined"
+              class="block text-sm"
+              :class="{ 'hover:underline': allowUsage }"
+            >
               <div class="flex items-center gap-1.5">
                 <span class="text-gray-500 dark:text-gray-400">{{ t('keys.today') }}:</span>
                 <span
@@ -258,7 +263,7 @@
                   />
                 </div>
               </div>
-            </div>
+            </component>
           </template>
 
           <template #cell-rate_limit="{ row }">
@@ -371,7 +376,7 @@
             <span v-else class="text-sm text-gray-400 dark:text-dark-500">{{ t('keys.noExpiration') }}</span>
           </template>
 
-          <template #cell-status="{ value }">
+          <template #cell-status="{ value, row }">
             <span :class="[
               'badge',
               value === 'active' ? 'badge-success' :
@@ -381,6 +386,9 @@
             ]">
               {{ t('keys.status.' + value) }}
             </span>
+            <div v-if="row.expires_at && !isColumnVisible('expires_at')" class="mt-1 text-xs text-terra-muted dark:text-dark-300" :title="formatDateTime(row.expires_at)">
+              {{ t('keys.expiresAt') }} {{ formatDateTime(row.expires_at).split(' ')[0] }}
+            </div>
           </template>
 
           <template #cell-last_used_at="{ value }">
@@ -402,11 +410,11 @@
           </template>
 
           <template #cell-actions="{ row }">
-            <div class="flex items-center gap-1">
+            <div class="flex items-center gap-0.5">
               <!-- Use Key Button -->
               <button
                 @click="openUseKeyModal(row)"
-                class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-green-50 hover:text-green-600 dark:hover:bg-green-900/20 dark:hover:text-green-400"
+                class="flex items-center gap-1 rounded-lg px-2 py-1.5 font-medium text-terra-ink transition-colors hover:bg-gray-100 dark:text-white dark:hover:bg-dark-700"
               >
                 <Icon name="terminal" size="sm" />
                 <span class="text-xs">{{ t('keys.useKey') }}</span>
@@ -415,16 +423,18 @@
               <button
                 v-if="!publicSettings?.hide_ccs_import_button"
                 @click="importToCcswitch(row)"
-                class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-blue-50 hover:text-blue-600 dark:hover:bg-blue-900/20 dark:hover:text-blue-400"
+                :title="t('keys.importToCcSwitch')"
+                class="flex items-center rounded-lg p-2 text-gray-500 transition-colors hover:bg-blue-50 hover:text-blue-600 dark:hover:bg-blue-900/20 dark:hover:text-blue-400"
               >
                 <Icon name="upload" size="sm" />
-                <span class="text-xs">{{ t('keys.importToCcSwitch') }}</span>
+                <span class="sr-only">{{ t('keys.importToCcSwitch') }}</span>
               </button>
               <!-- Toggle Status Button -->
               <button
                 @click="toggleKeyStatus(row)"
+                :title="row.status === 'active' ? t('keys.disable') : t('keys.enable')"
                 :class="[
-                  'flex flex-col items-center gap-0.5 rounded-lg p-1.5 transition-colors',
+                  'flex items-center rounded-lg p-2 transition-colors',
                   row.status === 'active'
                     ? 'text-gray-500 hover:bg-yellow-50 hover:text-yellow-600 dark:hover:bg-yellow-900/20 dark:hover:text-yellow-400'
                     : 'text-gray-500 hover:bg-green-50 hover:text-green-600 dark:hover:bg-green-900/20 dark:hover:text-green-400'
@@ -432,23 +442,25 @@
               >
                 <Icon v-if="row.status === 'active'" name="ban" size="sm" />
                 <Icon v-else name="checkCircle" size="sm" />
-                <span class="text-xs">{{ row.status === 'active' ? t('keys.disable') : t('keys.enable') }}</span>
+                <span class="sr-only">{{ row.status === 'active' ? t('keys.disable') : t('keys.enable') }}</span>
               </button>
               <!-- Edit Button -->
               <button
                 @click="editKey(row)"
-                class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-gray-100 hover:text-primary-600 dark:hover:bg-dark-700 dark:hover:text-primary-400"
+                :title="t('common.edit')"
+                class="flex items-center rounded-lg p-2 text-gray-500 transition-colors hover:bg-gray-100 hover:text-primary-600 dark:hover:bg-dark-700 dark:hover:text-primary-400"
               >
                 <Icon name="edit" size="sm" />
-                <span class="text-xs">{{ t('common.edit') }}</span>
+                <span class="sr-only">{{ t('common.edit') }}</span>
               </button>
               <!-- Delete Button -->
               <button
                 @click="confirmDelete(row)"
-                class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/20 dark:hover:text-red-400"
+                :title="t('common.delete')"
+                class="flex items-center rounded-lg p-2 text-gray-500 transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/20 dark:hover:text-red-400"
               >
                 <Icon name="trash" size="sm" />
-                <span class="text-xs">{{ t('common.delete') }}</span>
+                <span class="sr-only">{{ t('common.delete') }}</span>
               </button>
             </div>
           </template>
@@ -591,6 +603,24 @@
           </Select>
         </div>
 
+        <div v-if="showEditModal">
+          <label class="input-label">{{ t('keys.statusLabel') }}</label>
+          <Select
+            v-model="formData.status"
+            :options="statusOptions"
+            :placeholder="t('keys.selectStatus')"
+          />
+        </div>
+
+        <details :open="showEditModal" class="group rounded-xl border border-terra-line px-4 py-3 dark:border-dark-600">
+          <summary class="flex cursor-pointer list-none items-center justify-between gap-2">
+            <div>
+              <p class="text-sm font-medium">{{ t('userConsole.advanced') }}</p>
+              <p v-if="!showEditModal" class="mt-1 text-xs text-terra-muted dark:text-dark-300">{{ t('userConsole.advancedHint') }}</p>
+            </div>
+            <Icon name="chevronDown" class="shrink-0 group-open:rotate-180" size="sm" />
+          </summary>
+          <div class="mt-4 space-y-5">
         <!-- Custom Key Section (only for create) -->
         <div v-if="!showEditModal" class="space-y-3">
           <div class="flex items-center justify-between">
@@ -622,15 +652,6 @@
             <p v-if="customKeyError" class="mt-1 text-sm text-red-500">{{ customKeyError }}</p>
             <p v-else class="input-hint">{{ t('keys.customKeyHint') }}</p>
           </div>
-        </div>
-
-        <div v-if="showEditModal">
-          <label class="input-label">{{ t('keys.statusLabel') }}</label>
-          <Select
-            v-model="formData.status"
-            :options="statusOptions"
-            :placeholder="t('keys.selectStatus')"
-          />
         </div>
 
         <!-- IP Restriction Section -->
@@ -991,6 +1012,8 @@
             </div>
           </div>
         </div>
+          </div>
+        </details>
       </form>
       <template #footer>
         <div class="flex justify-end gap-3">
@@ -1208,6 +1231,7 @@
 	import { useClipboard } from '@/composables/useClipboard'
 import { getPersistedPageSize } from '@/composables/usePersistedPageSize'
 
+const props = defineProps<{ createOnOpen?: boolean; initialGroup?: number; allowUsage?: boolean }>()
 const { t } = useI18n()
 import { keysAPI, authAPI, usageAPI, userGroupsAPI } from '@/api'
 import AppLayout from '@/components/layout/AppLayout.vue'
@@ -1281,7 +1305,7 @@ const allColumns = computed<Column[]>(() => [
 ])
 
 const ALWAYS_VISIBLE_COLUMNS = new Set(['name', 'actions'])
-const DEFAULT_HIDDEN_COLUMNS = ['id', 'rate_limit', 'last_used_at', 'last_used_ip']
+const DEFAULT_HIDDEN_COLUMNS = ['id', 'rate_limit', 'last_used_at', 'last_used_ip', 'created_at', 'expires_at']
 const HIDDEN_COLUMNS_KEY = 'api-key-hidden-columns'
 const COLUMN_SETTINGS_VERSION_KEY = 'api-key-column-settings-version'
 const COLUMN_SETTINGS_VERSION = 3
@@ -1558,8 +1582,18 @@ const selectCreateProvider = (provider: KeyGroupProvider) => {
 }
 
 // Also handles groups arriving after the create dialog has already opened.
+let pendingGroup = props.createOnOpen ? props.initialGroup : undefined
 watch([showCreateModal, createProviderOptions], ([isOpen, providers], [wasOpen]) => {
   if (!isOpen) return
+  if (pendingGroup && groups.value.length) {
+    const group = groups.value.find(item => item.id === pendingGroup)
+    pendingGroup = undefined
+    if (group) {
+      selectCreateProvider(getKeyGroupProvider(group.platform))
+      formData.value.group_id = group.id
+      return
+    }
+  }
   if (!wasOpen || !providers.some((provider) => provider.value === createProvider.value && provider.count > 0)) {
     selectCreateProvider(providers.find((provider) => provider.count > 0)?.value ?? 'anthropic')
   }
@@ -1874,6 +1908,7 @@ const handleSubmit = async () => {
   } : { rate_limit_5h: 0, rate_limit_1d: 0, rate_limit_7d: 0 }
 
   submitting.value = true
+  let created: ApiKey | undefined
   try {
     if (showEditModal.value && selectedKey.value) {
       const updates: UpdateApiKeyRequest = {
@@ -1894,7 +1929,7 @@ const handleSubmit = async () => {
       appStore.showSuccess(t('keys.keyUpdatedSuccess'))
     } else {
       const customKey = formData.value.use_custom_key ? formData.value.custom_key : undefined
-      await keysAPI.create(
+      created = await keysAPI.create(
         formData.value.name,
         formData.value.group_id,
         customKey,
@@ -1911,6 +1946,10 @@ const handleSubmit = async () => {
       }
     }
     closeModals()
+    if (created?.key) {
+      const group = created.group ?? groups.value.find(item => item.id === created?.group_id)
+      openUseKeyModal({ ...created, group })
+    }
     loadApiKeys()
   } catch (error: any) {
     const errorMsg = error.response?.data?.detail || t('keys.failedToSave')
@@ -1942,6 +1981,7 @@ const handleDelete = async () => {
 }
 
 const closeModals = () => {
+  pendingGroup = undefined
   showCreateModal.value = false
   showEditModal.value = false
   selectedKey.value = null
@@ -2095,6 +2135,7 @@ function formatResetTime(resetAt: string | null): string {
 }
 
 onMounted(() => {
+  if (props.createOnOpen) showCreateModal.value = true
   loadSavedColumns()
   loadApiKeys()
   loadGroups()

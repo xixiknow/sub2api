@@ -24,10 +24,11 @@
           <img
             :src="siteLogo || '/logo.svg'"
             alt="Logo"
-            class="h-8 w-8 shrink-0 rounded-md border border-terra-line object-contain p-0.5 dark:border-dark-700"
+            class="h-8 w-8 shrink-0 object-contain"
           />
-          <span class="min-w-0 truncate text-[15px] font-semibold tracking-tight">{{ siteName }}</span>
+          <span class="min-w-0 truncate brand-name">{{ siteName }}</span>
         </div>
+        <DayNightSky variant="header" class="-my-3.5 hidden sm:block" />
         <div class="flex max-w-full shrink-0 flex-wrap items-center justify-end gap-1.5">
           <LocaleSwitcher />
           <a
@@ -72,7 +73,7 @@
         <img
           :src="siteLogo || '/logo.svg'"
           alt="Logo"
-          class="mx-auto mb-6 h-16 w-16 rounded-lg border border-terra-line object-contain p-1.5 dark:border-dark-700"
+          class="mx-auto mb-6 h-16 w-16 object-contain"
         />
         <h1 class="[overflow-wrap:anywhere] text-3xl font-semibold tracking-tight md:text-4xl">{{ siteName }}</h1>
         <p class="mt-4 whitespace-pre-wrap [overflow-wrap:anywhere] text-base text-terra-muted dark:text-dark-300">{{ siteSubtitle }}</p>
@@ -93,16 +94,29 @@
   <!-- Default Home Page: Pure Monochrome Full-Bleed Architectural Flagship -->
   <div v-else class="mono-home min-h-screen" :class="{ dark: landingDark }">
     <!-- Sticky Full-Width Header -->
-    <header class="mh-header sticky top-0 z-40">
-      <div class="mh-fluid flex h-16 items-center justify-between gap-4">
+    <header ref="header" class="mh-header sticky top-0 z-40" @keydown.esc="closeMenu">
+      <div class="mh-fluid flex h-[72px] items-center justify-between gap-2">
         <router-link to="/home" class="flex min-w-0 items-center gap-2.5">
-          <span class="flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-md border border-[var(--mh-line)] bg-[var(--mh-surface)] p-0.5">
-            <img :src="siteLogo || '/logo.svg'" alt="Logo" class="h-full w-full object-contain" />
-          </span>
-          <span class="truncate text-[15px] font-semibold tracking-tight text-[var(--mh-ink)]">{{ siteName }}</span>
+          <img :src="siteLogo || '/logo.svg'" alt="" class="h-8 w-8 shrink-0 object-contain" />
+          <span class="brand-name truncate">{{ siteName }}</span>
         </router-link>
 
-        <nav class="hidden items-center gap-1 md:flex">
+        <button
+          ref="menuButton"
+          type="button"
+          class="order-last grid h-10 w-10 shrink-0 place-items-center rounded-md hover:bg-[var(--mh-hover)] lg:hidden"
+          :aria-label="t('common.toggleMenu')"
+          :aria-expanded="menuOpen"
+          aria-controls="home-links"
+          @click="menuOpen = !menuOpen"
+        >
+          <Icon name="menu" size="md" />
+        </button>
+        <nav
+          id="home-links"
+          class="mh-links items-center gap-1 lg:flex"
+          :class="menuOpen ? 'flex' : 'hidden'"
+        >
           <a href="#chapters" class="mh-menu-link" @click.prevent="scrollToSection('chapters')">{{ t('home.mono.nav.architecture') }}</a>
           <a href="#integrate" class="mh-menu-link" @click.prevent="scrollToSection('integrate')">{{ t('home.mono.nav.integrate') }}</a>
           <a href="#ecosystem" class="mh-menu-link" @click.prevent="scrollToSection('ecosystem')">{{ t('home.mono.nav.ecosystem') }}</a>
@@ -118,18 +132,11 @@
           >
             {{ t('home.docs') }}
           </a>
+          <div class="ml-auto lg:hidden"><LocaleSwitcher /></div>
         </nav>
 
-        <div class="flex shrink-0 items-center gap-1.5 sm:gap-2">
-          <LocaleSwitcher />
-          <router-link
-            v-if="showModelPlazaEntry"
-            to="/model-plaza"
-            class="mh-icon-btn md:hidden"
-            :title="t('nav.modelPlaza')"
-          >
-            <Icon name="grid" size="sm" />
-          </router-link>
+        <div class="ml-auto flex shrink-0 items-center gap-1 lg:ml-0 lg:gap-2">
+          <div class="hidden lg:block"><LocaleSwitcher /></div>
           <button
             type="button"
             class="mh-icon-btn"
@@ -151,11 +158,11 @@
             <span>{{ t('home.dashboard') }}</span>
           </router-link>
           <template v-else>
-            <router-link to="/login" class="mh-btn mh-btn-ghost mh-btn-sm hidden sm:inline-flex">
+            <router-link v-if="canRegister" to="/login" class="mh-btn mh-btn-ghost mh-btn-sm">
               {{ t('home.login') }}
             </router-link>
-            <router-link to="/login" class="mh-btn mh-btn-primary mh-btn-sm">
-              {{ t('home.getStarted') }}
+            <router-link :to="ctaTarget" :class="{ 'mh-register': canRegister }" class="mh-btn mh-btn-primary mh-btn-sm">
+              {{ canRegister ? t('home.getStarted') : t('home.login') }}
             </router-link>
           </template>
         </div>
@@ -163,55 +170,27 @@
     </header>
 
     <main>
-      <!-- ACT 1: SEAMLESS EDGE-TO-EDGE VISUAL-FIRST HERO -->
-      <section class="mh-hero relative overflow-hidden">
-        <KineticFabricCanvas :dark="landingDark" :reduced-motion="reducedMotion" :hub-x="0.56" :hub-y="0.42" />
-        <div class="mh-hero-feather pointer-events-none absolute inset-0" aria-hidden="true"></div>
-
-        <div class="mh-hero-inner relative z-10">
-          <div class="mh-hero-bottom">
-            <div>
-              <div class="font-mono text-xs tracking-[0.06em] text-[var(--mh-ink-3)]">
-                {{ t('home.mono.kicker') }}
-              </div>
-              <h1 class="mh-hero-h1 mt-4 whitespace-pre-line">
-                {{ t('home.mono.heroTitle') }}
-              </h1>
-              <p class="mh-hero-desc mt-5">
-                {{ t('home.mono.heroDesc') }}
-              </p>
-              <div class="mt-8 flex flex-wrap items-center gap-3">
-                <router-link :to="ctaTarget" class="mh-btn mh-btn-primary mh-btn-lg">
-                  {{ isAuthenticated ? t('home.goToDashboard') : t('home.mono.primaryCta') }}
-                </router-link>
-                <a href="#integrate" class="mh-btn mh-btn-outline mh-btn-lg" @click.prevent="scrollToSection('integrate')">
-                  {{ t('home.mono.secondaryCta') }}
-                </a>
-              </div>
-            </div>
-
-            <!-- Quiet Architectural Spec Index -->
-            <div class="mh-hero-specs">
-              <div class="mh-spec-row">
-                <span class="mh-spec-k">{{ t('home.mono.spec1Key') }}</span>
-                <span class="mh-spec-v">{{ t('home.mono.spec1Val') }}</span>
-              </div>
-              <div class="mh-spec-row">
-                <span class="mh-spec-k">{{ t('home.mono.spec2Key') }}</span>
-                <span class="mh-spec-v">{{ t('home.mono.spec2Val') }}</span>
-              </div>
-              <div class="mh-spec-row">
-                <span class="mh-spec-k">{{ t('home.mono.spec3Key') }}</span>
-                <span class="mh-spec-v">{{ t('home.mono.spec3Val') }}</span>
-              </div>
-            </div>
+      <section class="mh-hero">
+        <RidgeLandscape class="mh-landscape" :dark="landingDark" />
+        <div class="mh-fluid relative">
+          <div class="mh-eyebrow">{{ t('home.mono.kicker') }}</div>
+          <h1 class="mh-hero-h1">{{ t('home.mono.heroTitle') }}</h1>
+          <p class="mh-hero-desc">{{ t('home.mono.heroDesc') }}</p>
+          <div class="mt-8 flex flex-wrap items-center gap-3">
+            <router-link :to="ctaTarget" class="mh-btn mh-btn-primary mh-btn-lg">
+              {{ isAuthenticated ? t('home.goToDashboard') : t('home.mono.primaryCta') }}
+              <Icon name="arrowRight" size="sm" />
+            </router-link>
+            <a href="#integrate" class="mh-btn mh-btn-outline mh-btn-lg" @click.prevent="scrollToSection('integrate')">
+              <span class="font-mono text-sm" aria-hidden="true">&lt;/&gt;</span>
+              {{ t('home.mono.secondaryCta') }}
+            </a>
           </div>
         </div>
       </section>
 
-      <!-- ACT 2: FULL-WIDTH ARCHITECTURAL 4-COLUMN METRIC RAIL -->
-      <section v-reveal class="mh-rail-section">
-        <div class="mh-rail-grid-4">
+      <section class="mh-rail-section">
+        <div class="mh-fluid mh-rail-grid-4">
           <div v-for="m in metricItems" :key="m.key" class="mh-rail-cell">
             <div class="mh-rail-num">{{ m.num }}</div>
             <div class="mh-rail-label">{{ m.label }}</div>
@@ -278,6 +257,20 @@
                     <div class="mh-meter-track"><div class="mh-meter-fill" style="width: 52%"></div></div>
                   </div>
                 </div>
+                <div class="mh-vis-stats">
+                  <div>
+                    <div class="mh-vis-stat-label">{{ t('home.mono.chapters.c1Stat1Label') }}</div>
+                    <div class="mh-vis-stat-val">{{ t('home.mono.chapters.c1Stat1Val') }}</div>
+                  </div>
+                  <div>
+                    <div class="mh-vis-stat-label">{{ t('home.mono.chapters.c1Stat2Label') }}</div>
+                    <div class="mh-vis-stat-val">{{ t('home.mono.chapters.c1Stat2Val') }}</div>
+                  </div>
+                  <div>
+                    <div class="mh-vis-stat-label">{{ t('home.mono.chapters.c1Stat3Label') }}</div>
+                    <div class="mh-vis-stat-val mh-vis-stat-ok">{{ t('home.mono.chapters.c1Stat3Val') }}</div>
+                  </div>
+                </div>
               </div>
 
               <!-- Chapter 1: Prompt Cache Savings -->
@@ -302,6 +295,20 @@
                     <div class="mh-meter-track"><div class="mh-meter-fill" style="width: 19%"></div></div>
                   </div>
                 </div>
+                <div class="mh-vis-stats">
+                  <div>
+                    <div class="mh-vis-stat-label">{{ t('home.mono.chapters.c2Stat1Label') }}</div>
+                    <div class="mh-vis-stat-val">{{ t('home.mono.chapters.c2Stat1Val') }}</div>
+                  </div>
+                  <div>
+                    <div class="mh-vis-stat-label">{{ t('home.mono.chapters.c2Stat2Label') }}</div>
+                    <div class="mh-vis-stat-val mh-vis-stat-ok">{{ t('home.mono.chapters.c2Stat2Val') }}</div>
+                  </div>
+                  <div>
+                    <div class="mh-vis-stat-label">{{ t('home.mono.chapters.c2Stat3Label') }}</div>
+                    <div class="mh-vis-stat-val">{{ t('home.mono.chapters.c2Stat3Val') }}</div>
+                  </div>
+                </div>
               </div>
 
               <!-- Chapter 2: IQ Gallery -->
@@ -322,6 +329,20 @@
                   <div class="flex items-center justify-between gap-4 py-3">
                     <span>{{ t('home.mono.chapters.c3Row3Label') }}</span>
                     <strong class="font-mono">92.6 / 100</strong>
+                  </div>
+                </div>
+                <div class="mh-vis-stats">
+                  <div>
+                    <div class="mh-vis-stat-label">{{ t('home.mono.chapters.c3Stat1Label') }}</div>
+                    <div class="mh-vis-stat-val">{{ t('home.mono.chapters.c3Stat1Val') }}</div>
+                  </div>
+                  <div>
+                    <div class="mh-vis-stat-label">{{ t('home.mono.chapters.c3Stat2Label') }}</div>
+                    <div class="mh-vis-stat-val mh-vis-stat-ok">{{ t('home.mono.chapters.c3Stat2Val') }}</div>
+                  </div>
+                  <div>
+                    <div class="mh-vis-stat-label">{{ t('home.mono.chapters.c3Stat3Label') }}</div>
+                    <div class="mh-vis-stat-val">{{ t('home.mono.chapters.c3Stat3Val') }}</div>
                   </div>
                 </div>
               </div>
@@ -349,6 +370,9 @@
                     <div class="text-xs text-[var(--mh-ink-3)]">{{ t('home.mono.chapters.c4CostLabel') }}</div>
                     <div class="mt-1 font-mono text-lg font-semibold">$0.0412</div>
                   </div>
+                </div>
+                <div class="mt-4 border-t border-[var(--mh-line)] pt-3.5 font-mono text-xs text-[var(--mh-ink-3)]">
+                  {{ t('home.mono.chapters.c4FooterMeta') }}
                 </div>
               </div>
             </div>
@@ -428,8 +452,8 @@
       </section>
 
       <!-- ACT 6: SEAMLESS THEME-ADAPTIVE CLOSING BAND -->
-      <section v-reveal class="mh-closing-shell">
-        <div class="mh-closing-box">
+      <section class="mh-closing-shell">
+        <div v-reveal class="mh-closing-box">
           <div>
             <div class="font-mono text-xs tracking-[0.06em] text-[var(--mh-ink-3)]">
               {{ t('home.mono.closing.label') }}
@@ -441,6 +465,7 @@
           <div class="flex flex-wrap gap-3">
             <router-link :to="ctaTarget" class="mh-btn mh-btn-primary mh-btn-lg">
               {{ isAuthenticated ? t('home.goToDashboard') : t('home.mono.closing.primaryCta') }}
+              <Icon name="arrowRight" size="sm" />
             </router-link>
             <router-link
               v-if="showModelPlazaEntry"
@@ -466,8 +491,8 @@
     <!-- Footer -->
     <footer class="mh-footer">
       <div class="mh-fluid flex flex-col items-center justify-between gap-4 sm:flex-row">
-        <div class="flex items-center gap-2 text-sm font-semibold text-[var(--mh-ink)]">
-          <img :src="siteLogo || '/logo.svg'" alt="Logo" class="h-5 w-5 rounded object-contain" />
+        <div class="flex items-center gap-2.5 text-sm font-semibold text-[var(--mh-ink)]">
+          <img :src="siteLogo || '/logo.svg'" alt="" class="h-6 w-6 shrink-0 object-contain" />
           <span>{{ siteName }}</span>
         </div>
         <div class="flex flex-wrap items-center justify-center gap-6 text-[13px] text-[var(--mh-ink-3)]">
@@ -490,8 +515,9 @@ import { useI18n } from 'vue-i18n'
 import { useAuthStore, useAppStore } from '@/stores'
 import LocaleSwitcher from '@/components/common/LocaleSwitcher.vue'
 import Icon from '@/components/icons/Icon.vue'
-import KineticFabricCanvas from '@/components/home/KineticFabricCanvas.vue'
-import { useLandingTheme } from '@/composables/useLandingTheme'
+import RidgeLandscape from '@/components/home/RidgeLandscape.vue'
+import DayNightSky from '@/components/common/DayNightSky.vue'
+import { useTheme } from '@/composables/useTheme'
 import { sanitizeUrl } from '@/utils/url'
 import { FeatureFlags, isFeatureFlagEnabled } from '@/utils/featureFlags'
 
@@ -499,10 +525,12 @@ const { t } = useI18n()
 
 const authStore = useAuthStore()
 const appStore = useAppStore()
-const { landingDark, toggleLandingTheme } = useLandingTheme()
+const { isDark: landingDark, toggleTheme: toggleLandingTheme } = useTheme()
 
 // Public site settings
-const siteName = computed(() => appStore.cachedPublicSettings?.site_name || appStore.siteName || 'Sub2API')
+const siteName = computed(() => appStore.cachedPublicSettings?.site_name === 'Sub2API'
+  ? appStore.siteName
+  : appStore.cachedPublicSettings?.site_name || appStore.siteName)
 const siteLogo = computed(() => sanitizeUrl(appStore.cachedPublicSettings?.site_logo || appStore.siteLogo || '', { allowRelative: true, allowDataUrl: true }))
 const siteSubtitle = computed(() => appStore.cachedPublicSettings?.site_subtitle || 'AI API Gateway Platform')
 const docUrl = computed(() => sanitizeUrl(appStore.cachedPublicSettings?.doc_url || appStore.docUrl || ''))
@@ -528,7 +556,11 @@ const showModelPlazaEntry = computed(
 )
 const isAdmin = computed(() => authStore.isAdmin)
 const dashboardPath = computed(() => (isAdmin.value ? '/admin/dashboard' : '/dashboard'))
-const ctaTarget = computed(() => (isAuthenticated.value ? dashboardPath.value : '/login'))
+const canRegister = computed(() => appStore.cachedPublicSettings?.registration_enabled && !appStore.cachedPublicSettings?.backend_mode_enabled)
+const ctaTarget = computed(() => {
+  if (isAuthenticated.value) return dashboardPath.value
+  return canRegister.value ? '/register' : '/login'
+})
 const userInitial = computed(() => {
   const user = authStore.user
   if (!user || !user.email) return ''
@@ -536,6 +568,19 @@ const userInitial = computed(() => {
 })
 
 const currentYear = computed(() => new Date().getFullYear())
+const menuOpen = ref(false)
+const header = ref<HTMLElement>()
+const menuButton = ref<HTMLButtonElement>()
+
+function closeMenu() {
+  if (!menuOpen.value) return
+  menuOpen.value = false
+  menuButton.value?.focus()
+}
+
+function dismissMenu(event: Event) {
+  if (menuOpen.value && !header.value?.contains(event.target as Node)) menuOpen.value = false
+}
 const reducedMotion = ref(false)
 let motionMediaQuery: MediaQueryList | null = null
 const onMotionChange = (event: MediaQueryListEvent) => {
@@ -543,6 +588,8 @@ const onMotionChange = (event: MediaQueryListEvent) => {
 }
 
 onMounted(() => {
+  document.addEventListener('pointerdown', dismissMenu)
+  document.addEventListener('focusin', dismissMenu)
   if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
     motionMediaQuery = window.matchMedia('(prefers-reduced-motion: reduce)')
     reducedMotion.value = Boolean(motionMediaQuery?.matches)
@@ -557,6 +604,7 @@ onMounted(() => {
 })
 
 function scrollToSection(id: string) {
+  menuOpen.value = false
   document.getElementById(id)?.scrollIntoView({ behavior: reducedMotion.value ? 'auto' : 'smooth' })
 }
 
@@ -680,7 +728,7 @@ const vReveal: Directive<HTMLElement> = {
           io.disconnect()
         }
       },
-      { threshold: 0.1 }
+      { threshold: 0.01, rootMargin: '0px 0px 48px 0px' }
     )
     io.observe(el)
     revealObservers.set(el, io)
@@ -691,6 +739,8 @@ const vReveal: Directive<HTMLElement> = {
 }
 
 onBeforeUnmount(() => {
+  document.removeEventListener('pointerdown', dismissMenu)
+  document.removeEventListener('focusin', dismissMenu)
   if (copyTimer) clearTimeout(copyTimer)
   if (motionMediaQuery && typeof motionMediaQuery.removeEventListener === 'function') {
     motionMediaQuery.removeEventListener('change', onMotionChange)
@@ -707,44 +757,53 @@ onBeforeUnmount(() => {
   --mh-glass: rgba(255, 255, 255, 0.86);
   --mh-ink: #0e0e11;
   --mh-ink-2: #52525b;
-  --mh-ink-3: #8c8c96;
+  --mh-ink-3: #697074;
   --mh-line: #e7e7ec;
   --mh-line-strong: #d2d2da;
   --mh-hover: rgba(14, 14, 17, 0.045);
-  --mh-btn-bg: #2563eb;
-  --mh-btn-hover: #1d4ed8;
+  --mh-btn-bg: #111416;
+  --mh-btn-hover: #303639;
   --mh-btn-fg: #ffffff;
   --mh-ok: #15803d;
   --mh-ok-bg: rgba(21, 128, 61, 0.09);
-  --mh-gutter: clamp(20px, 2.6vw, 44px);
+  --mh-gutter: clamp(20px, 6vw, 100px);
   background: var(--mh-bg);
   color: var(--mh-ink);
   color-scheme: light;
 }
 
 .mono-home.dark {
-  --mh-bg: #101319;
-  --mh-subtle: #161a22;
-  --mh-muted: #232936;
-  --mh-surface: #1c212b;
-  --mh-glass: rgba(16, 19, 25, 0.88);
-  --mh-ink: #eef2f8;
-  --mh-ink-2: #a9b4c7;
-  --mh-ink-3: #7d89a0;
+  --mh-bg: #1b2028;
+  --mh-subtle: #222933;
+  --mh-muted: #29323f;
+  --mh-surface: #2a323d;
+  --mh-glass: rgba(26, 32, 41, 0.92);
+  --mh-ink: #f5f7fa;
+  --mh-ink-2: #ced6e1;
+  --mh-ink-3: #a4abac;
   --mh-line: rgba(210, 222, 244, 0.14);
   --mh-line-strong: rgba(210, 222, 244, 0.28);
   --mh-hover: rgba(255, 255, 255, 0.065);
-  --mh-btn-bg: #2563eb;
-  --mh-btn-hover: #3b82f6;
-  --mh-btn-fg: #ffffff;
+  --mh-btn-bg: #f5f6f6;
+  --mh-btn-hover: #dedfdf;
+  --mh-btn-fg: #111416;
   --mh-ok: #4ade80;
   --mh-ok-bg: rgba(74, 222, 128, 0.14);
   color-scheme: dark;
 }
 
+.mono-home :is(a, button):focus-visible {
+  outline: 2px solid var(--mh-ink);
+  outline-offset: 2px;
+}
+
+.mono-home :is(a, button):focus:not(:focus-visible) {
+  outline: none;
+}
+
 .mh-fluid {
   width: 100%;
-  max-width: 1680px;
+  max-width: 1560px;
   margin: 0 auto;
   padding-left: var(--mh-gutter);
   padding-right: var(--mh-gutter);
@@ -781,18 +840,38 @@ onBeforeUnmount(() => {
   transition: color 150ms ease, background-color 150ms ease;
 }
 
+@media (max-width: 1023px) {
+  .mh-links {
+    position: absolute;
+    top: 100%;
+    inset-inline: 0;
+    padding: 12px var(--mh-gutter);
+    flex-direction: column;
+    align-items: stretch;
+    background: var(--mh-bg);
+    border-block: 1px solid var(--mh-line);
+    box-shadow: 0 16px 20px rgb(0 0 0 / 5%);
+  }
+  .mh-links .mh-menu-link { padding: 12px 0; font-size: 15px; }
+}
+
+@media (max-width: 540px) {
+  .mh-header .mh-register { display: none; }
+  .mh-header .mh-btn-ghost { background: var(--mh-btn-bg); color: var(--mh-btn-fg); }
+}
+
 .mh-icon-btn:hover {
   color: var(--mh-ink);
   background: var(--mh-hover);
 }
 
-/* Buttons (tight 6px radius) */
+/* Buttons */
 .mh-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
-  border-radius: 6px;
+  border-radius: 9px;
   font-size: 14px;
   font-weight: 500;
   letter-spacing: -0.01em;
@@ -841,130 +920,99 @@ onBeforeUnmount(() => {
   font-size: 14.5px;
 }
 
-/* Seamless Full-Bleed Hero */
 .mh-hero {
-  min-height: calc(100svh - 64px);
-  max-height: 920px;
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  background: linear-gradient(180deg, #f7f7f9 0%, #fafafb 56%, #ffffff 100%);
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: grid;
+  align-items: center;
+  min-height: clamp(570px, 46vw, 760px);
+  padding: 84px 0;
+  background: #fafafa;
+}
+
+.mh-landscape {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: -1;
 }
 
 .mono-home.dark .mh-hero {
-  background: linear-gradient(180deg, #0d0d10 0%, #0a0a0d 56%, #08080a 100%);
+  background: linear-gradient(150deg, #202631, #303946 68%, #535f6f);
 }
 
-.mh-hero-feather {
-  z-index: 1;
-  background:
-    linear-gradient(180deg, transparent 0%, transparent 66%, var(--mh-bg) 100%),
-    radial-gradient(ellipse 90% 85% at 56% 42%, transparent 55%, var(--mh-bg) 100%);
-  opacity: 0.92;
+@media (min-width: 761px) {
+  .mh-landscape {
+    mask-image: linear-gradient(109deg, transparent 32%, rgb(0 0 0 / 8%) 40%, rgb(0 0 0 / 92%) 59%, #000 67%);
+  }
 }
 
-.mh-hero-inner {
-  width: 100%;
-  max-width: 1680px;
-  margin: 0 auto;
-  padding: clamp(56px, 7vw, 96px) var(--mh-gutter) clamp(52px, 5.5vw, 80px);
+.mh-eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--mh-ink-2);
+  font: 11px/1.4 theme('fontFamily.mono');
+  letter-spacing: .12em;
 }
 
-.mh-hero-bottom {
-  display: grid;
-  grid-template-columns: 1.25fr 0.75fr;
-  gap: 48px;
-  align-items: end;
+.mh-eyebrow::before {
+  content: '';
+  height: 7px;
+  width: 7px;
+  border-radius: 50%;
+  background: #149c7c;
+  box-shadow: 0 0 0 4px #149c7c1c;
 }
 
 .mh-hero-h1 {
-  font-size: clamp(40px, 5vw, 74px);
-  font-weight: 600;
-  letter-spacing: -0.035em;
-  line-height: 1.1;
-  color: var(--mh-ink);
+  font-size: clamp(40px, 4.65vw, 78px);
+  font-weight: 700;
+  white-space: pre-line;
+  letter-spacing: -.035em;
+  word-spacing: .035em;
+  line-height: 1.16;
+  margin: 24px 0 20px;
 }
 
 .mh-hero-desc {
-  font-size: clamp(15.5px, 1.2vw, 18px);
-  line-height: 1.75;
+  font-size: clamp(16px, 1.2vw, 18px);
+  line-height: 1.85;
+  max-width: min(40vw, 510px);
   color: var(--mh-ink-2);
-  max-width: 580px;
 }
 
-.mh-hero-specs {
-  background: var(--mh-glass);
-  backdrop-filter: blur(14px);
-  border: 1px solid var(--mh-line);
-  border-radius: 8px;
-  padding: 6px 24px;
-}
-
-.mh-spec-row {
-  padding: 18px 0;
-  border-bottom: 1px solid var(--mh-line);
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 20px;
-}
-
-.mh-spec-row:last-child {
-  border-bottom: none;
-}
-
-.mh-spec-k {
-  font-family: theme('fontFamily.mono');
-  font-size: 12.5px;
-  color: var(--mh-ink-3);
-  flex-shrink: 0;
-}
-
-.mh-spec-v {
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--mh-ink);
-  text-align: right;
-}
-
-/* Metric Rail */
 .mh-rail-section {
-  border-top: 1px solid var(--mh-line);
-  border-bottom: 1px solid var(--mh-line);
+  border-block: 1px solid var(--mh-line);
 }
 
 .mh-rail-grid-4 {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  padding-block: 38px;
 }
 
 .mh-rail-cell {
-  padding: 40px var(--mh-gutter);
-  border-right: 1px solid var(--mh-line);
-  transition: background-color 160ms ease;
+  padding-inline: 2.5vw;
+  border-left: 1px solid var(--mh-line);
 }
-
-.mh-rail-cell:last-child {
-  border-right: none;
-}
-
-.mh-rail-cell:hover {
-  background: var(--mh-subtle);
-}
+.mh-rail-cell:first-child { padding-left: 0; border: 0; }
+.mh-rail-cell:last-child { padding-right: 0; }
 
 .mh-rail-num {
-  font-size: clamp(30px, 2.8vw, 44px);
+  font-size: clamp(18px, 1.5vw, 24px);
   font-weight: 600;
-  letter-spacing: -0.03em;
-  line-height: 1.1;
-  font-variant-numeric: tabular-nums;
-  margin-bottom: 10px;
+  letter-spacing: -.035em;
+  line-height: 1.25;
+  margin-bottom: 9px;
 }
 
 .mh-rail-label {
-  font-size: 13.5px;
+  font-size: 14px;
   color: var(--mh-ink-2);
-  line-height: 1.7;
+  line-height: 1.65;
 }
 
 /* Sections */
@@ -1089,7 +1137,34 @@ onBeforeUnmount(() => {
   background: var(--mh-surface);
   border: 1px solid var(--mh-line);
   border-radius: 8px;
-  padding: 26px;
+  padding: 28px 30px;
+  box-shadow: 0 1px 2px rgba(14, 14, 17, 0.04);
+}
+
+.mh-vis-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 24px;
+  padding-top: 18px;
+  border-top: 1px solid var(--mh-line);
+}
+
+.mh-vis-stat-label {
+  font-size: 11.5px;
+  color: var(--mh-ink-3);
+}
+
+.mh-vis-stat-val {
+  margin-top: 4px;
+  font-family: theme('fontFamily.mono');
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--mh-ink);
+}
+
+.mh-vis-stat-ok {
+  color: var(--mh-ok);
 }
 
 .mh-meter-track {
@@ -1242,7 +1317,7 @@ onBeforeUnmount(() => {
 }
 
 .mh-closing-box {
-  max-width: 1680px;
+  max-width: 1560px;
   margin: 0 auto;
   padding: clamp(68px, 7.5vw, 112px) var(--mh-gutter);
   display: flex;
@@ -1260,8 +1335,8 @@ onBeforeUnmount(() => {
 /* Scroll Reveal */
 .mh-reveal {
   opacity: 0;
-  transform: translateY(16px);
-  transition: opacity 680ms cubic-bezier(0.16, 1, 0.3, 1), transform 680ms cubic-bezier(0.16, 1, 0.3, 1);
+  transform: translateY(10px);
+  transition: opacity 380ms cubic-bezier(0.16, 1, 0.3, 1), transform 380ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .mh-reveal.is-in {
@@ -1269,39 +1344,52 @@ onBeforeUnmount(() => {
   transform: translateY(0);
 }
 
+.mh-section, .mh-dev-band { scroll-margin-top: 64px; }
+.mh-dev-grid > *, .mh-chapters > * { min-width: 0; }
+
 @media (max-width: 1080px) {
-  .mh-hero-bottom,
-  .mh-chapters,
-  .mh-dev-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .mh-rail-grid-4,
-  .mh-eco-rail {
-    grid-template-columns: repeat(2, 1fr);
-  }
-
-  .mh-chapter-list {
-    border-right: none;
-    border-bottom: 1px solid var(--mh-line);
-  }
+  .mh-chapters, .mh-dev-grid { grid-template-columns: minmax(0, 1fr); }
+  .mh-rail-grid-4, .mh-eco-rail { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .mh-chapter-list { border-right: 0; border-bottom: 1px solid var(--mh-line); }
+  .mh-rail-grid-4 { row-gap: 28px; }
+  .mh-rail-cell:nth-child(odd) { border-left: 0; padding-left: 0; }
+  .mh-hero-h1 { font-size: 5.35vw; }
+  .mh-hero-desc { max-width: 44vw; }
+  .mh-landscape { width: 112%; max-width: none; --sky-x: 65%; }
 }
 
-@media (max-width: 640px) {
-  .mh-rail-grid-4,
-  .mh-eco-rail {
-    grid-template-columns: 1fr;
+@media (max-width: 760px) {
+  .mh-hero {
+    align-items: start;
+    min-height: auto;
+    --landscape-height: clamp(230px, 57vw, 335px);
+    padding: 56px 0 var(--landscape-height);
   }
-
-  .mh-rail-cell,
-  .mh-eco-item {
-    border-right: none;
-    border-bottom: 1px solid var(--mh-line);
+  .mh-hero-h1 { font-size: clamp(32px, 8.7vw, 52px); margin: 20px 0 16px; }
+  .mh-hero-desc { max-width: 32rem; font-size: 15px; }
+  .mh-landscape {
+    inset: auto 0 0 auto;
+    width: 136%;
+    height: var(--landscape-height);
+    --sky-fade: linear-gradient(transparent, #000 22%);
+    --sky-size: clamp(42px, 10vw, 58px);
+    --sky-y: 27%;
   }
-
-  .mh-section {
-    padding: 76px 0;
-  }
+  .mh-btn-lg { padding: 11px 13px; font-size: 14px; }
+  .mh-rail-grid-4 { padding-block: 26px; }
+  .mh-rail-cell { padding-inline: 16px 0; }
+  .mh-rail-cell:nth-child(odd) { padding-right: 12px; }
+  .mh-rail-label { font-size: 13px; }
+  .mh-eco-rail { grid-template-columns: 1fr; }
+  .mh-eco-item { padding: 24px; border-right: none; border-bottom: 1px solid var(--mh-line); }
+  .mh-section, .mh-dev-band { padding: 64px 0; }
+  .mh-sec-head-split { gap: 14px; margin-bottom: 28px; }
+  .mh-chapter-btn { padding: 20px 16px; }
+  .mh-chapter-stage { padding: 12px; min-height: 320px; }
+  .mh-vis-card { padding: 15px; }
+  .mh-code-bar { padding: 8px 4px; flex-wrap: wrap; }
+  .mh-code-tab { padding: 7px 6px; }
+  .mh-code-body { padding: 20px 14px; font-size: 12px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

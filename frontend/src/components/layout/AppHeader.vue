@@ -1,8 +1,8 @@
 <template>
-  <header class="glass sticky top-0 z-30 border-b border-terra-line dark:border-dark-600/80">
-    <div class="flex h-[60px] items-center justify-between gap-2 px-3 sm:px-5 md:px-7">
+  <header class="sticky bg-white/95 backdrop-blur-lg dark:bg-dark-900/95 top-0 z-30 border-b border-terra-line dark:border-dark-600/80">
+    <div class="flex h-16 items-center justify-between gap-2 px-3 sm:px-5 md:px-6">
       <!-- Left: Mobile Menu Toggle + Page Title -->
-      <div class="flex shrink-0 items-center gap-2 sm:gap-4">
+      <div class="flex min-w-0 items-center gap-2 sm:gap-4">
         <button
           @click="toggleMobileSidebar"
           class="btn-ghost btn-icon lg:hidden"
@@ -11,16 +11,17 @@
           <Icon name="menu" size="md" />
         </button>
 
-        <div class="hidden lg:block">
-          <h1 class="font-display text-[15px] font-semibold tracking-tight text-terra-ink dark:text-white">
+        <div class="min-w-0">
+          <h1 class="truncate font-display text-base lg:text-lg font-semibold tracking-tight text-terra-ink dark:text-white">
             {{ pageTitle }}
           </h1>
-          <p v-if="pageDescription" class="text-xs text-terra-muted dark:text-dark-400">
+          <p v-if="pageDescription" class="hidden truncate text-xs xl:block text-terra-muted dark:text-dark-400">
             {{ pageDescription }}
           </p>
         </div>
       </div>
 
+      <DayNightSky variant="header" />
       <!-- Right: Announcements + Docs + Language + Subscriptions + Balance + User Dropdown -->
       <div class="flex min-w-0 items-center gap-1 sm:gap-2.5">
         <!-- Announcement Bell -->
@@ -34,19 +35,19 @@
           rel="noopener noreferrer"
           class="group hidden items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[13px] font-medium text-terra-muted transition-colors hover:bg-black/[0.045] hover:text-terra-ink dark:text-dark-300 dark:hover:bg-white/[0.07] dark:hover:text-white sm:flex"
         >
-          <Icon name="book" size="sm" class="text-sky-600 dark:text-sky-400" />
+          <Icon name="book" size="sm" />
           <span class="hidden sm:inline">{{ t('nav.docs') }}</span>
         </a>
 
-        <!-- Model Plaza Entry (icon only below sm) -->
+        <!-- Admin navigation keeps the standalone model shortcut. -->
         <router-link
-          v-if="user && modelPlazaEnabled"
+          v-if="authStore.isAdmin && modelPlazaEnabled"
           :to="{ path: '/model-plaza', query: { embedded: '1' } }"
           :title="t('nav.modelPlaza')"
           :aria-label="t('nav.modelPlaza')"
           class="group flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[13px] font-medium text-terra-muted transition-colors hover:bg-black/[0.045] hover:text-terra-ink dark:text-dark-300 dark:hover:bg-white/[0.07] dark:hover:text-white"
         >
-          <Icon name="grid" size="sm" class="text-indigo-600 dark:text-indigo-400" />
+          <Icon name="grid" size="sm" />
           <span class="hidden sm:inline">{{ t('nav.modelPlaza') }}</span>
         </router-link>
 
@@ -57,7 +58,9 @@
         <SubscriptionProgressMini v-if="user && subscriptionFeatureEnabled" />
 
         <!-- Balance Display -->
-        <div
+        <component
+          :is="canOpenBilling ? 'router-link' : 'div'"
+          :to="canOpenBilling ? '/purchase' : undefined"
           v-if="user"
           class="group relative hidden items-center gap-2 rounded-md border border-terra-line bg-terra-surface px-2.5 py-1.5 transition-colors hover:border-emerald-300 dark:border-dark-600 dark:bg-dark-800 dark:hover:border-emerald-500/50 sm:flex"
         >
@@ -101,7 +104,7 @@
               </div>
             </div>
           </div>
-        </div>
+        </component>
 
         <!-- User Dropdown -->
         <div v-if="user" class="relative" ref="dropdownRef">
@@ -110,7 +113,7 @@
             class="flex items-center gap-2 rounded-md p-1.5 transition-colors hover:bg-black/[0.045] dark:hover:bg-white/[0.06]"
             :aria-label="t('common.userMenu')"
           >
-            <div class="flex h-7 w-7 items-center justify-center overflow-hidden rounded-md bg-primary-600 text-xs font-semibold text-white dark:bg-primary-500 dark:text-white">
+            <div class="flex h-7 w-7 items-center justify-center overflow-hidden rounded-full bg-terra-ink text-xs font-semibold text-white dark:bg-dark-100 dark:text-dark-950">
               <img
                 v-if="avatarUrl"
                 :src="avatarUrl"
@@ -132,7 +135,7 @@
 
           <!-- Dropdown Menu -->
           <transition name="dropdown">
-            <div v-if="dropdownOpen" class="dropdown right-0 mt-2 w-56">
+            <div v-if="dropdownOpen" class="dropdown right-0 mt-2 max-h-[calc(100dvh-5rem)] w-56 overflow-y-auto">
               <!-- User Info -->
               <div class="border-b border-gray-100 px-4 py-3 dark:border-dark-700">
                 <div class="text-sm font-medium text-gray-900 dark:text-white">
@@ -142,7 +145,7 @@
               </div>
 
               <!-- Balance (mobile only) -->
-              <div class="border-b border-gray-100 px-4 py-2 dark:border-dark-700 sm:hidden">
+              <component :is="canOpenBilling ? 'router-link' : 'div'" :to="canOpenBilling ? '/purchase' : undefined" class="block border-b border-gray-100 px-4 py-2 dark:border-dark-700 sm:hidden" @click="closeDropdown">
                 <div class="text-xs text-gray-500 dark:text-dark-400">
                   {{ t('common.balance') }}
                 </div>
@@ -152,7 +155,7 @@
                 <div v-if="frozenBalance > 0" class="mt-1 text-xs text-amber-600 dark:text-amber-300">
                   {{ balanceFrozenText }} {{ formatHeaderMoney(frozenBalance) }}
                 </div>
-              </div>
+              </component>
 
               <div class="py-1">
                 <router-link to="/profile" @click="closeDropdown" class="dropdown-item">
@@ -160,10 +163,32 @@
                   {{ t('nav.profile') }}
                 </router-link>
 
-                <router-link to="/keys" @click="closeDropdown" class="dropdown-item">
+                <router-link v-if="authStore.isAdmin" to="/keys" @click="closeDropdown" class="dropdown-item">
                   <Icon name="key" size="sm" />
                   {{ t('nav.apiKeys') }}
                 </router-link>
+                <template v-else>
+                  <router-link to="/profile#security" @click="closeDropdown" class="dropdown-item">
+                    <Icon name="shield" size="sm" />
+                    {{ t('userConsole.security') }}
+                  </router-link>
+                  <router-link v-if="appStore.cachedPublicSettings?.balance_low_notify_enabled" to="/profile#notifications" @click="closeDropdown" class="dropdown-item">
+                    <Icon name="bell" size="sm" />
+                    {{ t('userConsole.notifications') }}
+                  </router-link>
+                  <router-link v-if="mcpEnabled" to="/settings/mcp" @click="closeDropdown" class="dropdown-item">
+                    <Icon name="mcp" size="sm" />
+                    {{ t('mcp.title') }}
+                  </router-link>
+                  <a v-if="docUrl" :href="docUrl" target="_blank" rel="noopener noreferrer" class="dropdown-item sm:!hidden" @click="closeDropdown">
+                    <Icon name="book" size="sm" />
+                    {{ t('nav.docs') }}
+                  </a>
+                  <router-link v-if="contactEnabled" to="/contact" @click="closeDropdown" class="dropdown-item">
+                    <Icon name="chat" size="sm" />
+                    {{ t('common.contactSupport') }}
+                  </router-link>
+                </template>
 
                 <a
                   v-if="authStore.isAdmin"
@@ -261,8 +286,10 @@ import LocaleSwitcher from '@/components/common/LocaleSwitcher.vue'
 import SubscriptionProgressMini from '@/components/common/SubscriptionProgressMini.vue'
 import AnnouncementBell from '@/components/common/AnnouncementBell.vue'
 import Icon from '@/components/icons/Icon.vue'
+import DayNightSky from '@/components/common/DayNightSky.vue'
 import { sanitizeUrl } from '@/utils/url'
 import { FeatureFlags, isFeatureFlagEnabled } from '@/utils/featureFlags'
+import { useConsoleNavigation } from '@/composables/useConsoleNavigation'
 import { resolveRouteMetaKeys } from '@/router/title'
 import { resolveSiteBillingMode } from '@/utils/siteBillingMode'
 
@@ -280,6 +307,10 @@ const dropdownRef = ref<HTMLElement | null>(null)
 const contactInfo = computed(() => appStore.contactInfo)
 const docUrl = computed(() => sanitizeUrl(appStore.docUrl))
 const modelPlazaEnabled = computed(() => isFeatureFlagEnabled(FeatureFlags.modelPlaza))
+const { currentSection } = useConsoleNavigation()
+const canOpenBilling = computed(() => !authStore.isSimpleMode && !authStore.isAdmin)
+const mcpEnabled = computed(() => isFeatureFlagEnabled(FeatureFlags.mcp))
+const contactEnabled = computed(() => isFeatureFlagEnabled(FeatureFlags.contactPage))
 const avatarUrl = computed(() => user.value?.avatar_url?.trim() || '')
 const availableBalance = computed(() => Number(user.value?.balance || 0))
 const frozenBalance = computed(() => Number(user.value?.frozen_balance || 0))
@@ -322,6 +353,7 @@ const routeMetaKeys = computed(() => resolveRouteMetaKeys(route, {
 }))
 
 const pageTitle = computed(() => {
+  if (currentSection.value) return currentSection.value.label
   // For custom pages, use the menu item's label instead of generic "自定义页面"
   if (route.name === 'CustomPage') {
     const id = route.params.id as string

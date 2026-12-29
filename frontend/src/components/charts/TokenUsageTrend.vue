@@ -20,6 +20,7 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useChartDarkMode } from './palette'
 import { useI18n } from 'vue-i18n'
 import {
   Chart as ChartJS,
@@ -54,18 +55,16 @@ const props = defineProps<{
   loading?: boolean
 }>()
 
-const isDarkMode = computed(() => {
-  return document.documentElement.classList.contains('dark')
-})
+const isDarkMode = useChartDarkMode()
 
 const chartColors = computed(() => ({
-  text: isDarkMode.value ? '#e5e7eb' : '#374151',
-  grid: isDarkMode.value ? '#374151' : '#e5e7eb',
-  input: '#3b82f6',
-  output: '#10b981',
-  cacheCreation: '#f59e0b',
-  cacheRead: '#06b6d4',
-  cacheHitRate: '#8b5cf6'
+  text: isDarkMode.value ? '#d8dbdc' : '#4c565b',
+  grid: isDarkMode.value ? '#363c3e' : '#eef0f0',
+  input: isDarkMode.value ? '#83aec0' : '#405d70',
+  output: isDarkMode.value ? '#55c9ac' : '#188579',
+  cacheCreation: '#d8943c',
+  cacheRead: '#7892c9',
+  cacheHitRate: '#a57993'
 }))
 
 const chartData = computed(() => {

@@ -210,6 +210,8 @@ export default {
     github: 'GitHub',
     mySubscriptions: '我的订阅',
     buySubscription: '充值/订阅',
+    rechargeRedeem: '充值兑换',
+    subscribeRedeem: '订阅兑换',
     recharge: '充值',
     subscribe: '订阅',
     docs: '文档',

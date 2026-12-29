@@ -93,7 +93,7 @@
   <div
     v-else
     ref="tableWrapperRef"
-    class="table-wrapper rounded-lg border border-terra-line bg-terra-elevated shadow-glass-sm dark:border-dark-700 dark:bg-dark-900"
+    class="table-wrapper rounded-xl border border-terra-line bg-terra-elevated shadow-glass-sm dark:border-dark-700 dark:bg-dark-900"
     :class="{
       'actions-expanded': actionsExpanded,
       'is-scrollable': isScrollable
@@ -123,7 +123,7 @@
             scope="col"
             :aria-sort="column.sortable ? getColumnAriaSort(column.key) : undefined"
             :class="[
-              'sticky-header-cell py-3 text-left text-xs font-medium uppercase tracking-wider text-terra-muted dark:text-dark-400',
+              'sticky-header-cell py-3 text-left text-xs font-semibold tracking-wide text-terra-muted dark:text-dark-400',
               getAdaptivePaddingClass(),
               { 'cursor-pointer hover:bg-terra-sunken dark:hover:bg-dark-700': column.sortable },
               getStickyColumnClass(column, index),
@@ -213,7 +213,7 @@
             :data-row-id="resolveRowKey(item.row, item.index)"
             :data-index="item.index"
             :ref="item.measure ? measureElement : undefined"
-            class="hover:bg-terra-surface dark:hover:bg-dark-800"
+            class="transition-colors hover:bg-primary-50/50 dark:hover:bg-dark-800"
             :class="{
               'cursor-pointer': clickableRows,
               'bg-primary-50/40 dark:bg-primary-900/10': selectable && isRowSelected(item.row, item.index)
@@ -967,11 +967,11 @@ defineExpose({
   position: sticky;
   top: 0;
   z-index: 200;
-  background-color: rgb(249 250 251);
+  background-color: theme('colors.terra.surface');
 }
 
 .dark .table-wrapper .table-header {
-  background-color: rgb(31 41 55);
+  background-color: theme('colors.dark.800');
 }
 
 /* 表体保持在表头下方 */
@@ -985,11 +985,11 @@ defineExpose({
   position: sticky;
   top: 0;
   z-index: 210; /* 必须高于所有表体内容 */
-  background-color: rgb(249 250 251);
+  background-color: theme('colors.terra.surface');
 }
 
 .dark .sticky-header-cell {
-  background-color: rgb(31 41 55);
+  background-color: theme('colors.dark.800');
 }
 
 /* Sticky 列基础样式 */
@@ -1029,16 +1029,16 @@ tbody .sticky-col {
 }
 
 .dark tbody .sticky-col {
-  background-color: rgb(17 24 39);
+  background-color: theme('colors.dark.900');
 }
 
 /* hover 状态保持 */
 tbody tr:hover .sticky-col {
-  background-color: rgb(249 250 251);
+  background-color: theme('colors.primary.50');
 }
 
 .dark tbody tr:hover .sticky-col {
-  background-color: rgb(31 41 55);
+  background-color: theme('colors.dark.800');
 }
 
 /* 阴影只在可滚动时显示 */

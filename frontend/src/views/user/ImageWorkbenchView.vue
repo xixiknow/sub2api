@@ -1,14 +1,8 @@
 <template>
   <AppLayout>
     <div class="mx-auto max-w-7xl space-y-6">
-      <div class="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 class="page-title">{{ t('imageWorkbench.title') }}</h1>
-          <p class="page-description">{{ t('imageWorkbench.description') }}</p>
-        </div>
-        <span v-if="store.pendingRecords.length" class="badge badge-primary">
-          {{ t('imageWorkbench.pendingBadge', { count: store.pendingRecords.length }) }}
-        </span>
+      <div v-if="store.pendingRecords.length" class="flex justify-end">
+        <span class="badge badge-primary">{{ t('imageWorkbench.pendingBadge', { count: store.pendingRecords.length }) }}</span>
       </div>
 
       <div v-if="!dbAvailable" class="card border-red-200 p-4 text-sm text-red-600 dark:border-red-900/50 dark:text-red-400" role="alert">
@@ -17,15 +11,15 @@
 
       <div v-if="loadingKeys" class="flex justify-center py-16"><LoadingSpinner /></div>
 
-      <div v-else-if="eligibleKeys.length === 0" class="card flex flex-col items-center gap-3 p-10 text-center">
+      <div v-else-if="!historyOnly && eligibleKeys.length === 0" class="card flex flex-col items-center gap-3 p-10 text-center">
         <h2 class="text-lg font-semibold text-gray-900 dark:text-white">{{ t('imageWorkbench.empty.title') }}</h2>
         <p class="max-w-lg text-sm text-gray-500 dark:text-dark-400">{{ t('imageWorkbench.empty.description') }}</p>
         <router-link to="/keys" class="btn btn-primary">{{ t('imageWorkbench.empty.goKeys') }}</router-link>
       </div>
 
-      <div v-else class="grid grid-cols-1 gap-6 lg:grid-cols-[380px_minmax(0,1fr)]">
+      <div v-else :class="{ 'grid grid-cols-1 gap-6 lg:grid-cols-[380px_minmax(0,1fr)]': !historyOnly }">
         <!-- 参数面板 -->
-        <section class="card h-fit space-y-5 p-5 lg:sticky lg:top-20">
+        <section v-if="!historyOnly" class="card h-fit space-y-5 p-5 lg:sticky lg:top-20">
           <div class="grid grid-cols-2 gap-1 rounded-xl bg-gray-100 p-1 dark:bg-dark-800" role="tablist">
             <button
               v-for="option in modeOptions"
@@ -298,6 +292,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRouter } from 'vue-router'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 import Select, { type SelectOption } from '@/components/common/Select.vue'
@@ -340,6 +335,8 @@ const MAX_PENDING = 4
 const FORM_STORAGE_KEY = 'image-workbench:form'
 
 const { t } = useI18n()
+const props = defineProps<{ historyOnly?: boolean }>()
+const router = useRouter()
 const appStore = useAppStore()
 const authStore = useAuthStore()
 const store = useImageWorkbenchStore()
@@ -591,6 +588,7 @@ async function submit() {
 }
 
 function reuse(record: WorkbenchRecord) {
+  if (props.historyOnly) void router.push('/image-workbench')
   form.mode = record.mode
   if (eligibleKeys.value.some((key) => key.id === record.apiKeyId)) form.apiKeyId = record.apiKeyId
   form.prompt = record.prompt
@@ -614,6 +612,7 @@ async function useAsReference(record: WorkbenchRecord, image: WorkbenchImageData
   }
   const ext = blob.type.split('/')[1]?.replace('jpeg', 'jpg') || 'png'
   addReferenceFiles([new File([blob], `reference-${record.createdAt}.${ext}`, { type: blob.type || 'image/png' })])
+  if (props.historyOnly) void router.push('/image-workbench')
   form.mode = 'edit'
   lightbox.record = null
   window.scrollTo({ top: 0, behavior: 'smooth' })

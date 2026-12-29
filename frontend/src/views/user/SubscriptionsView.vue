@@ -1,6 +1,11 @@
 <template>
   <AppLayout>
     <div class="space-y-6">
+      <div v-if="canPurchase" class="flex justify-end">
+        <router-link to="/purchase?tab=subscription" class="btn btn-primary">
+          {{ t('userConsole.plans') }}
+        </router-link>
+      </div>
       <!-- Loading State -->
       <div v-if="loading" class="flex justify-center py-12">
         <div
@@ -71,7 +76,7 @@
                 {{ t(`userSubscriptions.status.${subscription.status}`) }}
               </span>
               <button
-                v-if="subscription.status === 'active'"
+                v-if="canPurchase && subscription.status === 'active'"
                 :class="['rounded-lg px-3 py-1.5 text-xs font-semibold text-white transition-colors', platformButtonClass(subscription.group?.platform || '')]"
                 @click="router.push({ path: '/purchase', query: { tab: 'subscription', group: String(subscription.group_id) } })"
               >
@@ -248,7 +253,8 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, computed } from 'vue'
+import { FeatureFlags, resolveFeatureFlag } from '@/utils/featureFlags'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { useAppStore } from '@/stores/app'
@@ -279,6 +285,8 @@ function platformAccentDotClass(p: string): string {
 const { t } = useI18n()
 const router = useRouter()
 const appStore = useAppStore()
+const canPurchase = computed(() => resolveFeatureFlag(appStore.cachedPublicSettings, FeatureFlags.payment) &&
+  resolveFeatureFlag(appStore.cachedPublicSettings, FeatureFlags.subscription))
 
 const subscriptions = ref<UserSubscription[]>([])
 const loading = ref(true)

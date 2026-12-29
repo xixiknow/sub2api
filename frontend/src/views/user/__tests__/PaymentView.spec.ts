@@ -820,43 +820,46 @@ describe('PaymentView WeChat JSAPI flow', () => {
   })
 })
 
-describe('PaymentView subscription feature flag', () => {
+describe('PaymentView unified recharge/redeem/card/orders tabs', () => {
   afterEach(() => {
     appStoreState.setPublicSettings(undefined)
   })
 
   function tabLabels(wrapper: Awaited<ReturnType<typeof mountSubscriptionPlanList>>) {
     return wrapper
-      .findAll('button')
+      .findAll('button[role="tab"]')
       .map((button) => button.text())
-      .filter((text) => text === 'payment.tabTopUp' || text === 'payment.tabSubscribe')
   }
 
-  it('keeps the top-up / subscribe switcher when subscription_enabled is absent (opt-out default)', async () => {
+  it('renders top-up, redeem, subscribe and orders tabs when subscription_enabled is absent (opt-out default)', async () => {
     const wrapper = await mountSubscriptionPlanList(2)
 
-    expect(tabLabels(wrapper)).toEqual(['payment.tabTopUp', 'payment.tabSubscribe'])
+    expect(tabLabels(wrapper)).toEqual([
+      'payment.tabTopUp',
+      'payment.tabRedeem',
+      'payment.tabSubscribe',
+      'nav.myOrders',
+    ])
     expect(wrapper.findAllComponents(SubscriptionPlanCard)).toHaveLength(2)
   })
 
-  it('drops the subscribe tab, hides the switcher and ignores ?tab=subscription when subscriptions are disabled', async () => {
+  it('drops the subscribe tab and ignores ?tab=subscription when subscriptions are disabled', async () => {
     appStoreState.setPublicSettings({ subscription_enabled: false })
     const wrapper = await mountSubscriptionPlanList(2)
 
-    expect(tabLabels(wrapper)).toEqual([])
+    expect(tabLabels(wrapper)).toEqual(['payment.tabTopUp', 'payment.tabRedeem', 'nav.myOrders'])
     expect(wrapper.findAllComponents(SubscriptionPlanCard)).toHaveLength(0)
-    expect(wrapper.text()).toContain('payment.rechargeAccount')
+    expect(wrapper.findComponent(AmountInput).exists()).toBe(true)
   })
 
-  it('shows an unavailable notice instead of a doomed top-up form when balance recharge is disabled too', async () => {
+  it('falls back to redeem tab when both balance recharge and subscriptions are disabled', async () => {
     appStoreState.setPublicSettings({ subscription_enabled: false })
     const wrapper = await mountSubscriptionConfirm({ checkout: { balance_disabled: true } })
 
-    expect(tabLabels(wrapper)).toEqual([])
+    expect(tabLabels(wrapper)).toEqual(['payment.tabRedeem', 'nav.myOrders'])
     expect(wrapper.findAllComponents(SubscriptionPlanCard)).toHaveLength(0)
-    expect(wrapper.text()).not.toContain('payment.confirmSubscription')
-    expect(wrapper.text()).not.toContain('payment.rechargeAccount')
-    expect(wrapper.text()).toContain('payment.billingUnavailable')
+    expect(wrapper.findComponent(AmountInput).exists()).toBe(false)
+    expect(wrapper.find('[data-testid="purchase-tab-redeem"]').attributes('aria-selected')).toBe('true')
     wrapper.unmount()
   })
 
@@ -867,23 +870,56 @@ describe('PaymentView subscription feature flag', () => {
     appStoreState.setPublicSettings({ subscription_enabled: false })
     await flushPromises()
 
-    expect(tabLabels(wrapper)).toEqual([])
+    expect(tabLabels(wrapper)).toEqual(['payment.tabTopUp', 'payment.tabRedeem', 'nav.myOrders'])
     expect(wrapper.findAllComponents(SubscriptionPlanCard)).toHaveLength(0)
-    expect(wrapper.text()).toContain('payment.rechargeAccount')
+    expect(wrapper.findComponent(AmountInput).exists()).toBe(true)
     wrapper.unmount()
   })
 
-  it('enters the subscribe tab when a subscription-only site turns subscriptions back on', async () => {
-    appStoreState.setPublicSettings({ subscription_enabled: false })
-    const wrapper = await mountSubscriptionConfirm({ checkout: { balance_disabled: true } })
-    expect(wrapper.text()).toContain('payment.billingUnavailable')
+  it('keeps recharge card out of tabs when open mode is new_tab, and adds card tab in iframe mode', async () => {
+    appStoreState.setPublicSettings({
+      subscription_enabled: false,
+      recharge_card_enabled: true,
+      recharge_card_url: 'https://shop.example.com',
+      recharge_card_open_mode: 'new_tab',
+    })
+    const wrapper = await mountSubscriptionPlanList(0)
 
-    appStoreState.setPublicSettings({ subscription_enabled: true })
+    expect(tabLabels(wrapper)).toEqual(['payment.tabTopUp', 'payment.tabRedeem', 'nav.myOrders'])
+
+    appStoreState.setPublicSettings({
+      subscription_enabled: false,
+      recharge_card_enabled: true,
+      recharge_card_url: 'https://shop.example.com',
+      recharge_card_open_mode: 'iframe',
+    })
     await flushPromises()
 
-    expect(wrapper.text()).not.toContain('payment.billingUnavailable')
-    expect(wrapper.text()).not.toContain('payment.rechargeAccount')
-    expect(wrapper.findAllComponents(SubscriptionPlanCard).length).toBeGreaterThan(0)
+    expect(tabLabels(wrapper)).toEqual([
+      'payment.tabTopUp',
+      'payment.tabRedeem',
+      'rechargeCard.title',
+      'nav.myOrders',
+    ])
+    wrapper.unmount()
+  })
+
+  it('skips checkout API and shows redeem view when payment_enabled is false', async () => {
+    appStoreState.setPublicSettings({
+      payment_enabled: false,
+      subscription_enabled: false,
+      recharge_card_enabled: false,
+    })
+    getCheckoutInfo.mockClear()
+    routeState.query = {}
+    const wrapper = shallowMount(PaymentView, {
+      global: { stubs: { AppLayout: { template: '<div><slot /></div>' } } },
+    })
+    await flushPromises()
+
+    expect(getCheckoutInfo).not.toHaveBeenCalled()
+    expect(tabLabels(wrapper)).toEqual([])
+    expect(wrapper.findComponent({ name: 'RedeemPanel' }).exists()).toBe(true)
     wrapper.unmount()
   })
 })

@@ -39,7 +39,7 @@
           />
         </div>
 
-        <AffiliateLevelDetails :detail="detail" :level-rebate-amounts="levelRebateAmounts" />
+        <AffiliateLevelDetails v-if="authStore.isAdmin || !appStore.cachedPublicSettings?.affiliate_enabled" :detail="detail" :level-rebate-amounts="levelRebateAmounts" />
 
         <AffiliateRulesCollapse :rows="unlockProgressRows" />
       </template>

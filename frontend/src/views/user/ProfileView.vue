@@ -4,7 +4,20 @@
       data-testid="profile-shell"
       class="mx-auto max-w-[950px] space-y-6"
     >
+      <nav v-if="section && !authStore.isAdmin" class="flex gap-2 overflow-x-auto" :aria-label="t('profile.title')">
+        <router-link
+          v-for="tab in tabs"
+          :key="tab.id"
+          :to="tab.to"
+          class="btn shrink-0"
+          :class="activeTab === tab.id ? 'btn-primary' : 'btn-secondary'"
+          :aria-current="activeTab === tab.id ? 'page' : 'false'"
+        >
+          {{ tab.label }}
+        </router-link>
+      </nav>
       <ProfileInfoCard
+        v-if="showAll || activeTab === 'profile'"
         :user="user"
         :linuxdo-enabled="linuxdoOAuthEnabled"
         :dingtalk-enabled="dingtalkOAuthEnabled"
@@ -16,7 +29,7 @@
       />
 
       <div
-        v-if="contactInfo"
+        v-if="contactInfo && (showAll || activeTab === 'profile')"
         class="card border-primary-200 bg-primary-50 p-6 dark:bg-primary-900/20"
       >
         <div class="flex items-center gap-4">
@@ -32,20 +45,23 @@
         </div>
       </div>
 
-      <ProfilePasswordForm />
+      <section v-if="showAll || activeTab === 'security'" id="security" class="space-y-5">
+        <ProfilePasswordForm />
+        <ProfileTotpCard />
+        <ProfilePasskeyCard :enabled="passkeyEnabled" />
+      </section>
 
-      <ProfileBalanceNotifyCard
-        v-if="user && balanceLowNotifyEnabled"
-        :enabled="user.balance_notify_enabled ?? true"
-        :threshold="user.balance_notify_threshold"
-        :extra-emails="user.balance_notify_extra_emails ?? []"
-        :system-default-threshold="systemDefaultThreshold"
-        :user-email="user.email"
-      />
-
-      <ProfileTotpCard />
-      <ProfilePasskeyCard :enabled="passkeyEnabled" />
-      <ProfileQQBotCard />
+      <section v-if="showAll || activeTab === 'notifications' || (!notifyEnabled && activeTab === 'profile')" id="notifications" class="space-y-5">
+        <ProfileBalanceNotifyCard
+          v-if="user && balanceLowNotifyEnabled"
+          :enabled="user.balance_notify_enabled ?? true"
+          :threshold="user.balance_notify_threshold"
+          :extra-emails="user.balance_notify_extra_emails ?? []"
+          :system-default-threshold="systemDefaultThreshold"
+          :user-email="user.email"
+        />
+        <ProfileQQBotCard />
+      </section>
     </div>
   </AppLayout>
 </template>
@@ -65,6 +81,7 @@ import { isWeChatWebOAuthEnabled } from '@/api/auth'
 import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
 
+const props = defineProps<{ section?: 'profile' | 'security' | 'notifications' }>()
 const { t } = useI18n()
 const appStore = useAppStore()
 const authStore = useAuthStore()
@@ -72,6 +89,14 @@ const user = computed(() => authStore.user)
 
 const contactInfo = ref('')
 const balanceLowNotifyEnabled = ref(false)
+const notifyEnabled = computed(() => balanceLowNotifyEnabled.value || appStore.cachedPublicSettings?.balance_low_notify_enabled)
+const showAll = computed(() => !props.section || authStore.isAdmin)
+const tabs = computed(() => [
+  { id: 'profile', to: '/profile', label: t('nav.profile') },
+  { id: 'security', to: '/profile#security', label: t('userConsole.security') },
+  ...(notifyEnabled.value ? [{ id: 'notifications', to: '/profile#notifications', label: t('userConsole.notifications') }] : []),
+])
+const activeTab = computed(() => tabs.value.find(tab => tab.id === props.section)?.id ?? 'profile')
 const systemDefaultThreshold = ref(0)
 const linuxdoOAuthEnabled = ref(false)
 const dingtalkOAuthEnabled = ref(false)

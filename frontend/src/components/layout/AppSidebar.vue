@@ -11,7 +11,7 @@
       <!-- Custom Logo or Default Logo -->
       <router-link
         :to="homePath"
-        class="sidebar-logo flex h-8 w-8 items-center justify-center overflow-hidden rounded-md border border-terra-line bg-terra-elevated transition-opacity hover:opacity-80 dark:border-dark-700 dark:bg-dark-800"
+        class="sidebar-logo flex h-8 w-8 items-center justify-center transition-opacity hover:opacity-80"
         @click="handleMenuItemClick(homePath)"
       >
         <img v-if="settingsLoaded" :src="siteLogo || '/logo.svg'" alt="Logo" class="h-full w-full object-contain" />
@@ -19,13 +19,13 @@
       <div class="sidebar-brand" :class="{ 'sidebar-brand-collapsed': sidebarCollapsed }" :aria-hidden="sidebarCollapsed ? 'true' : 'false'">
         <router-link
           :to="homePath"
-          class="sidebar-brand-title font-display text-[15.5px] font-semibold tracking-tight text-terra-ink transition-opacity hover:opacity-75 dark:text-white"
+          class="sidebar-brand-title brand-name text-terra-ink transition-opacity hover:opacity-75 dark:text-white"
+          :title="siteName"
           @click="handleMenuItemClick(homePath)"
         >
           {{ siteName }}
         </router-link>
-        <!-- Version Badge -->
-        <VersionBadge :version="siteVersion" />
+        <VersionBadge v-if="isAdmin" :version="siteVersion" class="max-w-[4.5rem] shrink-0" />
       </div>
     </div>
 
@@ -65,7 +65,7 @@
                 :title="sidebarCollapsed ? item.label : undefined"
                 @click="handleGroupClick(item)"
               >
-                <component :is="item.icon" class="h-5 w-5 flex-shrink-0" :class="getNavIconClass(item.path)" />
+                <component :is="item.icon" class="h-5 w-5 flex-shrink-0" />
                 <span
                   class="sidebar-label sidebar-label-flex"
                   :class="{ 'sidebar-label-collapsed': sidebarCollapsed }"
@@ -88,7 +88,7 @@
                   :class="{ 'sidebar-link-active': route.path === child.path }"
                   @click="handleMenuItemClick(child.path)"
                 >
-                  <component :is="child.icon" class="h-4 w-4 flex-shrink-0" :class="getNavIconClass(child.path)" />
+                  <component :is="child.icon" class="h-4 w-4 flex-shrink-0" />
                   <span>{{ child.label }}</span>
                 </router-link>
               </div>
@@ -112,7 +112,7 @@
               @click="handleMenuItemClick(item.path)"
             >
               <span v-if="item.iconSvg" class="h-5 w-5 flex-shrink-0 sidebar-svg-icon" v-html="sanitizeSvg(item.iconSvg)"></span>
-              <component v-else :is="item.icon" class="h-5 w-5 flex-shrink-0" :class="getNavIconClass(item.path)" />
+              <component v-else :is="item.icon" class="h-5 w-5 flex-shrink-0" />
               <span class="sidebar-label" :class="{ 'sidebar-label-collapsed': sidebarCollapsed }" :aria-hidden="sidebarCollapsed ? 'true' : 'false'">{{ item.label }}</span>
             </router-link>
           </template>
@@ -130,10 +130,7 @@
             v-for="item in personalNavItems"
             :key="item.path"
             :is="item.externalUrl || item.fullPage ? 'a' : 'router-link'"
-            :to="item.externalUrl || item.fullPage ? undefined : item.path"
-            :href="item.externalUrl || (item.fullPage ? item.path : undefined)"
-            :target="item.externalUrl ? '_blank' : undefined"
-            :rel="item.externalUrl ? 'noopener noreferrer' : undefined"
+            v-bind="navLinkProps(item)"
             class="sidebar-link mb-1"
             :class="{ 'sidebar-link-active': isActive(item.path), 'sidebar-link-collapsed': sidebarCollapsed }"
             :title="sidebarCollapsed ? item.label : undefined"
@@ -141,7 +138,7 @@
             @click="handleMenuItemClick(item.path)"
           >
             <span v-if="item.iconSvg" class="h-5 w-5 flex-shrink-0 sidebar-svg-icon" v-html="sanitizeSvg(item.iconSvg)"></span>
-            <component v-else :is="item.icon" class="h-5 w-5 flex-shrink-0" :class="getNavIconClass(item.path)" />
+            <component v-else :is="item.icon" class="h-5 w-5 flex-shrink-0" />
             <span class="sidebar-label" :class="{ 'sidebar-label-collapsed': sidebarCollapsed }" :aria-hidden="sidebarCollapsed ? 'true' : 'false'">{{ item.label }}</span>
           </component>
         </div>
@@ -154,10 +151,7 @@
             v-for="item in userNavItems"
             :key="item.path"
             :is="item.externalUrl || item.fullPage ? 'a' : 'router-link'"
-            :to="item.externalUrl || item.fullPage ? undefined : item.path"
-            :href="item.externalUrl || (item.fullPage ? item.path : undefined)"
-            :target="item.externalUrl ? '_blank' : undefined"
-            :rel="item.externalUrl ? 'noopener noreferrer' : undefined"
+            v-bind="navLinkProps(item)"
             class="sidebar-link mb-1"
             :class="{ 'sidebar-link-active': isActive(item.path), 'sidebar-link-collapsed': sidebarCollapsed }"
             :title="sidebarCollapsed ? item.label : undefined"
@@ -165,7 +159,7 @@
             @click="handleMenuItemClick(item.path)"
           >
             <span v-if="item.iconSvg" class="h-5 w-5 flex-shrink-0 sidebar-svg-icon" v-html="sanitizeSvg(item.iconSvg)"></span>
-            <component v-else :is="item.icon" class="h-5 w-5 flex-shrink-0" :class="getNavIconClass(item.path)" />
+            <component v-else :is="item.icon" class="h-5 w-5 flex-shrink-0" />
             <span class="sidebar-label" :class="{ 'sidebar-label-collapsed': sidebarCollapsed }" :aria-hidden="sidebarCollapsed ? 'true' : 'false'">{{ item.label }}</span>
           </component>
         </div>
@@ -182,7 +176,7 @@
         :title="sidebarCollapsed ? (isDark ? t('nav.lightMode') : t('nav.darkMode')) : undefined"
       >
         <SunIcon v-if="isDark" class="h-5 w-5 flex-shrink-0 text-amber-400" />
-        <MoonIcon v-else class="h-5 w-5 flex-shrink-0 text-indigo-500" />
+        <MoonIcon v-else class="h-5 w-5 flex-shrink-0" />
         <span class="sidebar-label" :class="{ 'sidebar-label-collapsed': sidebarCollapsed }" :aria-hidden="sidebarCollapsed ? 'true' : 'false'">{{
           isDark ? t('nav.lightMode') : t('nav.darkMode')
         }}</span>
@@ -222,9 +216,10 @@ import Icon from '@/components/icons/Icon.vue'
 import { sanitizeSvg } from '@/utils/sanitize'
 import { sanitizeUrl } from '@/utils/url'
 import { FeatureFlags, makeSidebarFlag } from '@/utils/featureFlags'
-import { resolveRechargeCard } from '@/utils/rechargeCard'
 import { resolveSiteBillingMode } from '@/utils/siteBillingMode'
 import { useBatchImageAccess } from '@/composables/useBatchImageAccess'
+import { useConsoleNavigation } from '@/composables/useConsoleNavigation'
+import { useTheme } from '@/composables/useTheme'
 
 type AdminSectionKey = 'overview' | 'resources' | 'commerce' | 'growth' | 'system'
 
@@ -282,7 +277,7 @@ const sidebarCollapsed = computed(() => appStore.sidebarCollapsed)
 const mobileOpen = computed(() => appStore.mobileOpen)
 const isAdmin = computed(() => authStore.isAdmin)
 const sidebarNavRef = ref<HTMLElement | null>(null)
-const isDark = ref(document.documentElement.classList.contains('dark'))
+const { isDark, toggleTheme } = useTheme()
 
 const homePath = computed(() => (isAdmin.value ? '/admin/dashboard' : '/dashboard'))
 
@@ -717,21 +712,6 @@ const OrderIcon = {
     )
 }
 
-const OrderListIcon = {
-  render: () =>
-    h(
-      'svg',
-      { fill: 'none', viewBox: '0 0 24 24', stroke: 'currentColor', 'stroke-width': '1.5' },
-      [
-        h('path', {
-          'stroke-linecap': 'round',
-          'stroke-linejoin': 'round',
-          d: 'M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m0 12.75h7.5m-7.5 3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z'
-        })
-      ]
-    )
-}
-
 const ChevronDoubleRightIcon = {
   render: () =>
     h(
@@ -812,84 +792,21 @@ const ChevronDownIcon = {
     )
 }
 
-// Restrained functional icon palette so navigation items stay scannable on a monochrome shell
-const NAV_ICON_COLOR_MAP: Record<string, string> = {
-  '/admin/dashboard': 'text-blue-600 dark:text-blue-400',
-  '/admin/ops': 'text-emerald-600 dark:text-emerald-400',
-  '/admin/usage': 'text-sky-600 dark:text-sky-400',
-  '/admin/profit': 'text-amber-600 dark:text-amber-400',
-  '/admin/accounts': 'text-indigo-600 dark:text-indigo-400',
-  '/admin/groups': 'text-blue-600 dark:text-blue-400',
-  '/admin/channels': 'text-cyan-600 dark:text-cyan-400',
-  '/admin/channels/pricing': 'text-amber-600 dark:text-amber-400',
-  '/admin/channels/monitor': 'text-emerald-600 dark:text-emerald-400',
-  '/admin/proxies': 'text-violet-600 dark:text-violet-400',
-  '/admin/upstream-balance': 'text-emerald-600 dark:text-emerald-400',
-  '/admin/iq-tests': 'text-purple-600 dark:text-purple-400',
-  '/admin/users': 'text-blue-600 dark:text-blue-400',
-  '/admin/subscriptions': 'text-emerald-600 dark:text-emerald-400',
-  '/admin/orders': 'text-teal-600 dark:text-teal-400',
-  '/admin/orders/dashboard': 'text-sky-600 dark:text-sky-400',
-  '/admin/orders/plans': 'text-emerald-600 dark:text-emerald-400',
-  '/admin/redeem': 'text-amber-600 dark:text-amber-400',
-  '/admin/promo-codes': 'text-rose-600 dark:text-rose-400',
-  '/admin/affiliates': 'text-pink-600 dark:text-pink-400',
-  '/admin/affiliates/invites': 'text-blue-600 dark:text-blue-400',
-  '/admin/affiliates/rebates': 'text-amber-600 dark:text-amber-400',
-  '/admin/affiliates/transfers': 'text-teal-600 dark:text-teal-400',
-  '/admin/affiliates/withdrawals': 'text-emerald-600 dark:text-emerald-400',
-  '/admin/announcements': 'text-amber-600 dark:text-amber-400',
-  '/admin/marketing-email': 'text-sky-600 dark:text-sky-400',
-  '/admin/security-audit': 'text-rose-600 dark:text-rose-400',
-  '/admin/risk-control': 'text-rose-600 dark:text-rose-400',
-  '/admin/prompt-audit': 'text-orange-600 dark:text-orange-400',
-  '/admin/audit-logs': 'text-slate-600 dark:text-slate-400',
-  '/admin/plugins': 'text-violet-600 dark:text-violet-400',
-  '/admin/settings': 'text-slate-600 dark:text-slate-300',
-  '/dashboard': 'text-blue-600 dark:text-blue-400',
-  '/keys': 'text-amber-600 dark:text-amber-400',
-  '/batch-image': 'text-violet-600 dark:text-violet-400',
-  '/image-workbench': 'text-violet-600 dark:text-violet-400',
-  '/subscriptions': 'text-emerald-600 dark:text-emerald-400',
-  '/usage': 'text-sky-600 dark:text-sky-400',
-  '/available-channels': 'text-indigo-600 dark:text-indigo-400',
-  '/monitor': 'text-cyan-600 dark:text-cyan-400',
-  '/purchase': 'text-emerald-600 dark:text-emerald-400',
-  '/recharge-card': 'text-emerald-600 dark:text-emerald-400',
-  '/orders': 'text-teal-600 dark:text-teal-400',
-  '/redeem': 'text-amber-600 dark:text-amber-400',
-  '/checkin': 'text-rose-600 dark:text-rose-400',
-  '/channel-status': 'text-cyan-600 dark:text-cyan-400',
-  '/model-plaza': 'text-indigo-600 dark:text-indigo-400',
-  '/image-studio': 'text-violet-600 dark:text-violet-400',
-  '/affiliate': 'text-pink-600 dark:text-pink-400',
-  '/profile': 'text-slate-600 dark:text-slate-300',
-  '/contact': 'text-sky-600 dark:text-sky-400',
-  '/settings/mcp': 'text-cyan-600 dark:text-cyan-400'
-}
-
-function getNavIconClass(path: string): string {
-  return NAV_ICON_COLOR_MAP[path] || ''
-}
-
 // Public-settings flags go through the registry in utils/featureFlags.ts,
 // which handles the opt-in vs opt-out fallback when settings haven't loaded
 // yet. Admin-only flags (not in public settings) stay inline below.
 const flagChannelMonitor = makeSidebarFlag(FeatureFlags.channelMonitor)
-const rechargeCard = computed(() => resolveRechargeCard(appStore.cachedPublicSettings))
-const flagPayment = makeSidebarFlag(FeatureFlags.payment)
 const flagAvailableChannels = makeSidebarFlag(FeatureFlags.availableChannels)
 const flagSubscription = makeSidebarFlag(FeatureFlags.subscription)
 
-// 购买入口文案随站点计费模式切换：仅充值 → 「充值」，仅订阅 → 「订阅」，否则「充值/订阅」。
+// 充值兑换统一入口文案：仅订阅站点显示「订阅兑换」，其余统一显示「充值兑换」。
 const purchaseNavLabel = computed(() => {
   switch (resolveSiteBillingMode(appStore.cachedPublicSettings)) {
-    case 'recharge_only':
-      return t('nav.recharge')
     case 'subscription_only':
-      return t('nav.subscribe')
+      return t('nav.subscribeRedeem')
+    case 'recharge_only':
     default:
-      return t('nav.buySubscription')
+      return t('nav.rechargeRedeem')
   }
 })
 const flagAffiliate = makeSidebarFlag(FeatureFlags.affiliate)
@@ -902,17 +819,9 @@ const flagMCP = makeSidebarFlag(FeatureFlags.mcp)
 const flagOpsMonitoring = () => adminSettingsStore.opsMonitoringEnabled
 const flagBatchImageAccess = () => canUseBatchImage.value
 
-// buildSelfNavItems 构造用户自己的导航项（用户端主菜单和管理员的"我的账户"子菜单共享这组声明）。
-// withDashboard=true 时包含仪表盘（用户端），false 时不含（管理员的个人区已经有独立仪表盘入口）。
-//
-// 条目顺序：密钥 → 用量 → 可用渠道 → 渠道状态 → 订阅/支付 → 兑换/资料。
-// 可用渠道紧挨渠道状态之上，让用户"先看自己能用什么、再看对应状态"。
-function buildSelfNavItems(withDashboard: boolean): NavItem[] {
-  const items: NavItem[] = []
-  if (withDashboard) {
-    items.push({ path: '/dashboard', label: t('nav.dashboard'), icon: DashboardIcon })
-  }
-  items.push(
+// Admins retain the individual links in their personal menu.
+function buildPersonalNavItems(): NavItem[] {
+  return [
     { path: '/keys', label: t('nav.apiKeys'), icon: KeyIcon },
     { path: '/batch-image', label: t('nav.batchImage'), icon: BatchImageIcon, hideInSimpleMode: true, featureFlag: flagBatchImageAccess },
     { path: '/image-workbench', label: t('nav.imageWorkbench'), icon: ImageWorkbenchIcon, hideInSimpleMode: true, featureFlag: flagImageWorkbench },
@@ -920,23 +829,14 @@ function buildSelfNavItems(withDashboard: boolean): NavItem[] {
     { path: '/available-channels', label: t('nav.availableChannels'), icon: ChannelIcon, hideInSimpleMode: true, featureFlag: flagAvailableChannels },
     { path: '/monitor', label: t('nav.channelStatus'), icon: SignalIcon, featureFlag: flagChannelMonitor },
     { path: '/subscriptions', label: t('nav.mySubscriptions'), icon: CreditCardIcon, hideInSimpleMode: true, featureFlag: flagSubscription },
-    { path: '/purchase', label: purchaseNavLabel.value, icon: RechargeSubscriptionIcon, hideInSimpleMode: true, featureFlag: flagPayment },
-    { path: '/recharge-card', fullPage: true, label: t('rechargeCard.title'), icon: CreditCardIcon, hideInSimpleMode: true, featureFlag: () => rechargeCard.value.enabled, externalUrl: rechargeCard.value.mode === 'new_tab' ? rechargeCard.value.url : undefined },
-    { path: '/orders', label: t('nav.myOrders'), icon: OrderListIcon, hideInSimpleMode: true, featureFlag: flagPayment },
-    { path: '/redeem', label: t('nav.redeem'), icon: GiftIcon, hideInSimpleMode: true },
+    { path: '/purchase', label: purchaseNavLabel.value, icon: RechargeSubscriptionIcon, hideInSimpleMode: true },
     { path: '/checkin', label: t('checkin.title'), icon: GiftIcon, hideInSimpleMode: true, featureFlag: flagCheckin },
     { path: '/affiliate', label: t('nav.affiliate'), icon: UsersIcon, hideInSimpleMode: true, featureFlag: flagAffiliate },
     { path: '/profile', label: t('nav.profile'), icon: UserIcon },
     { path: '/contact', label: t('contact.title'), icon: ChatIcon, featureFlag: flagContactPage },
     { path: '/settings/mcp', label: t('mcp.title'), icon: MCPIcon, featureFlag: flagMCP },
-    ...customMenuItemsForUser.value.map((item): NavItem => ({
-      path: `/custom/${item.id}`,
-      label: item.label,
-      icon: null,
-      iconSvg: item.icon_svg,
-    })),
-  )
-  return items
+    ...customLinks.value,
+  ]
 }
 
 // finalizeNav 合并三重过滤：featureFlag 过滤 + simple 模式过滤。
@@ -945,13 +845,33 @@ function finalizeNav(items: NavItem[]): NavItem[] {
   return authStore.isSimpleMode ? visible.filter(item => !item.hideInSimpleMode) : visible
 }
 
-// User navigation items (for regular users)
-const userNavItems = computed((): NavItem[] => finalizeNav(buildSelfNavItems(true)))
+const customLinks = computed(() => customMenuItemsForUser.value.map((item): NavItem => ({
+  path: `/custom/${item.id}`,
+  label: item.label,
+  icon: null,
+  iconSvg: item.icon_svg,
+})))
 
-// Personal navigation items (for admin's "My Account" section, without Dashboard).
-// Admins access 可用渠道 from this section just like regular users — there is no
-// separate admin entry, since the page is purely a user-facing view.
-const personalNavItems = computed((): NavItem[] => finalizeNav(buildSelfNavItems(false)))
+const sectionIcons = {
+  overview: DashboardIcon,
+  keys: KeyIcon,
+  usage: ChartIcon,
+  models: ChannelIcon,
+  studio: ImageWorkbenchIcon,
+  billing: RechargeSubscriptionIcon,
+  benefits: GiftIcon,
+}
+const { sections, currentSection } = useConsoleNavigation()
+const userNavItems = computed((): NavItem[] => [
+  ...sections.value.map(({ id, label, pages }) => ({
+    path: pages[0].to ?? pages[0].path,
+    label,
+    icon: sectionIcons[id],
+  })),
+  ...customLinks.value,
+])
+
+const personalNavItems = computed((): NavItem[] => finalizeNav(buildPersonalNavItems()))
 
 // Custom menu items filtered by visibility
 const customMenuItemsForUser = computed(() => {
@@ -1101,14 +1021,14 @@ function toggleSidebar() {
   appStore.toggleSidebar()
 }
 
-function toggleTheme() {
-  isDark.value = !isDark.value
-  document.documentElement.classList.toggle('dark', isDark.value)
-  localStorage.setItem('theme', isDark.value ? 'dark' : 'light')
-}
-
 function closeMobile() {
   appStore.setMobileOpen(false)
+}
+
+function navLinkProps(item: NavItem) {
+  if (item.externalUrl) return { href: item.externalUrl, target: '_blank', rel: 'noopener noreferrer' }
+  if (item.fullPage) return { href: item.path }
+  return { to: item.path }
 }
 
 function handleMenuItemClick(itemPath: string) {
@@ -1132,6 +1052,8 @@ function handleMenuItemClick(itemPath: string) {
 }
 
 function isActive(path: string): boolean {
+  const landing = currentSection.value?.pages[0]
+  if (landing && (landing.to ?? landing.path) === path) return true
   return route.path === path || route.path.startsWith(path + '/')
 }
 
@@ -1168,16 +1090,6 @@ function handleGroupClick(item: NavItem) {
     router.push(item.path)
   }
   groupExpandOverrides.value.set(item.path, true)
-}
-
-// Initialize theme
-const savedTheme = localStorage.getItem('theme')
-if (
-  savedTheme === 'dark' ||
-  (!savedTheme && window.matchMedia('(prefers-color-scheme: dark)').matches)
-) {
-  isDark.value = true
-  document.documentElement.classList.add('dark')
 }
 
 // Fetch admin settings (for feature-gated nav items like Ops).
@@ -1226,6 +1138,9 @@ onBeforeUnmount(() => {
 }
 
 .sidebar-brand {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
   min-width: 0;
   flex: 1 1 auto;
   white-space: nowrap;
@@ -1246,6 +1161,7 @@ onBeforeUnmount(() => {
 
 .sidebar-brand-title {
   display: block;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
