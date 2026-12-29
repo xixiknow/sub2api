@@ -34,6 +34,7 @@ const props = defineProps<{
 }>()
 
 const { t } = useI18n()
+const emit = defineEmits<{ refreshed: [] }>()
 const appStore = useAppStore()
 
 // 与后端 upstreamBillingProbeOfficialAPIDomains 对齐的常见官方域；官方 API 没有中转余额端点。
@@ -69,6 +70,7 @@ async function refresh() {
   refreshing.value = true
   try {
     local.value = await adminAPI.accountInsights.refreshAccountBalance(props.account.id)
+    emit('refreshed')
   } catch (err) {
     appStore.showError(extractApiErrorMessage(err, t('admin.upstreamBalance.refreshFailed')))
   } finally {

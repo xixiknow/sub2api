@@ -91,8 +91,13 @@ func TestSelectUpstreamBalanceRunnerAccounts(t *testing.T) {
 	disabled := relay(5, nil)
 	disabled.Status = StatusDisabled
 	accounts = append(accounts, disabled)
-	require.Equal(t, []int64{2, 4, 1}, selectUpstreamBalanceRunnerAccounts(accounts, now, 10))
-	require.Equal(t, []int64{2}, selectUpstreamBalanceRunnerAccounts(accounts, now, 1))
+	require.Equal(t, []int64{1}, selectUpstreamBalanceRunnerAccounts(indexUpstreamBalanceWallets(accounts), now, 10))
+	for i := range accounts[:4] {
+		accounts[i].Credentials["base_url"] = "https://relay.example.com/" + string(rune('a'+i))
+	}
+	wallets := indexUpstreamBalanceWallets(accounts)
+	require.Equal(t, []int64{2, 4, 1}, selectUpstreamBalanceRunnerAccounts(wallets, now, 10))
+	require.Equal(t, []int64{2}, selectUpstreamBalanceRunnerAccounts(wallets, now, 1))
 }
 
 func TestProfitTotalsFinalize(t *testing.T) {

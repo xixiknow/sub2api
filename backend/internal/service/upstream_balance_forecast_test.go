@@ -111,8 +111,9 @@ func TestBuildUpstreamWalletsMergesSharedSub2APIWallet(t *testing.T) {
 	// 同站点、余额相同、无 key 级限额的 sub2api key 视为同一钱包。
 	a1 := relayAccount(11, "key-a", "https://relay.example.com", okSnap(UpstreamBalanceSourceSub2API, 42.5, nil))
 	a2 := relayAccount(12, "key-b", "https://RELAY.example.com/v1", okSnap(UpstreamBalanceSourceSub2API, 42.5, nil))
-	// 有 key 级限额的不合并。
+	// 同站点但有独立额度的账号可以手动拆出。
 	a3 := relayAccount(13, "key-quota", "https://relay.example.com", okSnap(UpstreamBalanceSourceSub2API, 42.5, fptr(50)))
+	a3.Extra[upstreamWalletIndependentExtraKey] = true
 	a2.Extra[UpstreamBalanceAlertExtraKey] = map[string]any{"min_balance": 50}
 
 	wallets := buildUpstreamWallets(upstreamForecastInput{
@@ -137,7 +138,7 @@ func TestBuildUpstreamWalletsMergesSharedSub2APIWallet(t *testing.T) {
 	if shared == nil || shared.PrimaryAccountID != 11 || shared.Site != "relay.example.com" {
 		t.Fatalf("shared wallet not merged: %+v", wallets)
 	}
-	// 共享钱包的快照消耗取最大值而非相加：12 小时降 10 → 每天 20。
+	// 共享钱包只计算一条余额曲线：12 小时降 10 → 每天 20。
 	if *shared.DailyBurn != 20 {
 		t.Fatalf("shared burn = %v, want 20", *shared.DailyBurn)
 	}
@@ -240,13 +241,14 @@ type fakeUpstreamOpsRepo struct {
 	cost24h   map[int64]float64
 	alerts    []UpstreamBalanceAlert
 	inserted  int
+	dailyIDs  []int64
 }
 
 func (r *fakeUpstreamOpsRepo) InsertSnapshot(_ context.Context, _ int64, _ *UpstreamBalanceResult) error {
 	r.inserted++
 	return nil
 }
-func (r *fakeUpstreamOpsRepo) ListSnapshots(context.Context, []int64, time.Time) (map[int64][]UpstreamBalancePoint, error) {
+func (r *fakeUpstreamOpsRepo) ListSnapshots(context.Context, map[string]int64, time.Time) (map[int64][]UpstreamBalancePoint, error) {
 	return r.snapshots, nil
 }
 func (r *fakeUpstreamOpsRepo) PruneSnapshots(context.Context, time.Time) (int64, error) {
@@ -255,7 +257,8 @@ func (r *fakeUpstreamOpsRepo) PruneSnapshots(context.Context, time.Time) (int64,
 func (r *fakeUpstreamOpsRepo) GetAccountUpstreamCost(_ context.Context, _ []int64, since time.Time) (map[int64]float64, error) {
 	return r.cost24h, nil
 }
-func (r *fakeUpstreamOpsRepo) GetAccountDailyUpstreamCost(context.Context, []int64, time.Time, string) ([]UpstreamCostBucket, error) {
+func (r *fakeUpstreamOpsRepo) GetAccountDailyUpstreamCost(_ context.Context, ids []int64, _ time.Time, _ string) ([]UpstreamCostBucket, error) {
+	r.dailyIDs = ids
 	return nil, nil
 }
 func (r *fakeUpstreamOpsRepo) InsertAlert(_ context.Context, a *UpstreamBalanceAlert) error {
@@ -284,12 +287,40 @@ func (r *fakeUpstreamAccountRepo) GetByID(_ context.Context, id int64) (*Account
 	}
 	return nil, ErrAccountNotFound
 }
+func (r *fakeUpstreamAccountRepo) GetByIDs(ctx context.Context, ids []int64) ([]*Account, error) {
+	var result []*Account
+	for _, id := range ids {
+		a, err := r.GetByID(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		result = append(result, a)
+	}
+	return result, nil
+}
 func (r *fakeUpstreamAccountRepo) UpdateExtra(_ context.Context, id int64, updates map[string]any) error {
 	if r.extraUpdates == nil {
 		r.extraUpdates = map[int64]map[string]any{}
 	}
 	r.extraUpdates[id] = updates
+	if a, err := r.GetByID(context.Background(), id); err == nil {
+		if a.Extra == nil {
+			a.Extra = make(map[string]any)
+		}
+		for k, v := range updates {
+			a.Extra[k] = v
+		}
+	}
 	return nil
+}
+
+func (r *fakeUpstreamAccountRepo) BulkUpdate(ctx context.Context, ids []int64, updates AccountBulkUpdate) (int64, error) {
+	for _, id := range ids {
+		if err := r.UpdateExtra(ctx, id, updates.Extra); err != nil {
+			return 0, err
+		}
+	}
+	return int64(len(ids)), nil
 }
 
 func (r *fakeUpstreamAccountRepo) ListAllWithFilters(context.Context, string, string, string, string, int64, string) ([]Account, error) {

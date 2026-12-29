@@ -142,33 +142,36 @@ func sub2apiSnap(balance float64) *UpstreamBalanceResult {
 func TestUpstreamWalletMerging(t *testing.T) {
 	accounts := []*Account{
 		relayAccount(1, "hz-a", "https://api.hzapi.vip", sub2apiSnap(31.84)),
-		relayAccount(2, "hz-b", "https://vip.hzapi.vip/v1", sub2apiSnap(31.85)), // 子域不同、差 1 分 → 合并
-		relayAccount(3, "hz-other", "https://api.hzapi.vip", sub2apiSnap(80)),   // 同站点不同余额 → 不合并
+		relayAccount(2, "hz-b", "https://vip.hzapi.vip/v1", sub2apiSnap(31.85)), // 不因余额相近归并子域
+		relayAccount(3, "hz-other", "https://api.hzapi.vip", sub2apiSnap(80)),   // 采样时间不同不影响归属
 		relayAccount(4, "newapi-a", "https://pp.dog", okSnap(UpstreamBalanceSourceNewAPIKey, 35.72, fptr(100))),
-		relayAccount(5, "newapi-b", "https://pp.dog", okSnap(UpstreamBalanceSourceNewAPIKey, 35.72, fptr(100))), // key 级额度 → 不合并
+		relayAccount(5, "newapi-b", "https://pp.dog", okSnap(UpstreamBalanceSourceNewAPIKey, 35.72, fptr(100))),
 		relayAccount(6, "sp-top", "https://supeai.top", sub2apiSnap(23.91)),
 		relayAccount(7, "sp-cc", "https://supeai.cc", sub2apiSnap(23.91)), // 跨域名 → 靠标签
 	}
 	accounts[5].Extra[UpstreamWalletExtraKey] = "SupeAI"
 	accounts[6].Extra[UpstreamWalletExtraKey] = " SupeAI "
 
-	keys := upstreamWalletKeys(accounts)
-	if keys[1] != keys[2] || keys[1] == keys[3] {
+	keys := make(map[int64]string)
+	for _, a := range accounts {
+		keys[a.ID] = upstreamWalletKey(a)
+	}
+	if keys[1] == keys[2] || keys[1] != keys[3] {
 		t.Fatalf("hzapi keys = %q %q %q", keys[1], keys[2], keys[3])
 	}
-	if keys[4] == keys[5] {
-		t.Fatalf("new-api keys merged: %q", keys[4])
+	if keys[4] != keys[5] {
+		t.Fatal("new-api site was split")
 	}
 	if keys[6] != keys[7] || keys[6] != "label:supeai" {
 		t.Fatalf("label keys = %q %q", keys[6], keys[7])
 	}
-	if keys[1] != "wallet:hzapi.vip:1" {
-		t.Fatalf("key not stable on min id: %q", keys[1])
+	if keys[1] != "site:api.hzapi.vip" {
+		t.Fatalf("key not based on site: %q", keys[1])
 	}
 
 	wallets := buildUpstreamWallets(upstreamForecastInput{Accounts: accounts, Now: forecastNow, Thresholds: UpstreamBalanceThresholds{WarnDays: 3, CriticalDays: 1, MinBalance: 10, TargetDays: 7}})
-	if len(wallets) != 5 {
-		t.Fatalf("wallets = %d, want 5", len(wallets))
+	if len(wallets) != 4 {
+		t.Fatalf("wallets = %d, want 4", len(wallets))
 	}
 	for _, w := range wallets {
 		if w.Key == "label:supeai" && (w.Label != "SupeAI" || len(w.Members) != 2) {
@@ -188,13 +191,13 @@ func TestIdleLowBalanceIsWarnNotCritical(t *testing.T) {
 func TestSetWalletLabel(t *testing.T) {
 	a := *relayAccount(1, "a", "https://a.example.com", nil)
 	svc, _, accountRepo, _ := newTestOpsService(t, []Account{a})
-	if err := svc.SetWalletLabel(context.Background(), []int64{1}, strings.Repeat("长", 65)); err == nil {
+	if err := svc.SetWalletLabel(context.Background(), []int64{1}, strings.Repeat("长", 65), false); err == nil {
 		t.Fatal("long label accepted")
 	}
-	if err := svc.SetWalletLabel(context.Background(), nil, "x"); err == nil {
+	if err := svc.SetWalletLabel(context.Background(), nil, "x", false); err == nil {
 		t.Fatal("empty ids accepted")
 	}
-	if err := svc.SetWalletLabel(context.Background(), []int64{1}, " SupeAI "); err != nil {
+	if err := svc.SetWalletLabel(context.Background(), []int64{1}, " SupeAI ", false); err != nil {
 		t.Fatal(err)
 	}
 	if got := accountRepo.extraUpdates[1][UpstreamWalletExtraKey]; got != "SupeAI" {

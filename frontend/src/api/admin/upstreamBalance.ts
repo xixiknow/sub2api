@@ -25,6 +25,8 @@ export interface UpstreamWalletMember {
   account_id: number
   name: string
   platform: string
+  rate_multiplier: number
+  site: string
   group_ids?: number[]
   schedulable: boolean
   paused_by_balance: boolean
@@ -39,6 +41,7 @@ export interface UpstreamWallet {
   site: string
   /** 手动钱包标签：相同标签的账号合并为一个钱包。 */
   label?: string
+  independent?: boolean
   source?: string
   members: UpstreamWalletMember[]
   fetch_status: string
@@ -166,8 +169,8 @@ export async function getHistory(accountId: number, days = 7): Promise<UpstreamB
   return data
 }
 
-export async function updateWalletLabel(accountIds: number[], label: string): Promise<void> {
-  await apiClient.put('/admin/upstream-balance/wallet-label', { account_ids: accountIds, label })
+export async function updateWalletLabel(accountIds: number[], label: string, independent = false): Promise<void> {
+  await apiClient.put('/admin/upstream-balance/wallet-label', { account_ids: accountIds, label, independent })
 }
 
 export async function updateAccountAlert(accountId: number, override: UpstreamBalanceAlertOverride): Promise<void> {

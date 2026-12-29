@@ -76,17 +76,18 @@ func (h *UpstreamBalanceHandler) UpdateAccountAlert(c *gin.Context) {
 }
 
 // UpdateWalletLabel PUT /api/v1/admin/upstream-balance/wallet-label
-// 给一组账号设置相同的钱包标签（手动合并）；label 为空表示取消。
+// 同名标签手动合并；空标签默认按站点共享，可指定 independent 单独管理。
 func (h *UpstreamBalanceHandler) UpdateWalletLabel(c *gin.Context) {
 	var req struct {
-		AccountIDs []int64 `json:"account_ids"`
-		Label      string  `json:"label"`
+		AccountIDs  []int64 `json:"account_ids"`
+		Label       string  `json:"label"`
+		Independent bool    `json:"independent"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.BadRequest(c, "Invalid request: "+err.Error())
 		return
 	}
-	if err := h.opsService.SetWalletLabel(c.Request.Context(), req.AccountIDs, req.Label); err != nil {
+	if err := h.opsService.SetWalletLabel(c.Request.Context(), req.AccountIDs, req.Label, req.Independent); err != nil {
 		response.ErrorFrom(c, err)
 		return
 	}

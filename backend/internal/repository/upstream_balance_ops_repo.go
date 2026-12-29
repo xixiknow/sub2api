@@ -21,33 +21,44 @@ func NewUpstreamBalanceOpsRepository(db *sql.DB) service.UpstreamBalanceOpsRepos
 
 func (r *upstreamBalanceOpsRepository) InsertSnapshot(ctx context.Context, accountID int64, result *service.UpstreamBalanceResult) error {
 	_, err := r.db.ExecContext(ctx, `
-INSERT INTO upstream_balance_snapshots (account_id, balance, used, limit_amount, unlimited, source, fetched_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-		accountID, nullFloat(result.Balance), nullFloat(result.Used), nullFloat(result.Limit), result.Unlimited, result.Source, result.FetchedAt)
+INSERT INTO upstream_balance_snapshots (account_id, balance, used, limit_amount, unlimited, source, fetched_at, wallet_key)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+		accountID, nullFloat(result.Balance), nullFloat(result.Used), nullFloat(result.Limit), result.Unlimited, result.Source, result.FetchedAt, result.WalletKey)
 	return err
 }
 
-func (r *upstreamBalanceOpsRepository) ListSnapshots(ctx context.Context, accountIDs []int64, since time.Time) (map[int64][]service.UpstreamBalancePoint, error) {
-	out := make(map[int64][]service.UpstreamBalancePoint, len(accountIDs))
-	if len(accountIDs) == 0 {
+func (r *upstreamBalanceOpsRepository) ListSnapshots(ctx context.Context, primaryIDs map[string]int64, since time.Time) (map[int64][]service.UpstreamBalancePoint, error) {
+	out := make(map[int64][]service.UpstreamBalancePoint, len(primaryIDs))
+	if len(primaryIDs) == 0 {
 		return out, nil
 	}
+	keys := make([]string, 0, len(primaryIDs))
+	legacyIDs := make([]int64, 0, len(primaryIDs))
+	for key, id := range primaryIDs {
+		keys = append(keys, key)
+		legacyIDs = append(legacyIDs, id)
+	}
 	rows, err := r.db.QueryContext(ctx, `
-SELECT account_id, balance, fetched_at
+SELECT wallet_key, account_id, balance, fetched_at
 FROM upstream_balance_snapshots
-WHERE account_id = ANY($1) AND fetched_at >= $2 AND balance IS NOT NULL
-ORDER BY account_id, fetched_at`, pq.Array(accountIDs), since)
+WHERE (wallet_key = ANY($1) OR (wallet_key = '' AND account_id = ANY($2)))
+    AND fetched_at >= $3 AND balance IS NOT NULL
+ORDER BY fetched_at`, pq.Array(keys), pq.Array(legacyIDs), since)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var (
+			key       string
 			accountID int64
 			point     service.UpstreamBalancePoint
 		)
-		if err := rows.Scan(&accountID, &point.Balance, &point.At); err != nil {
+		if err := rows.Scan(&key, &accountID, &point.Balance, &point.At); err != nil {
 			return nil, err
+		}
+		if key != "" {
+			accountID = primaryIDs[key]
 		}
 		out[accountID] = append(out[accountID], point)
 	}

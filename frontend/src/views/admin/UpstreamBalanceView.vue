@@ -97,11 +97,13 @@
                     </div>
                     <div class="flex flex-wrap items-center gap-x-2 pl-5 text-xs text-gray-400">
                       <span v-if="w.label && w.site">{{ w.site }}</span>
+                      <span v-if="w.independent">{{ t('admin.upstreamBalanceOps.independent') }}</span>
                       <span>{{ w.members.length > 1 ? t('admin.upstreamBalanceOps.sharedWallet', { count: w.members.length }) : w.members[0].name }}</span>
                       <span v-if="w.members.some((m) => m.paused_by_balance)" class="text-red-500">{{ t('admin.upstreamBalanceOps.paused') }}</span>
                       <span v-if="w.stale" class="text-amber-500">{{ t('admin.upstreamBalanceOps.stale') }}</span>
                       <span v-if="w.alert_disabled">{{ t('admin.upstreamBalanceOps.alertOff') }}</span>
-                      <span v-if="w.fetch_status && w.fetch_status !== 'ok'" class="text-red-500">{{ w.fetch_error || w.fetch_status }}</span>
+                      <span v-if="w.fetch_error === 'key_quota_only'" class="whitespace-normal text-amber-600">{{ t('admin.upstreamBalanceOps.keyQuotaOnly') }}</span>
+                      <span v-else-if="w.fetch_status && w.fetch_status !== 'ok'" class="text-red-500">{{ w.fetch_error || w.fetch_status }}</span>
                     </div>
                   </td>
                   <td class="px-3 py-2 text-right font-medium" :title="w.fetched_at ? t('admin.upstreamBalanceOps.fetchedAt', { time: formatTime(w.fetched_at) }) : ''">
@@ -129,9 +131,6 @@
                     </button>
                     <button class="btn btn-ghost btn-sm" @click="openMerge(w)">{{ t('admin.upstreamBalanceOps.actions.merge') }}</button>
                     <button class="btn btn-ghost btn-sm" @click="openOverride(w)">{{ t('admin.upstreamBalanceOps.actions.threshold') }}</button>
-                    <router-link class="btn btn-ghost btn-sm" :to="{ path: '/admin/accounts', query: { search: w.members[0].name } }">
-                      {{ t('admin.upstreamBalanceOps.actions.account') }}
-                    </router-link>
                   </td>
                 </tr>
                 <tr v-if="expandedKey === w.key" class="border-b border-gray-100 bg-gray-50/60 dark:border-dark-700 dark:bg-dark-800/60">
@@ -156,16 +155,25 @@
                           <tr class="text-left text-gray-500 dark:text-dark-400">
                             <th class="py-1 pr-4 font-normal">{{ t('admin.upstreamBalanceOps.detail.account') }}</th>
                             <th class="py-1 pr-4 font-normal">{{ t('admin.upstreamBalanceOps.detail.platform') }}</th>
+                            <th class="py-1 pr-4 font-normal">{{ t('admin.upstreamBalanceOps.detail.groups') }}</th>
+                            <th class="py-1 pr-4 text-right font-normal">{{ t('admin.profit.columns.accountRate') }}</th>
                             <th class="py-1 pr-4 font-normal">{{ t('admin.upstreamBalanceOps.detail.schedule') }}</th>
                             <th class="py-1 pr-4 text-right font-normal">{{ t('admin.upstreamBalanceOps.detail.cost24h') }}</th>
                             <th class="py-1 pr-4 text-right font-normal">{{ t('admin.upstreamBalanceOps.detail.cost7d') }}</th>
-                            <th v-if="w.label" class="py-1" />
+                            <th class="py-1" />
                           </tr>
                         </thead>
                         <tbody>
                           <tr v-for="m in w.members" :key="m.account_id" class="text-gray-700 dark:text-gray-300">
-                            <td class="py-1 pr-4">{{ m.name }}</td>
+                            <td class="py-1 pr-4">
+                              <router-link class="text-primary-600 hover:underline dark:text-primary-400" :to="{ path: '/admin/accounts', query: { search: m.name } }">
+                                {{ m.name }}
+                              </router-link>
+                              <div v-if="w.label" class="text-gray-400">{{ m.site }}</div>
+                            </td>
                             <td class="py-1 pr-4">{{ m.platform }}</td>
+                            <td class="max-w-xs whitespace-normal py-1 pr-4">{{ m.group_ids?.map(id => groupNames.get(id) || '#' + id).join(' · ') || '—' }}</td>
+                            <td class="py-1 pr-4 text-right tabular-nums">{{ formatMultiplier(m.rate_multiplier ?? 1) }}×</td>
                             <td class="py-1 pr-4">
                               <span v-if="m.paused_by_balance" class="text-red-500">{{ t('admin.upstreamBalanceOps.paused') }}</span>
                               <span v-else-if="m.schedulable" class="text-emerald-600">{{ t('admin.upstreamBalanceOps.detail.schedulable') }}</span>
@@ -173,9 +181,12 @@
                             </td>
                             <td class="py-1 pr-4 text-right">${{ money(m.cost_24h) }}</td>
                             <td class="py-1 pr-4 text-right">${{ money(m.cost_7d) }}</td>
-                            <td v-if="w.label" class="py-1 text-right">
-                              <button class="text-primary-600 hover:underline dark:text-primary-400" :disabled="mergeSaving" @click.stop="removeFromWallet(m.account_id)">
-                                {{ t('admin.upstreamBalanceOps.detail.remove') }}
+                            <td class="py-1 text-right">
+                              <button v-if="w.members.length > 1" class="text-primary-600 hover:underline dark:text-primary-400" :disabled="mergeSaving" @click.stop="setIndependent(m.account_id, true)">
+                                {{ t('admin.upstreamBalanceOps.detail.split') }}
+                              </button>
+                              <button v-if="w.independent || w.label" class="ml-3 text-primary-600 hover:underline dark:text-primary-400" :disabled="mergeSaving" @click.stop="setIndependent(m.account_id, false)">
+                                {{ t('admin.upstreamBalanceOps.merge.clear') }}
                               </button>
                             </td>
                           </tr>
@@ -304,7 +315,7 @@
       </div>
       <template #footer>
         <div class="flex items-center justify-between gap-2">
-          <button v-if="mergeWallet?.label" class="btn btn-secondary" :disabled="mergeSaving" @click="saveMerge('')">
+          <button v-if="mergeWallet?.label || mergeWallet?.independent" class="btn btn-secondary" :disabled="mergeSaving" @click="saveMerge('')">
             {{ t('admin.upstreamBalanceOps.merge.clear') }}
           </button>
           <span v-else />
@@ -346,6 +357,7 @@ import { CONCRETE_PLATFORM_OPTIONS } from '@/constants/platforms'
 import type { AdminGroup } from '@/types'
 import { useAppStore } from '@/stores/app'
 import { extractApiErrorMessage } from '@/utils/apiError'
+import { formatMultiplier } from '@/utils/formatters'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import Select from '@/components/common/Select.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
@@ -367,6 +379,7 @@ const statusFilter = ref('')
 const platformFilter = ref('')
 const groupFilter = ref('')
 const groups = ref<AdminGroup[]>([])
+const groupNames = computed(() => new Map(groups.value.map(g => [g.id, g.name])))
 
 const overview = ref<UpstreamBalanceOverview | null>(null)
 const wallets = computed(() => overview.value?.wallets ?? [])
@@ -405,6 +418,9 @@ async function loadOverview() {
       platform: platformFilter.value || undefined,
       group_id: groupFilter.value ? Number(groupFilter.value) : undefined
     })
+    const expanded = wallets.value.find(w => w.key === expandedKey.value)
+    if (expanded) void loadHistory(expanded)
+    else expandedKey.value = ''
   } catch (err) {
     appStore.showError(extractApiErrorMessage(err, t('admin.upstreamBalanceOps.loadFailed')))
   } finally {
@@ -444,7 +460,8 @@ async function refreshAll() {
 async function refreshWallet(w: UpstreamWallet) {
   refreshingKey.value = w.key
   try {
-    await adminAPI.accountInsights.batchRefreshAccountBalance(w.members.map((m) => m.account_id))
+    const result = await adminAPI.accountInsights.refreshAccountBalance(w.primary_account_id)
+    if (result.status !== 'ok') appStore.showError(t('admin.upstreamBalance.refreshFailed'))
     await loadOverview()
   } catch (err) {
     appStore.showError(extractApiErrorMessage(err, t('admin.upstreamBalance.refreshFailed')))
@@ -459,14 +476,22 @@ async function toggleExpand(w: UpstreamWallet) {
     return
   }
   expandedKey.value = w.key
+  await loadHistory(w)
+}
+
+let historyRequest = 0
+async function loadHistory(w: UpstreamWallet) {
+  const request = ++historyRequest
   history.value = null
   historyLoading.value = true
   try {
-    history.value = await adminAPI.upstreamBalance.getHistory(w.primary_account_id, 7)
+    const data = await adminAPI.upstreamBalance.getHistory(w.primary_account_id, 7)
+    if (request === historyRequest && expandedKey.value === w.key) history.value = data
   } catch (err) {
+    if (request !== historyRequest || expandedKey.value !== w.key) return
     appStore.showError(extractApiErrorMessage(err, t('admin.upstreamBalanceOps.loadFailed')))
   } finally {
-    historyLoading.value = false
+    if (request === historyRequest) historyLoading.value = false
   }
 }
 
@@ -573,11 +598,25 @@ function openMerge(w: UpstreamWallet) {
   mergeLabel.value = w.label ?? ''
 }
 
-async function updateLabel(accountIds: number[], label: string, successKey: string): Promise<boolean> {
+async function updateLabel(accountIds: number[], label: string, independent = false): Promise<boolean> {
   mergeSaving.value = true
   try {
-    await adminAPI.upstreamBalance.updateWalletLabel(accountIds, label.trim())
-    appStore.showSuccess(t(successKey))
+    await adminAPI.upstreamBalance.updateWalletLabel(accountIds, label.trim(), independent)
+    expandedKey.value = ''
+    appStore.showSuccess(t('admin.upstreamBalanceOps.merge.saved'))
+    // 归属变更会清掉旧余额，按新的钱包归属重新查询。
+    const ids = label.trim() ? accountIds.slice(0, 1) : accountIds
+    try {
+      for (let i = 0; i < ids.length; i += 50) {
+        const rows = await adminAPI.accountInsights.batchRefreshAccountBalance(ids.slice(i, i + 50))
+        if (rows.some(row => row.error || row.result?.status !== 'ok')) {
+          appStore.showError(t('admin.upstreamBalance.refreshFailed'))
+          break
+        }
+      }
+    } catch {
+      appStore.showError(t('admin.upstreamBalance.refreshFailed'))
+    }
     await loadOverview()
     return true
   } catch (err) {
@@ -591,16 +630,13 @@ async function updateLabel(accountIds: number[], label: string, successKey: stri
 async function saveMerge(label: string) {
   if (!mergeWallet.value) return
   const ids = mergeWallet.value.members.map((m) => m.account_id)
-  if (await updateLabel(ids, label, 'admin.upstreamBalanceOps.merge.saved')) {
+  if (await updateLabel(ids, label)) {
     mergeWallet.value = null
-    expandedKey.value = ''
   }
 }
 
-async function removeFromWallet(accountId: number) {
-  if (await updateLabel([accountId], '', 'admin.upstreamBalanceOps.merge.removed')) {
-    expandedKey.value = ''
-  }
+async function setIndependent(accountId: number, independent: boolean) {
+  await updateLabel([accountId], '', independent)
 }
 
 // ---- formatting ----

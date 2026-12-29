@@ -10,8 +10,8 @@ import (
 	"log/slog"
 	"net/http"
 	"sort"
-	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
@@ -58,6 +58,7 @@ var (
 
 // UpstreamBalanceResult 统一的上游余额结果。金额单位为上游额度的 USD。
 type UpstreamBalanceResult struct {
+	WalletKey  string    `json:"wallet_key,omitempty"`
 	Status     string    `json:"status"`
 	Source     string    `json:"source,omitempty"`
 	Balance    *float64  `json:"balance,omitempty"`
@@ -103,6 +104,7 @@ type UpstreamBalanceService struct {
 	accountTestService *AccountTestService
 
 	group      singleflight.Group
+	walletMu   sync.RWMutex
 	slots      chan struct{}
 	now        func() time.Time
 	instanceID string
@@ -161,12 +163,64 @@ func IsUpstreamBalanceAccount(account *Account) bool {
 	return baseURL != "" && !upstreamBillingProbeTargetIsOfficialAPI(baseURL)
 }
 
-// QueryAccount 查询单个账号的上游余额并写入快照。
-func (s *UpstreamBalanceService) QueryAccount(ctx context.Context, accountID int64) (*UpstreamBalanceResult, error) {
+// 以账号 ID 索引钱包，手动查询非启用账号时仅刷新自身，避免它影响正在使用的钱包。
+type upstreamBalanceWallets map[int64][]*Account
+
+func indexUpstreamBalanceWallets(accounts []Account) upstreamBalanceWallets {
+	byKey := make(map[string][]*Account)
+	index := make(upstreamBalanceWallets)
+	for i := range accounts {
+		a := &accounts[i]
+		if !IsUpstreamBalanceAccount(a) {
+			continue
+		}
+		if a.Status != StatusActive {
+			index[a.ID] = []*Account{a}
+			continue
+		}
+		key := upstreamWalletKey(a)
+		byKey[key] = append(byKey[key], a)
+	}
+	for _, members := range byKey {
+		sort.Slice(members, func(i, j int) bool { return members[i].ID < members[j].ID })
+		for _, a := range members {
+			index[a.ID] = members
+		}
+	}
+	return index
+}
+
+func (s *UpstreamBalanceService) loadWallets(ctx context.Context) (upstreamBalanceWallets, error) {
 	if s == nil || s.accountRepo == nil {
 		return nil, ErrUpstreamBalanceUnavailable
 	}
-	key := "account:" + strconv.FormatInt(accountID, 10)
+	// active 过滤会排除余额耗尽而暂停的账号，它们仍需随钱包刷新和恢复。
+	accounts, err := s.accountRepo.ListAllWithFilters(ctx, "", AccountTypeAPIKey, "", "", 0, "")
+	if err != nil {
+		return nil, err
+	}
+	return indexUpstreamBalanceWallets(accounts), nil
+}
+
+// QueryAccount 从账号页和钱包页发起的查询共用同一份余额。
+func (s *UpstreamBalanceService) QueryAccount(ctx context.Context, accountID int64) (*UpstreamBalanceResult, error) {
+	wallets, err := s.loadWallets(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if len(wallets[accountID]) == 0 {
+		if _, err := s.accountRepo.GetByID(ctx, accountID); err != nil {
+			return nil, err
+		}
+		return nil, ErrUpstreamBalanceAccountInvalid
+	}
+	return s.queryWallet(ctx, wallets[accountID])
+}
+
+func (s *UpstreamBalanceService) queryWallet(ctx context.Context, members []*Account) (*UpstreamBalanceResult, error) {
+	primary := members[0]
+	walletKey := upstreamWalletKey(primary)
+	key := fmt.Sprintf("%s:%v", walletKey, upstreamMemberIDs(members))
 	value, err, _ := s.group.Do(key, func() (any, error) {
 		select {
 		case s.slots <- struct{}{}:
@@ -174,50 +228,104 @@ func (s *UpstreamBalanceService) QueryAccount(ctx context.Context, accountID int
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		}
-		account, err := s.accountRepo.GetByID(ctx, accountID)
+		var result *UpstreamBalanceResult
+		for i, member := range members {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			result = s.queryAccountBalance(ctx, member)
+			if result.Status == UpstreamBalanceStatusOK {
+				// Sub2API 有总额度的 key 只返回自身限额；优先找能读取钱包的成员。
+				if len(members) > 1 && result.Source == UpstreamBalanceSourceSub2API && result.Limit != nil {
+					result = upstreamBalanceFailure(result.FetchedAt, result.Source, result.HTTPStatus, "key_quota_only")
+					continue
+				}
+				break
+			}
+			// 账号失效时继续尝试其他 key；站点故障只重试一次。
+			if i > 0 && result.HTTPStatus != http.StatusUnauthorized && result.HTTPStatus != http.StatusForbidden && result.Error != "missing_api_key" {
+				break
+			}
+		}
+		result.WalletKey = walletKey
+		// 不在网络请求期间阻塞拆分；落库前复核成员，丢弃已过期的查询。
+		s.walletMu.RLock()
+		defer s.walletMu.RUnlock()
+		current, err := s.accountRepo.GetByIDs(ctx, upstreamMemberIDs(members))
 		if err != nil {
 			return nil, err
 		}
-		if !IsUpstreamBalanceAccount(account) {
+		if len(current) != len(members) {
 			return nil, ErrUpstreamBalanceAccountInvalid
 		}
-		result := s.queryAccountBalance(ctx, account)
+		for _, a := range current {
+			if !IsUpstreamBalanceAccount(a) || a.Status != primary.Status || upstreamWalletKey(a) != walletKey {
+				return nil, ErrUpstreamBalanceAccountInvalid
+			}
+		}
 		updates := map[string]any{UpstreamBalanceExtraKey: result}
 		if result.Status == UpstreamBalanceStatusOK && result.Source != "" {
 			updates[UpstreamBalanceSourceExtraKey] = result.Source
 		}
-		if err := s.accountRepo.UpdateExtra(ctx, account.ID, updates); err != nil {
-			return nil, err
+		if len(members) == 1 {
+			if err := s.accountRepo.UpdateExtra(ctx, primary.ID, updates); err != nil {
+				return nil, err
+			}
+		} else {
+			if _, err := s.accountRepo.BulkUpdate(ctx, upstreamMemberIDs(members), AccountBulkUpdate{Extra: updates}); err != nil {
+				return nil, err
+			}
 		}
 		if s.ops != nil {
-			s.ops.recordSnapshot(ctx, account, result)
+			s.ops.recordSnapshot(ctx, members, result)
 		}
 		return result, nil
 	})
 	if err != nil {
 		return nil, err
 	}
-	result, _ := value.(*UpstreamBalanceResult)
-	return result, nil
+	return value.(*UpstreamBalanceResult), nil
 }
 
-// QueryAccounts 有界并发的批量查询。
+func upstreamMemberIDs(members []*Account) []int64 {
+	ids := make([]int64, len(members))
+	for i, a := range members {
+		ids[i] = a.ID
+	}
+	return ids
+}
+
+// QueryAccounts 按钱包去重，返回值仍与请求中的账号一一对应。
 func (s *UpstreamBalanceService) QueryAccounts(ctx context.Context, accountIDs []int64) []UpstreamBalanceAccountResult {
 	if len(accountIDs) > upstreamBalanceMaxBatchSize {
 		accountIDs = accountIDs[:upstreamBalanceMaxBatchSize]
 	}
+	wallets, err := s.loadWallets(ctx)
 	results := make([]UpstreamBalanceAccountResult, len(accountIDs))
+	indices := make(map[int64][]int)
+	for i, id := range accountIDs {
+		results[i].AccountID = id
+		switch {
+		case err != nil:
+			results[i].Error = safeUpstreamBalanceError(err)
+		case len(wallets[id]) == 0:
+			results[i].Error = safeUpstreamBalanceError(ErrUpstreamBalanceAccountInvalid)
+		default:
+			primaryID := wallets[id][0].ID
+			indices[primaryID] = append(indices[primaryID], i)
+		}
+	}
 	var group errgroup.Group
-	for i, accountID := range accountIDs {
-		i, accountID := i, accountID
-		results[i].AccountID = accountID
+	for id, positions := range indices {
 		group.Go(func() error {
-			result, err := s.QueryAccount(ctx, accountID)
-			if err != nil {
-				results[i].Error = safeUpstreamBalanceError(err)
-				return nil
+			result, err := s.queryWallet(ctx, wallets[id])
+			for _, i := range positions {
+				if err != nil {
+					results[i].Error = safeUpstreamBalanceError(err)
+				} else {
+					results[i].Result = result
+				}
 			}
-			results[i].Result = result
 			return nil
 		})
 	}
@@ -462,44 +570,58 @@ func (s *UpstreamBalanceService) runOnce(ctx context.Context) bool {
 	}
 	defer release()
 
-	// 不用仓储的 active 过滤：它会排除临时停调度/限流的账号，而余额耗尽被停调度的账号正需要继续刷新才能恢复。
-	accounts, err := s.accountRepo.ListAllWithFilters(ctx, "", AccountTypeAPIKey, "", "", 0, "")
+	wallets, err := s.loadWallets(ctx)
 	if err != nil {
 		slog.Warn("upstream_balance_runner_list_accounts_failed", "error", err)
 		return true
 	}
-	accountIDs := selectUpstreamBalanceRunnerAccounts(accounts, s.now(), upstreamBalanceRunnerMaxAccounts)
-	for start := 0; start < len(accountIDs); start += upstreamBalanceMaxBatchSize {
-		end := min(start+upstreamBalanceMaxBatchSize, len(accountIDs))
-		s.QueryAccounts(ctx, accountIDs[start:end])
+	ids := selectUpstreamBalanceRunnerAccounts(wallets, s.now(), upstreamBalanceRunnerMaxAccounts)
+	var group errgroup.Group
+	group.SetLimit(upstreamBalanceConcurrency)
+	for _, id := range ids {
+		group.Go(func() error {
+			if _, err := s.queryWallet(ctx, wallets[id]); err != nil {
+				slog.Warn("upstream_balance_runner_refresh_failed", "account_id", id, "error", err)
+			}
+			return nil
+		})
 	}
+	_ = group.Wait()
 	if s.ops != nil {
 		s.ops.evaluate(ctx)
 	}
 	return true
 }
 
-// selectUpstreamBalanceRunnerAccounts 选出本轮要刷新的账号：仅中转 API Key 账号，
-// 近期确认不支持的跳过，最久未刷新的优先。
-func selectUpstreamBalanceRunnerAccounts(accounts []Account, now time.Time, limit int) []int64 {
+// 每轮每个钱包只占一个名额。新成员没有快照时也会触发钱包同步。
+func selectUpstreamBalanceRunnerAccounts(wallets upstreamBalanceWallets, now time.Time, limit int) []int64 {
 	type candidate struct {
 		id        int64
 		fetchedAt time.Time
 	}
-	candidates := make([]candidate, 0, len(accounts))
-	for i := range accounts {
-		account := &accounts[i]
-		if account.Status != StatusActive || !IsUpstreamBalanceAccount(account) {
+	candidates := make([]candidate, 0, len(wallets))
+	for id, members := range wallets {
+		if id != members[0].ID || members[0].Status != StatusActive {
 			continue
 		}
 		var fetchedAt time.Time
-		if snap := DecodeUpstreamBalanceSnapshot(account.Extra); snap != nil {
-			if snap.Status == UpstreamBalanceStatusUnsupported && now.Sub(snap.FetchedAt) < upstreamBalanceUnsupportedRetry {
-				continue
+		eligible := false
+		for _, member := range members {
+			var at time.Time
+			if snap := DecodeUpstreamBalanceSnapshot(member.Extra); snap != nil {
+				if snap.Status == UpstreamBalanceStatusUnsupported && now.Sub(snap.FetchedAt) < upstreamBalanceUnsupportedRetry {
+					continue
+				}
+				at = snap.FetchedAt
 			}
-			fetchedAt = snap.FetchedAt
+			if !eligible || at.Before(fetchedAt) {
+				fetchedAt = at
+			}
+			eligible = true
 		}
-		candidates = append(candidates, candidate{id: account.ID, fetchedAt: fetchedAt})
+		if eligible {
+			candidates = append(candidates, candidate{id: id, fetchedAt: fetchedAt})
+		}
 	}
 	sort.Slice(candidates, func(a, b int) bool {
 		if !candidates[a].fetchedAt.Equal(candidates[b].fetchedAt) {

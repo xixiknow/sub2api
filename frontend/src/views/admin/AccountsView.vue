@@ -361,7 +361,7 @@
               @account-updated="handleAccountUpdated"
               @usage-loaded="handleAccountUsageLoaded(row.id, $event)"
             />
-            <UpstreamBalanceCell :account="row" class="mt-1" />
+            <UpstreamBalanceCell :account="row" class="mt-1" @refreshed="reload" />
           </template>
           <template #cell-proxy="{ row }">
             <div class="flex flex-col gap-1">

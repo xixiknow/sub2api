@@ -140,7 +140,7 @@ type UpstreamBalanceOverviewFilter struct {
 // UpstreamBalanceOpsRepository 持久化余额历史与提醒记录。
 type UpstreamBalanceOpsRepository interface {
 	InsertSnapshot(ctx context.Context, accountID int64, result *UpstreamBalanceResult) error
-	ListSnapshots(ctx context.Context, accountIDs []int64, since time.Time) (map[int64][]UpstreamBalancePoint, error)
+	ListSnapshots(ctx context.Context, primaryIDs map[string]int64, since time.Time) (map[int64][]UpstreamBalancePoint, error)
 	PruneSnapshots(ctx context.Context, before time.Time) (int64, error)
 	GetAccountUpstreamCost(ctx context.Context, accountIDs []int64, since time.Time) (map[int64]float64, error)
 	GetAccountDailyUpstreamCost(ctx context.Context, accountIDs []int64, since time.Time, timezone string) ([]UpstreamCostBucket, error)
@@ -407,30 +407,41 @@ func (s *UpstreamBalanceOpsService) UpdateAccountOverride(ctx context.Context, a
 	return s.accountRepo.UpdateExtra(ctx, accountID, map[string]any{UpstreamBalanceAlertExtraKey: value})
 }
 
-// SetWalletLabel 给一组账号设置相同的钱包标签（手动合并跨域名的同一上游）；label 为空表示取消。
-func (s *UpstreamBalanceOpsService) SetWalletLabel(ctx context.Context, accountIDs []int64, label string) error {
+// SetWalletLabel 同名标签跨站共享；清空后恢复按地址归并，independent 强制独立管理余额。
+func (s *UpstreamBalanceOpsService) SetWalletLabel(ctx context.Context, accountIDs []int64, label string, independent bool) error {
 	label = strings.TrimSpace(label)
-	if len(accountIDs) == 0 || len(accountIDs) > 200 || len([]rune(label)) > upstreamWalletLabelMaxRunes {
+	if len(accountIDs) == 0 || len(accountIDs) > 200 || len([]rune(label)) > upstreamWalletLabelMaxRunes || (independent && label != "") {
 		return ErrUpstreamBalanceAlertConfigInvalid.WithMetadata(map[string]string{"field": "wallet_label"})
 	}
 	var value any
 	if label != "" {
 		value = label
 	}
+	if s.balance != nil {
+		s.balance.walletMu.Lock()
+		defer s.balance.walletMu.Unlock()
+	}
 	for _, id := range accountIDs {
 		if id <= 0 {
 			return ErrUpstreamBalanceAlertConfigInvalid.WithMetadata(map[string]string{"field": "account_ids"})
 		}
-		if _, err := s.accountRepo.GetByID(ctx, id); err != nil {
-			return err
+	}
+	accounts, err := s.accountRepo.GetByIDs(ctx, accountIDs)
+	if err != nil {
+		return err
+	}
+	if len(accounts) != len(accountIDs) {
+		return ErrUpstreamBalanceAccountInvalid
+	}
+	for _, account := range accounts {
+		if !IsUpstreamBalanceAccount(account) {
+			return ErrUpstreamBalanceAccountInvalid
 		}
 	}
-	for _, id := range accountIDs {
-		if err := s.accountRepo.UpdateExtra(ctx, id, map[string]any{UpstreamWalletExtraKey: value}); err != nil {
-			return err
-		}
-	}
-	return nil
+	// 变更归属后不能让旧钱包的余额触发新钱包的提醒或停调度。
+	updates := map[string]any{UpstreamWalletExtraKey: value, upstreamWalletIndependentExtraKey: independent, UpstreamBalanceExtraKey: nil}
+	_, err = s.accountRepo.BulkUpdate(ctx, accountIDs, AccountBulkUpdate{Extra: updates})
+	return err
 }
 
 // refreshInterval 供 runner 读取刷新间隔。
@@ -444,15 +455,21 @@ func (s *UpstreamBalanceOpsService) refreshInterval(ctx context.Context) time.Du
 
 // ---- 快照 ----
 
-// recordSnapshot 在每次查询后写入历史；余额恢复时顺带解除本服务的停调度。
-func (s *UpstreamBalanceOpsService) recordSnapshot(ctx context.Context, account *Account, result *UpstreamBalanceResult) {
+// recordSnapshot 每个钱包只记录一条历史；余额恢复时解除所有成员由本服务造成的停调度。
+func (s *UpstreamBalanceOpsService) recordSnapshot(ctx context.Context, members []*Account, result *UpstreamBalanceResult) {
 	if result == nil || result.Status != UpstreamBalanceStatusOK || (result.Balance == nil && !result.Unlimited) {
 		return
 	}
-	if err := s.repo.InsertSnapshot(ctx, account.ID, result); err != nil {
-		slog.Warn("upstream_balance_snapshot_insert_failed", "account_id", account.ID, "error", err)
+	if err := s.repo.InsertSnapshot(ctx, members[0].ID, result); err != nil {
+		slog.Warn("upstream_balance_snapshot_insert_failed", "account_id", members[0].ID, "error", err)
 	}
-	if (result.Unlimited || (result.Balance != nil && *result.Balance > 0)) && upstreamBalancePausedByUs(account, s.now()) {
+	if !result.Unlimited && *result.Balance <= 0 {
+		return
+	}
+	for _, account := range members {
+		if !upstreamBalancePausedByUs(account, s.now()) {
+			continue
+		}
 		if err := s.accountRepo.ClearTempUnschedulable(ctx, account.ID); err != nil {
 			slog.Warn("upstream_balance_resume_failed", "account_id", account.ID, "error", err)
 		}
@@ -479,10 +496,15 @@ func (s *UpstreamBalanceOpsService) listRelayAccounts(ctx context.Context) ([]*A
 func (s *UpstreamBalanceOpsService) buildWallets(ctx context.Context, accounts []*Account, cfg UpstreamBalanceAlertConfig) ([]UpstreamWallet, error) {
 	now := s.now()
 	ids := make([]int64, len(accounts))
+	primaryIDs := make(map[string]int64)
 	for i, a := range accounts {
 		ids[i] = a.ID
+		key := upstreamWalletKey(a)
+		if id := primaryIDs[key]; id == 0 || id > a.ID {
+			primaryIDs[key] = a.ID
+		}
 	}
-	snapshots, err := s.repo.ListSnapshots(ctx, ids, now.Add(-7*24*time.Hour))
+	snapshots, err := s.repo.ListSnapshots(ctx, primaryIDs, now.Add(-7*24*time.Hour))
 	if err != nil {
 		return nil, err
 	}
@@ -546,9 +568,7 @@ func upstreamWalletMatches(w UpstreamWallet, f UpstreamBalanceOverviewFilter) bo
 	if f.Platform == "" && f.GroupID == 0 && search == "" {
 		return true
 	}
-	if search != "" && strings.Contains(w.Site, search) && f.Platform == "" && f.GroupID == 0 {
-		return true
-	}
+	walletMatch := strings.Contains(strings.ToLower(w.Label), search)
 	for _, m := range w.Members {
 		if f.Platform != "" && m.Platform != f.Platform {
 			continue
@@ -556,7 +576,7 @@ func upstreamWalletMatches(w UpstreamWallet, f UpstreamBalanceOverviewFilter) bo
 		if f.GroupID > 0 && !containsInt64(m.GroupIDs, f.GroupID) {
 			continue
 		}
-		if search != "" && !strings.Contains(strings.ToLower(m.Name), search) && !strings.Contains(w.Site, search) {
+		if !walletMatch && !strings.Contains(strings.ToLower(m.Name), search) && !strings.Contains(strings.ToLower(m.Site), search) {
 			continue
 		}
 		return true
@@ -564,7 +584,7 @@ func upstreamWalletMatches(w UpstreamWallet, f UpstreamBalanceOverviewFilter) bo
 	return false
 }
 
-// History 返回账号近 days 天的余额曲线与每日本平台上游成本。
+// History 不论从哪个成员进入，都取钱包的一条余额曲线和所有成员的每日成本。
 func (s *UpstreamBalanceOpsService) History(ctx context.Context, accountID int64, days int, tz string) (*UpstreamBalanceHistory, error) {
 	if days <= 0 || days > 30 {
 		days = 7
@@ -576,15 +596,24 @@ func (s *UpstreamBalanceOpsService) History(ctx context.Context, accountID int64
 		tz = "UTC"
 	}
 	since := s.now().Add(-time.Duration(days) * 24 * time.Hour)
-	points, err := s.repo.ListSnapshots(ctx, []int64{accountID}, since)
+	accounts, err := s.accountRepo.ListAllWithFilters(ctx, "", AccountTypeAPIKey, "", "", 0, "")
 	if err != nil {
 		return nil, err
 	}
-	daily, err := s.repo.GetAccountDailyUpstreamCost(ctx, []int64{accountID}, since, tz)
+	members := indexUpstreamBalanceWallets(accounts)[accountID]
+	if len(members) == 0 {
+		return nil, ErrUpstreamBalanceAccountInvalid
+	}
+	ids := upstreamMemberIDs(members)
+	points, err := s.repo.ListSnapshots(ctx, map[string]int64{upstreamWalletKey(members[0]): ids[0]}, since)
 	if err != nil {
 		return nil, err
 	}
-	out := &UpstreamBalanceHistory{AccountID: accountID, Points: points[accountID], DailyCost: daily}
+	daily, err := s.repo.GetAccountDailyUpstreamCost(ctx, ids, since, tz)
+	if err != nil {
+		return nil, err
+	}
+	out := &UpstreamBalanceHistory{AccountID: accountID, Points: points[ids[0]], DailyCost: daily}
 	if out.Points == nil {
 		out.Points = []UpstreamBalancePoint{}
 	}
@@ -658,7 +687,8 @@ func (s *UpstreamBalanceOpsService) evaluate(ctx context.Context) {
 func (s *UpstreamBalanceOpsService) applyExhaustedPause(ctx context.Context, cfg UpstreamBalanceAlertConfig, wallets []UpstreamWallet, accounts map[int64]*Account) {
 	until := s.now().Add(2 * time.Duration(cfg.RefreshIntervalMinutes) * time.Minute)
 	for _, w := range wallets {
-		if w.Stale {
+		// NewAPI 的兼容账单只返回令牌额度，不据此批量停掉同站其他账号。
+		if w.Stale || (len(w.Members) > 1 && w.Source == UpstreamBalanceSourceNewAPIKey && w.Label == "") {
 			continue
 		}
 		for _, m := range w.Members {
@@ -893,11 +923,10 @@ func upstreamAlertsNeedSend(alerting []UpstreamWallet, recent []UpstreamBalanceA
 func upstreamAlertSMSParams(alerting []UpstreamWallet) []sms.Param {
 	top := alerting[0]
 	name := top.Site
-	if len(top.Members) > 0 {
+	if len(top.Members) > 1 || top.Label != "" {
+		name = upstreamWalletDisplayName(top)
+	} else if len(top.Members) > 0 {
 		name = top.Members[0].Name
-		if len(top.Members) > 1 {
-			name = fmt.Sprintf("%s等%d个", truncateRunes(name, 24), len(top.Members))
-		}
 	}
 	days := "-"
 	if top.DaysLeft != nil {
