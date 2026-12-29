@@ -267,6 +267,7 @@ type CreateGroupInput struct {
 	ImagePrice1K       *float64
 	ImagePrice2K       *float64
 	ImagePrice4K       *float64
+	ImagePrice8K       *float64
 	VideoPrice480P     *float64
 	VideoPrice720P     *float64
 	VideoPrice1080P    *float64
@@ -353,6 +354,7 @@ type UpdateGroupInput struct {
 	ImagePrice1K       *float64
 	ImagePrice2K       *float64
 	ImagePrice4K       *float64
+	ImagePrice8K       *float64
 	VideoPrice480P     *float64
 	VideoPrice720P     *float64
 	VideoPrice1080P    *float64
@@ -742,6 +744,24 @@ type ChannelCacheInvalidator interface {
 	InvalidateCache()
 }
 
+type openAIVideoOptInCacheInvalidator interface {
+	InvalidateVideoOptInCache()
+}
+
+var _ openAIVideoOptInCacheInvalidator = (*OpenAIGatewayService)(nil)
+
+func (s *adminServiceImpl) invalidateOpenAIVideoOptInCache() {
+	if s == nil {
+		return
+	}
+	if invalidator, ok := s.runtimeBlocker.(openAIVideoOptInCacheInvalidator); ok && invalidator != nil {
+		invalidator.InvalidateVideoOptInCache()
+	}
+}
+
+type adminRechargeAffiliateAccruer interface {
+	AccrueInviteRebate(ctx context.Context, inviteeUserID int64, baseRechargeAmount float64) (float64, error)
+}
 type userGroupRateBatchReader interface {
 	GetByUserIDs(ctx context.Context, userIDs []int64) (map[int64]map[int64]float64, error)
 }

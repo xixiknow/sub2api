@@ -819,6 +819,14 @@ const flagMCP = makeSidebarFlag(FeatureFlags.mcp)
 const flagOpsMonitoring = () => adminSettingsStore.opsMonitoringEnabled
 const flagBatchImageAccess = () => canUseBatchImage.value
 
+// 简易模式不显示管理员的个人区，两种布局仍使用相同的渠道入口和开关。
+function channelNavItems(): NavItem[] {
+  return [
+    { path: '/available-channels', label: t('nav.availableChannels'), icon: ChannelIcon, featureFlag: flagAvailableChannels },
+    { path: '/monitor', label: t('nav.channelStatus'), icon: SignalIcon, featureFlag: flagChannelMonitor },
+  ]
+}
+
 // Admins retain the individual links in their personal menu.
 function buildPersonalNavItems(): NavItem[] {
   return [
@@ -826,8 +834,7 @@ function buildPersonalNavItems(): NavItem[] {
     { path: '/batch-image', label: t('nav.batchImage'), icon: BatchImageIcon, hideInSimpleMode: true, featureFlag: flagBatchImageAccess },
     { path: '/image-workbench', label: t('nav.imageWorkbench'), icon: ImageWorkbenchIcon, hideInSimpleMode: true, featureFlag: flagImageWorkbench },
     { path: '/usage', label: t('nav.usage'), icon: ChartIcon, hideInSimpleMode: true },
-    { path: '/available-channels', label: t('nav.availableChannels'), icon: ChannelIcon, hideInSimpleMode: true, featureFlag: flagAvailableChannels },
-    { path: '/monitor', label: t('nav.channelStatus'), icon: SignalIcon, featureFlag: flagChannelMonitor },
+    ...channelNavItems(),
     { path: '/subscriptions', label: t('nav.mySubscriptions'), icon: CreditCardIcon, hideInSimpleMode: true, featureFlag: flagSubscription },
     { path: '/purchase', label: purchaseNavLabel.value, icon: RechargeSubscriptionIcon, hideInSimpleMode: true },
     { path: '/checkin', label: t('checkin.title'), icon: GiftIcon, hideInSimpleMode: true, featureFlag: flagCheckin },
@@ -889,6 +896,9 @@ const customMenuItemsForAdmin = computed(() => {
 
 // Admin navigation items (organized by functional domain)
 const adminNavItems = computed((): NavItem[] => {
+  const monitor: NavItem = {
+    path: '/admin/channels/monitor', label: t('nav.channelMonitor'), icon: SignalIcon, featureFlag: flagChannelMonitor
+  }
   const baseItems: NavItem[] = [
     // 1. 概览与监控
     { path: '/admin/dashboard', label: t('nav.dashboard'), icon: DashboardIcon, section: 'overview' },
@@ -908,7 +918,7 @@ const adminNavItems = computed((): NavItem[] => {
       expandOnly: true,
       children: [
         { path: '/admin/channels/pricing', label: t('nav.channelPricing'), icon: PriceTagIcon },
-        { path: '/admin/channels/monitor', label: t('nav.channelMonitor'), icon: SignalIcon, featureFlag: flagChannelMonitor },
+        monitor,
       ],
     },
     { path: '/admin/proxies', label: t('nav.proxies'), icon: ServerIcon, section: 'resources' },
@@ -978,10 +988,12 @@ const adminNavItems = computed((): NavItem[] => {
 
   const visible = applyFeatureFlags(baseItems)
 
-  // 简单模式下，在系统设置前插入 API密钥
+  // 简易模式保留监控配置，不展开渠道定价、订阅等完整管理菜单。
   if (authStore.isSimpleMode) {
     const filtered = visible.filter(item => !item.hideInSimpleMode)
+    if (flagChannelMonitor()) filtered.push({ ...monitor, section: 'resources' })
     filtered.push({ path: '/keys', label: t('nav.apiKeys'), icon: KeyIcon, section: 'system' })
+    filtered.push(...applyFeatureFlags(channelNavItems()).map(item => ({ ...item, section: 'resources' as const })))
     if (flagMCP()) filtered.push({ path: '/settings/mcp', label: t('mcp.title'), icon: MCPIcon, section: 'system' })
     filtered.push({ path: '/admin/settings', label: t('nav.settings'), icon: CogIcon, section: 'system' })
     for (const cm of customMenuItemsForAdmin.value) {

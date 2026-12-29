@@ -855,6 +855,7 @@ func (s *AccountTestService) fetchUpstreamModelListRequest(ctx context.Context, 
 	if len(models) == 0 {
 		return nil, nil, req, newUpstreamModelSyncUpstreamError("Upstream returned no supported models", nil)
 	}
+	models = s.appendClineRecommendedModels(req, account, models)
 
 	return models, body, req, nil
 }
@@ -1606,6 +1607,9 @@ func upstreamMetadataFromCapabilityEntry(modelID string, entry upstreamModelCapa
 	if len(levels) == 0 && entry.SupportsThinking != nil && *entry.SupportsThinking {
 		level := "high"
 		fixedLevel := normalizeReasoningLevel(modelID[strings.LastIndex(modelID, "-")+1:])
+		if fixedLevel == "ultra" || fixedLevel == "persistent" {
+			fixedLevel = ""
+		}
 		if fixedLevel != "" && fixedLevel != "none" {
 			level = fixedLevel
 		} else if entry.ThinkingBudget != nil {
@@ -1727,7 +1731,7 @@ func normalizeReasoningLevel(level string) string {
 		return "none"
 	case "extra-high", "extra_high":
 		return "xhigh"
-	case "none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra":
+	case "none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra", "persistent":
 		return level
 	default:
 		return ""
@@ -1739,7 +1743,14 @@ func normalizeCodexInputModalities(modalities []string) []string {
 	normalized := make([]string, 0, len(modalities))
 	for _, modality := range modalities {
 		modality = strings.ToLower(strings.TrimSpace(modality))
-		if modality != "text" && modality != "image" && modality != "audio" {
+		switch {
+		case modality == "text" || strings.HasPrefix(modality, "text/"):
+			modality = "text"
+		case modality == "image" || strings.HasPrefix(modality, "image/"):
+			modality = "image"
+		case modality == "audio" || strings.HasPrefix(modality, "audio/"):
+			modality = "audio"
+		default:
 			continue
 		}
 		if _, exists := seen[modality]; exists {
