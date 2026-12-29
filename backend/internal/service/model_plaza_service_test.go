@@ -57,6 +57,46 @@ func TestListPlazaGroups_GroupCentricAggregation(t *testing.T) {
 	require.Equal(t, "claude-sonnet", out[0].Models[1].Name)
 }
 
+func TestListPlazaGroups_AllowlistFiltersChannelModelsPerGroup(t *testing.T) {
+	ch := plazaPricedChannel(1, "shared", []int64{10, 20}, PlatformOpenAI, "gpt-5.4", "gpt-5.3-codex")
+	ch.ModelMapping = map[string]map[string]string{
+		PlatformOpenAI: {"public-gpt": "gpt-5.4", "other-alias": "gpt-5.3-codex"},
+	}
+	groups := []Group{
+		{ID: 10, Platform: PlatformOpenAI, RateMultiplier: 1,
+			ModelAllowlist: GroupModelAllowlist{Enabled: true, Models: []string{"PUBLIC-GPT", "gpt-*-codex"}}},
+		{ID: 20, Platform: PlatformOpenAI, RateMultiplier: 2},
+	}
+
+	out, err := newPlazaService([]Channel{ch}, groups, nil).ListGroups(context.Background())
+
+	require.NoError(t, err)
+	require.Len(t, out, 2)
+	require.Equal(t, int64(10), out[0].ID)
+	require.Len(t, out[0].Models, 2)
+	require.Equal(t, "gpt-5.3-codex", out[0].Models[0].Name)
+	require.Equal(t, "public-gpt", out[0].Models[1].Name)
+	require.NotNil(t, out[0].Models[1].Pricing, "允许的别名应保留映射目标的定价")
+	require.Len(t, out[1].Models, 4, "共用渠道的未限制分组仍展示全部模型")
+}
+
+func TestListPlazaGroups_AllowlistDoesNotTriggerAccountFallback(t *testing.T) {
+	ch := plazaPricedChannel(1, "ch", []int64{10}, PlatformOpenAI, "gpt-5.5")
+	groups := []Group{{
+		ID: 10, Platform: PlatformOpenAI,
+		ModelAllowlist: GroupModelAllowlist{Enabled: true, Models: []string{"gpt-5.4"}},
+	}}
+	svc := newPlazaService([]Channel{ch}, groups, nil)
+
+	out, err := svc.ListGroupsWithAccountModels(context.Background(), func(context.Context, *Group) []SupportedModel {
+		t.Fatal("渠道模型全部被白名单过滤时不应回退到账号模型")
+		return nil
+	})
+
+	require.NoError(t, err)
+	require.Empty(t, out)
+}
+
 func TestListPlazaGroups_Fable51HasNoImplicitReasoningMultiplier(t *testing.T) {
 	ch := plazaPricedChannel(1, "ch", []int64{10}, "anthropic", "claude-fable-5-1")
 	svc := newPlazaService([]Channel{ch}, []Group{{ID: 10, Platform: "anthropic"}}, nil)

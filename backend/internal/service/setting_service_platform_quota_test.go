@@ -342,3 +342,29 @@ func TestUpdateSettingsWithAuthSourceDefaults_NegativeQuotaRejected(t *testing.T
 	require.Error(t, err, "expected error for negative quota")
 	require.Equal(t, "INVALID_DEFAULT_PLATFORM_QUOTA", infraerrors.Reason(err))
 }
+
+func TestPlatformQuotas_UnknownPersistedPlatformFilteredOnReadAndRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	svc := newSettingServiceForPlatformQuotaTest(map[string]string{
+		SettingKeyDefaultPlatformQuotas:             `{"anthropic":{"daily":5},"drama":{"daily":10}}`,
+		SettingKeyAuthSourcePlatformQuotas("email"): `{"openai":{"monthly":20},"drama":{"daily":3}}`,
+	})
+
+	sysSettings, err := svc.GetAllSettings(ctx)
+	require.NoError(t, err)
+	require.Contains(t, sysSettings.DefaultPlatformQuotas, "anthropic")
+	require.NotContains(t, sysSettings.DefaultPlatformQuotas, "drama")
+
+	authDefaults, err := svc.GetAuthSourceDefaultSettings(ctx)
+	require.NoError(t, err)
+	require.Contains(t, authDefaults.Email.PlatformQuotas, "openai")
+	require.NotContains(t, authDefaults.Email.PlatformQuotas, "drama")
+
+	emailQuotas := svc.GetAuthSourcePlatformQuotas(ctx, "email")
+	require.Contains(t, emailQuotas, "openai")
+	require.NotContains(t, emailQuotas, "drama")
+
+	// 读取结果原样回写保存不应触发 unknown platform 报错
+	err = svc.UpdateSettingsWithAuthSourceDefaults(ctx, sysSettings, authDefaults)
+	require.NoError(t, err)
+}

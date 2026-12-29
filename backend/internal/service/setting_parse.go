@@ -1014,12 +1014,13 @@ func (s *SettingService) parseSettings(settings map[string]string) *SystemSettin
 	}
 
 	// 系统层默认 platform quota（修复 Bug B：parseSettings 不填充导致回显恒为 nil）
+	// 过滤非白名单平台 key（如跨分支残留平台），避免 GET 回显后 PUT 保存被校验拒绝。
 	if raw := settings[SettingKeyDefaultPlatformQuotas]; raw != "" {
 		parsed := map[string]*DefaultPlatformQuotaSetting{}
 		if err := json.Unmarshal([]byte(raw), &parsed); err != nil {
 			slog.Warn("[Setting] parseSettings: unmarshal default_platform_quotas failed", "error", err)
 		} else {
-			result.DefaultPlatformQuotas = parsed
+			result.DefaultPlatformQuotas = filterAllowedPlatformQuotas(parsed)
 		}
 	}
 	result.AccountSchedulingThresholds = defaultAccountSchedulingThresholds()
@@ -1290,11 +1291,23 @@ func parseProviderDefaultGrantSettings(settings map[string]string, keys authSour
 		if err := json.Unmarshal([]byte(raw), &parsed); err != nil {
 			slog.Warn("[Setting] parseProviderDefaultGrantSettings: unmarshal auth source platform quotas failed", "source", keys.source, "error", err)
 		} else {
-			result.PlatformQuotas = parsed
+			result.PlatformQuotas = filterAllowedPlatformQuotas(parsed)
 		}
 	}
 
 	return result
+}
+
+// filterAllowedPlatformQuotas 过滤不在 AllowedQuotaPlatforms 白名单内的遗留/跨分支平台 key，
+// 保持读取与 validateDefaultPlatformQuotaMap 写入校验对称。
+func filterAllowedPlatformQuotas(parsed map[string]*DefaultPlatformQuotaSetting) map[string]*DefaultPlatformQuotaSetting {
+	filtered := make(map[string]*DefaultPlatformQuotaSetting, len(parsed))
+	for platform, pq := range parsed {
+		if IsAllowedQuotaPlatform(platform) {
+			filtered[platform] = pq
+		}
+	}
+	return filtered
 }
 
 func writeProviderDefaultGrantUpdates(updates map[string]string, keys authSourceDefaultKeySet, settings ProviderDefaultGrantSettings) {

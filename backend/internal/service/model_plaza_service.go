@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -34,9 +35,8 @@ type PlazaModel struct {
 
 // PlazaGroup 模型广场中以分组为顶层的条目。
 //
-// 与 AvailableGroupRef 相比多了 Description 与 Models；Models 来自该分组关联渠道的
-// 支持模型（普通分组按分组平台隔离，Composite 分组展开关联渠道已配置的
-// 具体平台），与「可用渠道」页口径一致。
+// Models 优先取关联渠道的支持模型（普通分组按平台隔离，Composite 分组展开
+// 具体平台），并按分组模型白名单过滤。
 type PlazaGroup struct {
 	ID                 int64
 	Name               string
@@ -93,8 +93,7 @@ func NewModelPlazaService(
 
 // ListGroups 返回模型广场数据：每个活跃分组附带其可用模型与定价。
 //
-// 模型枚举口径与 ListAvailable 一致（Active 渠道、SupportedModels ∪ 全局定价回落、
-// 平台隔离），仅把顶层从渠道换成分组：
+// 按分组聚合活跃渠道的支持模型，应用分组模型白名单：
 //   - 渠道按 lower(name) 排序后遍历，保证同名模型去重结果确定；
 //   - 同分组同名模型「先见者胜」，仅当已存条目无定价而新条目有定价时升级替换；
 //   - token 模型的单价与阶梯按实收口径合成（见 ResolveContextPricingSchedule），
@@ -114,7 +113,7 @@ type PlazaAccountModelLister func(ctx context.Context, g *Group) []SupportedMode
 
 // ListGroupsWithAccountModels 与 ListGroups 相同，但对没有从渠道得到任何模型的分组，
 // 用 accountModels 按账号支持的模型兜底，使未配置渠道定价的站点也能展示模型。
-// 渠道已配置模型的分组不受影响（渠道是管理员显式整理过的名单）。
+// 渠道模型被分组白名单全部过滤时不再兜底。
 func (s *ModelPlazaService) ListGroupsWithAccountModels(ctx context.Context, accountModels PlazaAccountModelLister) ([]PlazaGroup, error) {
 	channels, err := s.channelRepo.ListAll(ctx)
 	if err != nil {
@@ -213,8 +212,14 @@ func (s *ModelPlazaService) ListGroupsWithAccountModels(ctx context.Context, acc
 	out := make([]PlazaGroup, 0, len(order))
 	for _, gid := range order {
 		pg := byGroup[gid]
+		g := groupEnt[gid]
 		if len(pg.Models) == 0 && accountModels != nil {
-			pg.Models = plazaModelsFromAccounts(s.pricingService, accountModels(ctx, groupEnt[gid]))
+			pg.Models = plazaModelsFromAccounts(s.pricingService, accountModels(ctx, g))
+		}
+		if g.ModelAllowlistEnabled() {
+			pg.Models = slices.DeleteFunc(pg.Models, func(m PlazaModel) bool {
+				return !g.ModelAllowlist.Allows(m.Name)
+			})
 		}
 		if len(pg.Models) == 0 {
 			continue
@@ -225,7 +230,6 @@ func (s *ModelPlazaService) ListGroupsWithAccountModels(ctx context.Context, acc
 			}
 			return pg.Models[i].Platform < pg.Models[j].Platform
 		})
-		g := groupEnt[gid]
 		for j := range pg.Models {
 			s.fillDisplayPricing(ctx, &pg.Models[j], g)
 			pg.Models[j].OfficialPricing = s.lookupOfficialPricing(ctx, pg.Models[j].Name, officialMemo)
