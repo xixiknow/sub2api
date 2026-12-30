@@ -13,7 +13,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Wei-Shaw/sub2api/internal/config"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/qqbot"
@@ -26,18 +25,13 @@ const (
 	SettingKeyQQBotAppID     = "qqbot_app_id"
 	SettingKeyQQBotAppSecret = "qqbot_app_secret"
 
-	SettingKeyQQBotPosterAPIKey     = "qqbot_poster_api_key"
-	SettingKeyQQBotPosterModel      = "qqbot_poster_model"
-	SettingKeyQQBotPosterDailyLimit = "qqbot_poster_daily_limit"
-
-	qqbotPosterModelDefault      = "gpt-image-2"
-	qqbotPosterDailyLimitDefault = 3
-	qqbotPosterDailyLimitMax     = 50
+	SettingKeyQQBotPoster = "qqbot_poster"
 
 	// Fast commands share qqbotFastSlots; a message waits up to qqbotFastWait for a slot.
-	qqbotFastSlots   = 32
-	qqbotFastWait    = 20 * time.Second
-	qqbotFastTimeout = 45 * time.Second
+	qqbotFastSlots     = 32
+	qqbotActivateSlots = 64
+	qqbotFastWait      = 20 * time.Second
+	qqbotFastTimeout   = 45 * time.Second
 
 	qqbotBindCodeTTL = 10 * time.Minute
 	qqbotBindCodeLen = 8
@@ -60,10 +54,6 @@ type QQBotConfig struct {
 	Enabled   bool
 	AppID     string
 	AppSecret string
-
-	PosterAPIKey     string // site API key used to generate poster art through this gateway
-	PosterModel      string
-	PosterDailyLimit int // new AI illustrations per user per day; 0 = never generate
 }
 
 // QQBotConfigView is the admin-facing view (secrets masked).
@@ -72,9 +62,7 @@ type QQBotConfigView struct {
 	AppID            string `json:"app_id"`
 	SecretConfigured bool   `json:"secret_configured"`
 
-	PosterKeyConfigured bool   `json:"poster_key_configured"`
-	PosterModel         string `json:"poster_model"`
-	PosterDailyLimit    int    `json:"poster_daily_limit"`
+	Poster PosterSettings `json:"poster"`
 }
 
 // QQBotConfigUpdate updates the config; empty secrets keep the stored values.
@@ -83,9 +71,7 @@ type QQBotConfigUpdate struct {
 	AppID     string `json:"app_id"`
 	AppSecret string `json:"app_secret"`
 
-	PosterAPIKey     string `json:"poster_api_key"`
-	PosterModel      string `json:"poster_model"`
-	PosterDailyLimit *int   `json:"poster_daily_limit"`
+	Poster *PosterSettings `json:"poster"`
 }
 
 // QQBotBinding is a user's QQ binding as shown on the profile page.
@@ -98,31 +84,32 @@ type QQBotBinding struct {
 
 // QQBotService handles the QQ bot webhook and chat commands.
 type QQBotService struct {
-	db          *sql.DB
-	settingRepo SettingRepository
-	settings    *SettingService
-	userRepo    UserRepository
-	groupRepo   GroupRepository
-	checkin     *CheckinService
-	monitor     *ChannelMonitorService
-	affiliate   *AffiliateService
-	appCfg      *config.Config
+	db             *sql.DB
+	settingRepo    SettingRepository
+	settings       *SettingService
+	userRepo       UserRepository
+	groupRepo      GroupRepository
+	checkin        *CheckinService
+	monitor        *ChannelMonitorService
+	affiliate      *AffiliateService
+	giftActivation *GiftActivationService
 
+	configMu  sync.Mutex
 	clientMu  sync.Mutex
 	clientKey string
 	client    *qqbot.Client
 
-	dedup   *ttlSet
-	limiter *ttlCounter
-	images  *imageCache
-	sem     chan struct{} // fast command slots
-	poster  *posterPipeline
-	now     func() time.Time
+	dedup       *ttlSet
+	limiter     *ttlCounter
+	images      *imageCache
+	sem         chan struct{} // fast command slots
+	activateSem chan struct{} // higher-priority slots dedicated to /激活
+	poster      *posterPipeline
+	now         func() time.Time
 
 	// The hooks below are replaced in tests.
 	send          func(ctx context.Context, cfg QQBotConfig, m *qqbot.Message, r botReply)
-	generateArt   func(ctx context.Context, cfg QQBotConfig, prompt string) ([]byte, error)
-	invitePlanner func(ctx context.Context, cfg QQBotConfig, m *qqbot.Message) (*invitePlan, string)
+	invitePlanner func(ctx context.Context, cfg QQBotConfig, m *qqbot.Message, alias string) (*invitePlan, string)
 	renderPoster  func(in render.PosterInput) ([]byte, error)
 }
 
@@ -135,24 +122,29 @@ func NewQQBotService(
 	checkin *CheckinService,
 	monitor *ChannelMonitorService,
 	affiliate *AffiliateService,
-	appCfg *config.Config,
 ) *QQBotService {
 	s := &QQBotService{
 		db: db, settingRepo: settingRepo, settings: settings, userRepo: userRepo,
 		groupRepo: groupRepo, checkin: checkin, monitor: monitor,
-		affiliate: affiliate, appCfg: appCfg,
-		dedup:   newTTLSet(10 * time.Minute),
-		limiter: newTTLCounter(time.Minute),
-		images:  &imageCache{},
-		sem:     make(chan struct{}, qqbotFastSlots),
-		poster:  newPosterPipeline(),
-		now:     time.Now,
+		affiliate:   affiliate,
+		dedup:       newTTLSet(10 * time.Minute),
+		limiter:     newTTLCounter(time.Minute),
+		images:      &imageCache{},
+		sem:         make(chan struct{}, qqbotFastSlots),
+		activateSem: make(chan struct{}, qqbotActivateSlots),
+		poster:      newPosterPipeline(),
+		now:         time.Now,
 	}
 	s.send = s.sendReply
-	s.generateArt = s.generateArtViaGateway
 	s.invitePlanner = s.buildInvitePlan
 	s.renderPoster = func(in render.PosterInput) ([]byte, error) { return render.RenderPosterJPEG(in, posterJPEGQuality) }
 	return s
+}
+
+func (s *QQBotService) SetGiftActivationService(svc *GiftActivationService) {
+	if s != nil {
+		s.giftActivation = svc
+	}
 }
 
 // ---- config ----
@@ -160,36 +152,24 @@ func NewQQBotService(
 func (s *QQBotService) loadConfig(ctx context.Context) (QQBotConfig, error) {
 	v, err := s.settingRepo.GetMultiple(ctx, []string{
 		SettingKeyQQBotEnabled, SettingKeyQQBotAppID, SettingKeyQQBotAppSecret,
-		SettingKeyQQBotPosterAPIKey, SettingKeyQQBotPosterModel, SettingKeyQQBotPosterDailyLimit,
 	})
 	if err != nil {
 		return QQBotConfig{}, err
 	}
 	cfg := QQBotConfig{
-		Enabled:          v[SettingKeyQQBotEnabled] == "true",
-		AppID:            strings.TrimSpace(v[SettingKeyQQBotAppID]),
-		AppSecret:        strings.TrimSpace(v[SettingKeyQQBotAppSecret]),
-		PosterAPIKey:     strings.TrimSpace(v[SettingKeyQQBotPosterAPIKey]),
-		PosterModel:      strings.TrimSpace(v[SettingKeyQQBotPosterModel]),
-		PosterDailyLimit: qqbotPosterDailyLimitDefault,
-	}
-	if cfg.PosterModel == "" {
-		cfg.PosterModel = qqbotPosterModelDefault
-	}
-	if raw := strings.TrimSpace(v[SettingKeyQQBotPosterDailyLimit]); raw != "" {
-		if n, err := strconv.Atoi(raw); err == nil && n >= 0 && n <= qqbotPosterDailyLimitMax {
-			cfg.PosterDailyLimit = n
-		}
+		Enabled:   v[SettingKeyQQBotEnabled] == "true",
+		AppID:     strings.TrimSpace(v[SettingKeyQQBotAppID]),
+		AppSecret: strings.TrimSpace(v[SettingKeyQQBotAppSecret]),
 	}
 	return cfg, nil
 }
 
 func (c QQBotConfig) ready() bool { return c.Enabled && c.AppID != "" && c.AppSecret != "" }
 
-func (c QQBotConfig) view() *QQBotConfigView {
+func (c QQBotConfig) view(p PosterSettings) *QQBotConfigView {
 	return &QQBotConfigView{
 		Enabled: c.Enabled, AppID: c.AppID, SecretConfigured: c.AppSecret != "",
-		PosterKeyConfigured: c.PosterAPIKey != "", PosterModel: c.PosterModel, PosterDailyLimit: c.PosterDailyLimit,
+		Poster: p,
 	}
 }
 
@@ -198,10 +178,16 @@ func (s *QQBotService) GetConfig(ctx context.Context) (*QQBotConfigView, error) 
 	if err != nil {
 		return nil, err
 	}
-	return cfg.view(), nil
+	p, err := s.posterSettings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return cfg.view(p), nil
 }
 
 func (s *QQBotService) UpdateConfig(ctx context.Context, in QQBotConfigUpdate) (*QQBotConfigView, error) {
+	s.configMu.Lock()
+	defer s.configMu.Unlock()
 	appID := strings.TrimSpace(in.AppID)
 	if len(appID) > 64 {
 		return nil, infraerrors.BadRequest("QQBOT_BAD_APPID", "AppID is too long")
@@ -209,6 +195,9 @@ func (s *QQBotService) UpdateConfig(ctx context.Context, in QQBotConfigUpdate) (
 	current, err := s.loadConfig(ctx)
 	if err != nil {
 		return nil, err
+	}
+	if current.AppID != "" && appID != current.AppID && s.giftActivation != nil && s.giftActivation.IsActivationEnabled(ctx) {
+		return nil, ErrQQBotAppIDChangeRequiresPause
 	}
 	secret := strings.TrimSpace(in.AppSecret)
 	if in.Enabled && (appID == "" || (secret == "" && current.AppSecret == "")) {
@@ -221,32 +210,17 @@ func (s *QQBotService) UpdateConfig(ctx context.Context, in QQBotConfigUpdate) (
 	if secret != "" {
 		updates[SettingKeyQQBotAppSecret] = secret
 	}
-	if key := strings.TrimSpace(in.PosterAPIKey); key != "" {
-		if len(key) > 512 {
-			return nil, infraerrors.BadRequest("QQBOT_BAD_POSTER_KEY", "poster API key is too long")
+	if in.Poster != nil {
+		raw, err := s.preparePosterSettings(ctx, *in.Poster)
+		if err != nil {
+			return nil, err
 		}
-		updates[SettingKeyQQBotPosterAPIKey] = key
-	}
-	if model := strings.TrimSpace(in.PosterModel); model != "" {
-		if len(model) > 128 {
-			return nil, infraerrors.BadRequest("QQBOT_BAD_POSTER_MODEL", "poster model is too long")
-		}
-		updates[SettingKeyQQBotPosterModel] = model
-	}
-	if in.PosterDailyLimit != nil {
-		if *in.PosterDailyLimit < 0 || *in.PosterDailyLimit > qqbotPosterDailyLimitMax {
-			return nil, infraerrors.BadRequest("QQBOT_BAD_POSTER_LIMIT", "poster daily limit must be between 0 and 50")
-		}
-		updates[SettingKeyQQBotPosterDailyLimit] = strconv.Itoa(*in.PosterDailyLimit)
+		updates[SettingKeyQQBotPoster] = raw
 	}
 	if err := s.settingRepo.SetMultiple(ctx, updates); err != nil {
 		return nil, err
 	}
-	cfg, err := s.loadConfig(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return cfg.view(), nil
+	return s.GetConfig(ctx)
 }
 
 // clientFor reuses one client (and its cached access token) per credential pair.
@@ -318,8 +292,28 @@ func (s *QQBotService) dispatch(cfg QQBotConfig, msg *qqbot.Message) {
 			logger.LegacyPrintf("service.qqbot", "[QQBot] panic handling message: %v", r)
 		}
 	}()
-	if cmd, _ := parseQQBotCommand(msg.Content); isInviteCommand(cmd) {
-		s.handleInvite(cfg, msg)
+	if cmd, arg := parseQQBotCommand(msg.Content); isInviteCommand(cmd) {
+		s.handleInvite(cfg, msg, arg)
+		return
+	} else if isActivateCommand(cmd) {
+		slotPool := s.activateSem
+		if slotPool == nil {
+			slotPool = s.sem
+		}
+		wait := time.NewTimer(qqbotFastWait)
+		defer wait.Stop()
+		select {
+		case slotPool <- struct{}{}:
+		case <-wait.C:
+			logger.LegacyPrintf("service.qqbot", "[QQBot] no free activate slot after %s, dropping message %s", qqbotFastWait, msg.MsgID)
+			return
+		}
+		defer func() { <-slotPool }()
+		ctx, cancel := context.WithTimeout(context.Background(), qqbotFastTimeout)
+		defer cancel()
+		if r := s.HandleCommand(ctx, cfg, msg); r.Text != "" || len(r.Image) > 0 {
+			s.send(ctx, cfg, msg, r)
+		}
 		return
 	}
 	wait := time.NewTimer(qqbotFastWait)
@@ -452,19 +446,20 @@ func (s *QQBotService) CreateBindCode(ctx context.Context, userID int64) (*QQBot
 	return &QQBotBindCode{Code: code, ExpiresAt: expires}, nil
 }
 
-// consumeBindCode atomically redeems a code for openid. It returns
-// errQQBotBindCodeInvalid for unknown/expired/used codes and
+// consumeBindCode atomically redeems a code for openid and appends permanent history.
+// It returns errQQBotBindCodeInvalid for unknown/expired/used codes and
 // errQQBotBindConflict when the account is already bound to another QQ.
-func (s *QQBotService) consumeBindCode(ctx context.Context, cfg QQBotConfig, code, openid string, scene qqbot.Scene) (int64, error) {
+func (s *QQBotService) consumeBindCode(ctx context.Context, cfg QQBotConfig, code, openid, unionOpenID, groupOpenID string, scene qqbot.Scene) (int64, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
 	}
 	defer func() { _ = tx.Rollback() }()
+	now := s.now()
 	var uid int64
 	err = tx.QueryRowContext(ctx,
 		`DELETE FROM qqbot_bind_codes WHERE app_id=$1 AND code_hash=$2 AND expires_at>$3 RETURNING user_id`,
-		cfg.AppID, qqbotBindCodeHash(cfg.AppID, code), s.now()).Scan(&uid)
+		cfg.AppID, qqbotBindCodeHash(cfg.AppID, code), now).Scan(&uid)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, errQQBotBindCodeInvalid
 	}
@@ -473,12 +468,20 @@ func (s *QQBotService) consumeBindCode(ctx context.Context, cfg QQBotConfig, cod
 	}
 	if _, err := tx.ExecContext(ctx,
 		`INSERT INTO qqbot_bindings (app_id, openid, user_id, scene, created_at) VALUES ($1,$2,$3,$4,$5)`,
-		cfg.AppID, openid, uid, string(scene), s.now()); err != nil {
+		cfg.AppID, openid, uid, string(scene), now); err != nil {
 		if isUniqueViolation(err) {
 			// Only reachable through a race (both sides are checked before);
 			// the rollback leaves the code valid until it expires.
 			return 0, errQQBotBindConflict
 		}
+		return 0, err
+	}
+	// Permanent binding history (never deleted on /unbind) for old-account QQ dedup.
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO qqbot_binding_history (app_id, qq_openid, union_openid, user_id, user_created_at, scene, group_openid, bound_at)
+		SELECT $1, $2, $3, u.id, u.created_at, $4, $5, $6
+		FROM users u WHERE u.id = $7
+	`, cfg.AppID, openid, strings.TrimSpace(unionOpenID), string(scene), strings.TrimSpace(groupOpenID), now, uid); err != nil {
 		return 0, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -540,14 +543,17 @@ func qqbotBindCodeHash(appID, code string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// UnbindUser removes a site user's QQ binding (profile page).
+// UnbindUser removes a site user's QQ binding (profile page) without clearing binding history.
 func (s *QQBotService) UnbindUser(ctx context.Context, userID int64) error {
 	cfg, err := s.loadConfig(ctx)
 	if err != nil {
 		return err
 	}
-	_, err = s.db.ExecContext(ctx, `DELETE FROM qqbot_bindings WHERE app_id=$1 AND user_id=$2`, cfg.AppID, userID)
-	return err
+	if _, err = s.db.ExecContext(ctx, `DELETE FROM qqbot_bindings WHERE app_id=$1 AND user_id=$2`, cfg.AppID, userID); err != nil {
+		return err
+	}
+	_, _ = s.db.ExecContext(ctx, `UPDATE qqbot_binding_history SET unbound_at=$3 WHERE app_id=$1 AND user_id=$2 AND unbound_at IS NULL`, cfg.AppID, userID, s.now())
+	return nil
 }
 
 func isUniqueViolation(err error) bool {

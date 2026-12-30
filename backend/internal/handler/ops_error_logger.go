@@ -45,20 +45,23 @@ const (
 	opsErrInsufficientQuota          = "insufficient_quota"
 
 	// 上游错误码常量 — 错误分类 (normalizeOpsErrorType / classifyOpsPhase / classifyOpsIsBusinessLimited)
-	opsCodeInsufficientBalance   = "INSUFFICIENT_BALANCE"
-	opsCodeUsageLimitExceeded    = "USAGE_LIMIT_EXCEEDED"
-	opsCodeSubscriptionNotFound  = "SUBSCRIPTION_NOT_FOUND"
-	opsCodeSubscriptionInvalid   = "SUBSCRIPTION_INVALID"
-	opsCodeUserInactive          = "USER_INACTIVE"
-	opsCodeInvalidAPIKey         = "INVALID_API_KEY"
-	opsCodeAPIKeyRequired        = "API_KEY_REQUIRED"
-	opsCodeAPIKeyExpired         = "API_KEY_EXPIRED"
-	opsCodeAPIKeyDisabled        = "API_KEY_DISABLED"
-	opsCodeUserNotFound          = "USER_NOT_FOUND"
-	opsCodeAPIKeyQuotaExhausted  = "API_KEY_QUOTA_EXHAUSTED"
-	opsCodeAPIKeyQueryDeprecated = "api_key_in_query_deprecated"
-	opsCodeGroupDeleted          = "GROUP_DELETED"
-	opsCodeGroupDisabled         = "GROUP_DISABLED"
+	opsCodeInsufficientBalance            = "INSUFFICIENT_BALANCE"
+	opsCodeGiftWalletOverdraftLimit       = "GIFT_WALLET_RECHARGE_OVERDRAFT_LIMIT"
+	opsCodeGiftWalletGroupNotEligible     = "GIFT_WALLET_GROUP_NOT_ELIGIBLE"
+	opsCodeGiftWalletResidualInsufficient = "GIFT_WALLET_RESIDUAL_INSUFFICIENT"
+	opsCodeUsageLimitExceeded             = "USAGE_LIMIT_EXCEEDED"
+	opsCodeSubscriptionNotFound           = "SUBSCRIPTION_NOT_FOUND"
+	opsCodeSubscriptionInvalid            = "SUBSCRIPTION_INVALID"
+	opsCodeUserInactive                   = "USER_INACTIVE"
+	opsCodeInvalidAPIKey                  = "INVALID_API_KEY"
+	opsCodeAPIKeyRequired                 = "API_KEY_REQUIRED"
+	opsCodeAPIKeyExpired                  = "API_KEY_EXPIRED"
+	opsCodeAPIKeyDisabled                 = "API_KEY_DISABLED"
+	opsCodeUserNotFound                   = "USER_NOT_FOUND"
+	opsCodeAPIKeyQuotaExhausted           = "API_KEY_QUOTA_EXHAUSTED"
+	opsCodeAPIKeyQueryDeprecated          = "api_key_in_query_deprecated"
+	opsCodeGroupDeleted                   = "GROUP_DELETED"
+	opsCodeGroupDisabled                  = "GROUP_DISABLED"
 )
 
 const (
@@ -2406,6 +2409,9 @@ func isOpsClientAuthError(code string, msg string) bool {
 func isOpsLocalBusinessLimitError(code string, msg string) bool {
 	switch strings.TrimSpace(code) {
 	case opsCodeInsufficientBalance,
+		opsCodeGiftWalletOverdraftLimit,
+		opsCodeGiftWalletGroupNotEligible,
+		opsCodeGiftWalletResidualInsufficient,
 		opsCodeUsageLimitExceeded,
 		opsCodeSubscriptionNotFound,
 		opsCodeSubscriptionInvalid,
@@ -2597,6 +2603,9 @@ func shouldSkipOpsErrorLog(ctx context.Context, ops *service.OpsService, message
 	if settings.IgnoreInsufficientBalanceErrors {
 		if strings.Contains(bodyLower, opsErrInsufficientBalance) || strings.Contains(bodyLower, opsErrInsufficientAccountBalance) ||
 			strings.Contains(bodyLower, opsErrInsufficientQuota) ||
+			strings.Contains(bodyLower, "gift_wallet_recharge_overdraft_limit") ||
+			strings.Contains(bodyLower, "gift_wallet_group_not_eligible") ||
+			strings.Contains(bodyLower, "gift_wallet_residual_insufficient") ||
 			strings.Contains(msgLower, opsErrInsufficientBalance) || strings.Contains(msgLower, opsErrInsufficientAccountBalance) {
 			return true
 		}

@@ -57,6 +57,43 @@
         <!-- Subscription Progress (for users with active subscriptions; not mounted at all when the feature is off) -->
         <SubscriptionProgressMini v-if="user && subscriptionFeatureEnabled" />
 
+        <!-- Gift Wallet Balance Display (separate from recharge wallet) -->
+        <component
+          :is="canOpenBilling ? 'router-link' : 'div'"
+          :to="canOpenBilling ? '/purchase/activity' : undefined"
+          v-if="user && giftWalletEnabled"
+          data-testid="header-gift-balance"
+          class="group relative hidden items-center gap-1.5 rounded-md border border-amber-200 bg-amber-50/70 px-2.5 py-1.5 transition-colors hover:border-amber-300 dark:border-amber-700/60 dark:bg-amber-950/30 dark:hover:border-amber-500/60 sm:flex"
+        >
+          <svg
+            class="h-3.5 w-3.5 text-amber-600 dark:text-amber-400"
+            fill="none"
+            viewBox="0 0 24 24"
+            stroke="currentColor"
+            stroke-width="1.6"
+          >
+            <path
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              d="M21 11.25v8.25a1.5 1.5 0 01-1.5 1.5H5.25a1.5 1.5 0 01-1.5-1.5v-8.25M12 4.875A2.625 2.625 0 109.375 7.5H12m0-2.625V7.5m0-2.625A2.625 2.625 0 1114.625 7.5H12m0 0V21m-8.625-9.75h18c.621 0 1.125-.504 1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125h-18c-.621 0-1.125.504-1.125 1.125v1.5c0 .621.504 1.125 1.125 1.125z"
+            />
+          </svg>
+          <span class="font-mono text-[13px] font-semibold tabular-nums text-amber-800 dark:text-amber-200">
+            {{ formatHeaderMoney(giftBalance) }}
+          </span>
+          <div
+            class="pointer-events-none absolute right-0 top-full mt-2 hidden w-56 rounded-lg border border-terra-line bg-terra-elevated p-3 text-xs shadow-card-hover group-hover:block dark:border-dark-700 dark:bg-dark-800"
+          >
+            <div class="flex items-center justify-between">
+              <span class="text-terra-muted dark:text-dark-400">{{ t('giftWallet.balanceLabel') }}</span>
+              <span class="font-mono font-semibold text-amber-700 dark:text-amber-300">{{ formatHeaderMoney(giftBalance) }}</span>
+            </div>
+            <p class="mt-1.5 text-[11px] text-terra-muted dark:text-dark-400">
+              {{ t('giftWallet.eligibleOnlyHint') }}
+            </p>
+          </div>
+        </component>
+
         <!-- Balance Display -->
         <component
           :is="canOpenBilling ? 'router-link' : 'div'"
@@ -154,6 +191,22 @@
                 </div>
                 <div v-if="frozenBalance > 0" class="mt-1 text-xs text-amber-600 dark:text-amber-300">
                   {{ balanceFrozenText }} {{ formatHeaderMoney(frozenBalance) }}
+                </div>
+              </component>
+
+              <!-- Gift Balance (mobile only) -->
+              <component
+                v-if="giftWalletEnabled"
+                :is="canOpenBilling ? 'router-link' : 'div'"
+                :to="canOpenBilling ? '/purchase/activity' : undefined"
+                class="block border-b border-gray-100 px-4 py-2 dark:border-dark-700 sm:hidden"
+                @click="closeDropdown"
+              >
+                <div class="text-xs text-gray-500 dark:text-dark-400">
+                  {{ t('giftWallet.balanceLabel') }} ({{ t('giftWallet.eligibleOnlyHint') }})
+                </div>
+                <div class="text-sm font-semibold text-amber-600 dark:text-amber-400">
+                  {{ formatHeaderMoney(giftBalance) }}
                 </div>
               </component>
 
@@ -315,6 +368,8 @@ const avatarUrl = computed(() => user.value?.avatar_url?.trim() || '')
 const availableBalance = computed(() => Number(user.value?.balance || 0))
 const frozenBalance = computed(() => Number(user.value?.frozen_balance || 0))
 const totalBalance = computed(() => availableBalance.value + frozenBalance.value)
+const giftWalletEnabled = computed(() => !authStore.isSimpleMode && isFeatureFlagEnabled(FeatureFlags.giftWallet))
+const giftBalance = computed(() => Number(user.value?.gift_balance || 0))
 const balanceAvailableText = computed(() => t('common.availableBalance') === 'common.availableBalance' ? '可用余额' : t('common.availableBalance'))
 const balanceFrozenText = computed(() => t('common.frozenBalance') === 'common.frozenBalance' ? '冻结金额' : t('common.frozenBalance'))
 const balanceTotalText = computed(() => t('common.totalBalance') === 'common.totalBalance' ? '总余额' : t('common.totalBalance'))

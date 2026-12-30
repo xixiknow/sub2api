@@ -48,6 +48,7 @@ type AdminHandlers struct {
 	Profit                 *admin.ProfitHandler
 	UpstreamBalance        *admin.UpstreamBalanceHandler
 	EmailCampaign          *admin.EmailCampaignHandler
+	GiftWallet             *admin.GiftWalletHandler
 }
 
 // Handlers contains all HTTP handlers
@@ -77,6 +78,7 @@ type Handlers struct {
 	ModelPlaza       *ModelPlazaHandler
 	AsyncImage       *AsyncImageHandler
 	BatchImage       *BatchImageHandler
+	GiftWallet       *GiftWalletHandler
 }
 
 // BuildInfo contains build-time information

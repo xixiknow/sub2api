@@ -9,7 +9,7 @@
     <span
       v-else
       class="font-medium"
-      :class="isLow ? 'text-red-600 dark:text-red-400' : 'text-emerald-600 dark:text-emerald-400'"
+      :class="isLow ? 'text-red-600 dark:text-red-400' : 'text-gray-700 dark:text-gray-200'"
     >
       ${{ formatAmount(result.balance) }}
     </span>
@@ -39,12 +39,12 @@ const props = withDefaults(defineProps<{
   lowThreshold?: number
 }>(), {
   result: null,
-  lowThreshold: 5
+  lowThreshold: 0
 })
 
 const { t } = useI18n()
 
-const isLow = computed(() => (props.result?.balance ?? Infinity) < props.lowThreshold)
+const isLow = computed(() => (props.result?.balance ?? Infinity) <= props.lowThreshold)
 
 const sourceLabel = computed(() => {
   switch (props.result?.source) {

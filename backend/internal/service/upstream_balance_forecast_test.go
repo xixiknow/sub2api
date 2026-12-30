@@ -108,11 +108,13 @@ func TestBuildUpstreamWalletsForecastAndPriority(t *testing.T) {
 }
 
 func TestBuildUpstreamWalletsMergesSharedSub2APIWallet(t *testing.T) {
-	// 同站点、余额相同、无 key 级限额的 sub2api key 视为同一钱包。
+	// 显式确认后合并共享钱包。
 	a1 := relayAccount(11, "key-a", "https://relay.example.com", okSnap(UpstreamBalanceSourceSub2API, 42.5, nil))
 	a2 := relayAccount(12, "key-b", "https://RELAY.example.com/v1", okSnap(UpstreamBalanceSourceSub2API, 42.5, nil))
 	// 同站点但有独立额度的账号可以手动拆出。
 	a3 := relayAccount(13, "key-quota", "https://relay.example.com", okSnap(UpstreamBalanceSourceSub2API, 42.5, fptr(50)))
+	a1.Extra[UpstreamWalletExtraKey] = "relay"
+	a2.Extra[UpstreamWalletExtraKey] = "relay"
 	a3.Extra[upstreamWalletIndependentExtraKey] = true
 	a2.Extra[UpstreamBalanceAlertExtraKey] = map[string]any{"min_balance": 50}
 
@@ -271,6 +273,14 @@ func (r *fakeUpstreamOpsRepo) ListAlerts(context.Context, time.Time, int) ([]Ups
 	return r.alerts, nil
 }
 
+func (r *fakeUpstreamOpsRepo) RollupActivity(context.Context, time.Time) error { return nil }
+func (r *fakeUpstreamOpsRepo) Activity(context.Context, []int64, time.Time) (map[int64]*WalletActivity, error) {
+	return map[int64]*WalletActivity{}, nil
+}
+func (r *fakeUpstreamOpsRepo) TestedModels(context.Context, time.Time) ([]WalletTest, error) {
+	return nil, nil
+}
+
 type fakeUpstreamAccountRepo struct {
 	AccountRepository
 	accounts     []Account
@@ -384,6 +394,7 @@ func newTestOpsService(t *testing.T, accounts []Account) (*UpstreamBalanceOpsSer
 	svc.newSMS = func(sms.Config) (sms.Provider, error) { return provider, nil }
 	cfg := defaultUpstreamBalanceAlertConfig()
 	cfg.Enabled = true
+	cfg.AutoPauseExhausted = true
 	cfg.Phones = []string{"13800000000"}
 	cfg.SMS = UpstreamBalanceSMSConfig{Provider: sms.ProviderAliyun, AccessKeyID: "ak", AccessKeySecret: "secret", SignName: "s", TemplateID: "SMS_1"}
 	if _, err := svc.UpdateConfig(context.Background(), cfg); err != nil {

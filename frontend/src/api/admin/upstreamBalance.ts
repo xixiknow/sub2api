@@ -35,7 +35,41 @@ export interface UpstreamWalletMember {
   override?: UpstreamBalanceAlertOverride
 }
 
-export interface UpstreamWallet {
+export interface WalletNotes {
+  star: boolean
+  reserve: boolean
+  link: string
+  review: string
+  note: string
+}
+
+export interface Substitute {
+  account_id: number
+  name: string
+  key: string
+  group_id: number
+  model: string
+  at: string
+  balance: number
+  rate: number
+  original_rate: number
+  limit: number
+}
+
+export interface UpstreamWallet extends WalletNotes {
+  category: string
+  reason?: string
+  inactive: boolean
+  restricted: boolean
+  ambiguous: boolean
+  due: boolean
+  urgent: boolean
+  refill: boolean
+  last_success?: { balance?: number; fetched_at: string; currency?: string }
+  last_used?: string
+  observe_days?: number
+  reused_at?: string
+  reused_cost: number
   key: string
   primary_account_id: number
   site: string
@@ -81,6 +115,26 @@ export interface UpstreamBalanceOverviewSummary {
 }
 
 export interface UpstreamBalanceOverview {
+  total: number
+  count: number
+  currency: string
+  currencies: string[]
+  labels?: string[]
+  verified: number
+  dormant: number
+  dormant_count: number
+  star_count: number
+  due: number
+  active: number
+  reserve: number
+  watching: number
+  unverified: number
+  urgent: number
+  refill_amount: number
+  reused_cost: number
+  tasks?: UpstreamWallet[]
+  pinned?: UpstreamWallet[]
+  idle_top?: UpstreamWallet[]
   summary: UpstreamBalanceOverviewSummary
   wallets: UpstreamWallet[]
   thresholds: UpstreamBalanceThresholds
@@ -117,6 +171,8 @@ export interface UpstreamBalanceSMSConfig {
 }
 
 export interface UpstreamBalanceAlertConfig {
+  weekly: boolean
+  collection_disabled: boolean
   enabled: boolean
   channel: UpstreamBalanceAlertChannel
   warn_days: number
@@ -135,7 +191,8 @@ export interface UpstreamBalanceAlertConfig {
 
 export interface UpstreamBalanceAlert {
   id: number
-  level: 'warn' | 'critical' | 'exhausted' | 'test'
+  level: 'warn' | 'critical' | 'exhausted' | 'test' | 'weekly'
+  receipts?: { recipient: string; failure?: string }[]
   account_levels: Record<string, string>
   content: string
   provider: string
@@ -146,6 +203,14 @@ export interface UpstreamBalanceAlert {
 }
 
 export interface UpstreamBalanceOverviewQuery {
+  view?: string
+  key?: string
+  scope?: string
+  sort?: string
+  currency?: string
+  days?: number
+  page?: number
+  size?: number
   platform?: string
   status?: string
   group_id?: number
@@ -153,27 +218,55 @@ export interface UpstreamBalanceOverviewQuery {
 }
 
 export async function getOverview(params: UpstreamBalanceOverviewQuery): Promise<UpstreamBalanceOverview> {
-  const { data } = await apiClient.get<UpstreamBalanceOverview>('/admin/upstream-balance/overview', { params })
-  return data
-}
-
-export async function refreshAll(): Promise<void> {
-  await apiClient.post('/admin/upstream-balance/refresh-all', undefined, { timeout: 300000 })
-}
-
-export async function getHistory(accountId: number, days = 7): Promise<UpstreamBalanceHistory> {
-  const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone
-  const { data } = await apiClient.get<UpstreamBalanceHistory>(`/admin/upstream-balance/accounts/${accountId}/history`, {
-    params: { days, timezone }
+  const { data } = await apiClient.get<UpstreamBalanceOverview>('/admin/upstream-balance/overview', {
+    params
   })
   return data
 }
 
-export async function updateWalletLabel(accountIds: number[], label: string, independent = false): Promise<void> {
+export async function refreshAll(retry = false) {
+  const { data } = await apiClient.post<{ ok: number; failed: number; unsupported: number; skipped: number }>(
+    '/admin/upstream-balance/refresh-all',
+    undefined,
+    { params: { retry }, timeout: 310000 }
+  )
+  return data
+}
+
+export async function updateInventory(keys: string[], fields: Partial<WalletNotes>) {
+  await apiClient.put('/admin/upstream-balance/inventory', { keys, ...fields })
+}
+
+export async function substitutes(key: string, days: number) {
+  const { data } = await apiClient.get<Substitute[]>('/admin/upstream-balance/substitutes', {
+    params: { key, days }
+  })
+  return data
+}
+
+export async function getHistory(accountId: number, days = 7): Promise<UpstreamBalanceHistory> {
+  const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone
+  const { data } = await apiClient.get<UpstreamBalanceHistory>(
+    `/admin/upstream-balance/accounts/${accountId}/history`,
+    {
+      params: { days, timezone }
+    }
+  )
+  return data
+}
+
+export async function updateWalletLabel(
+  accountIds: number[],
+  label: string,
+  independent = false
+): Promise<void> {
   await apiClient.put('/admin/upstream-balance/wallet-label', { account_ids: accountIds, label, independent })
 }
 
-export async function updateAccountAlert(accountId: number, override: UpstreamBalanceAlertOverride): Promise<void> {
+export async function updateAccountAlert(
+  accountId: number,
+  override: UpstreamBalanceAlertOverride
+): Promise<void> {
   await apiClient.put(`/admin/upstream-balance/accounts/${accountId}/alert`, override)
 }
 
@@ -182,22 +275,33 @@ export async function getSettings(): Promise<UpstreamBalanceAlertConfig> {
   return data
 }
 
-export async function updateSettings(config: UpstreamBalanceAlertConfig): Promise<UpstreamBalanceAlertConfig> {
+export async function updateSettings(
+  config: UpstreamBalanceAlertConfig
+): Promise<UpstreamBalanceAlertConfig> {
   const { data } = await apiClient.put<UpstreamBalanceAlertConfig>('/admin/upstream-balance/settings', config)
   return data
 }
 
-export async function sendTestSMS(): Promise<void> {
-  await apiClient.post('/admin/upstream-balance/settings/test-sms')
+export async function sendTestSMS(config?: UpstreamBalanceAlertConfig, retry?: number) {
+  const { data } = await apiClient.post<UpstreamBalanceAlert>(
+    '/admin/upstream-balance/settings/test-sms',
+    { config, retry },
+    { timeout: 180000 }
+  )
+  return data
 }
 
 export async function listAlerts(days = 30): Promise<UpstreamBalanceAlert[]> {
-  const { data } = await apiClient.get<UpstreamBalanceAlert[]>('/admin/upstream-balance/alerts', { params: { days } })
+  const { data } = await apiClient.get<UpstreamBalanceAlert[]>('/admin/upstream-balance/alerts', {
+    params: { days }
+  })
   return data
 }
 
 export const upstreamBalanceAPI = {
   getOverview,
+  updateInventory,
+  substitutes,
   refreshAll,
   getHistory,
   updateAccountAlert,

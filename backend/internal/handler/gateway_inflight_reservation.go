@@ -158,12 +158,41 @@ func reserveInflightBalanceCtx(
 	subscription *service.UserSubscription,
 	req service.InflightEstimateRequest,
 ) (context.Context, func(), error) {
-	if billing == nil || estimator == nil || apiKey == nil || apiKey.User == nil || !billing.InflightReservationEnabled() {
+	if billing == nil || estimator == nil || apiKey == nil || apiKey.User == nil {
 		return ctx, inflightNoop, nil
 	}
 	if apiKey.Group != nil && apiKey.Group.IsSubscriptionType() && subscription != nil {
 		return ctx, inflightNoop, nil
 	}
+
+	// Lock real-time gift wallet policy snapshot at request start (used for streaming settlement
+	// and residual-balance check even when Redis inflight reservation is disabled).
+	if gw := billing.GiftWalletService(); gw != nil {
+		snap := service.GiftBillingSnapshotFromContext(ctx)
+		if snap == nil || (apiKey.Group != nil && snap.GroupID != apiKey.Group.ID) {
+			snap = gw.ResolveBillingSnapshot(ctx, apiKey.Group)
+			ctx = service.WithGiftBillingSnapshot(ctx, snap)
+		}
+	}
+
+	if !billing.InflightReservationEnabled() {
+		// Even when inflight reservation is off, enforce gift-only residual sufficiency for zero/negative recharge users.
+		if gw := billing.GiftWalletService(); gw != nil {
+			if snap := service.GiftBillingSnapshotFromContext(ctx); snap != nil && snap.Eligible {
+				if balance, err := billing.GetUserBalance(ctx, apiKey.User.ID); err == nil && balance <= 0 {
+					estimate, priced := estimator.EstimateInflightReservation(ctx, apiKey, req)
+					if priced && estimate > 0 {
+						avail, strict, insuffErr := gw.ComputeEffectiveAvailableUSD(ctx, apiKey.User.ID, balance, snap)
+						if strict && avail < estimate {
+							return ctx, inflightNoop, insuffErr
+						}
+					}
+				}
+			}
+		}
+		return ctx, inflightNoop, nil
+	}
+
 	estimate, priced := estimator.EstimateInflightReservation(ctx, apiKey, req)
 	if !priced && billing.InflightReservationFailClosedOnUnpriced() {
 		return ctx, inflightNoop, service.ErrInsufficientBalance

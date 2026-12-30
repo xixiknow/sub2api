@@ -197,12 +197,17 @@ func (s *PaymentService) toPaid(ctx context.Context, o *dbent.PaymentOrder, trad
 	previousStatus := o.Status
 	now := time.Now()
 	// A verified success notification means the money has already moved, so
-	// an expired order is recovered no matter how long ago it expired, the
-	// same as a cancelled one. Gateways such as EasyPay keep the hosted
-	// cashier open after our local expiry, so late payments are normal.
+	// an expired, cancelled, or unpaid gateway-failed order is recovered cleanly
+	// with PaidAt, PaymentTradeNo, and PayAmount persisted.
 	c, err := s.entClient.PaymentOrder.Update().Where(
 		paymentorder.IDEQ(o.ID),
-		paymentorder.StatusIn(OrderStatusPending, OrderStatusCancelled, OrderStatusExpired),
+		paymentorder.Or(
+			paymentorder.StatusIn(OrderStatusPending, OrderStatusCancelled, OrderStatusExpired),
+			paymentorder.And(
+				paymentorder.StatusEQ(OrderStatusFailed),
+				paymentorder.PaidAtIsNil(),
+			),
+		),
 	).SetStatus(OrderStatusPaid).SetPayAmount(paid).SetPaymentTradeNo(tradeNo).SetPaidAt(now).ClearFailedAt().ClearFailedReason().Save(ctx)
 	if err != nil {
 		return fmt.Errorf("update to PAID: %w", err)
@@ -210,7 +215,7 @@ func (s *PaymentService) toPaid(ctx context.Context, o *dbent.PaymentOrder, trad
 	if c == 0 {
 		return s.alreadyProcessed(ctx, o)
 	}
-	if previousStatus == OrderStatusCancelled || previousStatus == OrderStatusExpired {
+	if previousStatus == OrderStatusCancelled || previousStatus == OrderStatusExpired || previousStatus == OrderStatusFailed {
 		slog.Info("order recovered from webhook payment success",
 			"orderID", o.ID,
 			"previousStatus", previousStatus,
@@ -236,7 +241,12 @@ func (s *PaymentService) alreadyProcessed(ctx context.Context, o *dbent.PaymentO
 	switch cur.Status {
 	case OrderStatusCompleted, OrderStatusRefunded:
 		return nil
-	case OrderStatusFailed, OrderStatusPaid, OrderStatusRecharging:
+	case OrderStatusFailed:
+		if cur.PaidAt == nil {
+			return fmt.Errorf("refusing to fulfill unpaid failed order %d", o.ID)
+		}
+		return s.executeFulfillment(ctx, o.ID)
+	case OrderStatusPaid, OrderStatusRecharging:
 		return s.executeFulfillment(ctx, o.ID)
 	default:
 		return nil
@@ -298,6 +308,9 @@ func (s *PaymentService) ExecuteBalanceFulfillment(ctx context.Context, oid int6
 	}
 	if o.Status != OrderStatusPaid && o.Status != OrderStatusFailed && o.Status != OrderStatusRecharging {
 		return infraerrors.BadRequest("INVALID_STATUS", "order cannot fulfill in status "+o.Status)
+	}
+	if o.Status == OrderStatusFailed && o.PaidAt == nil {
+		return infraerrors.BadRequest("INVALID_STATUS", "unpaid failed order cannot fulfill")
 	}
 	lease, err := s.acquirePaymentFulfillmentLease(ctx, o)
 	if err != nil {
@@ -574,6 +587,9 @@ func (s *PaymentService) ExecuteSubscriptionFulfillment(ctx context.Context, oid
 	}
 	if o.Status != OrderStatusPaid && o.Status != OrderStatusFailed && o.Status != OrderStatusRecharging {
 		return infraerrors.BadRequest("INVALID_STATUS", "order cannot fulfill in status "+o.Status)
+	}
+	if o.Status == OrderStatusFailed && o.PaidAt == nil {
+		return infraerrors.BadRequest("INVALID_STATUS", "unpaid failed order cannot fulfill")
 	}
 	if o.SubscriptionGroupID == nil || o.SubscriptionDays == nil {
 		return infraerrors.BadRequest("INVALID_STATUS", "missing subscription info")

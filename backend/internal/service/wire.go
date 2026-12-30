@@ -913,8 +913,11 @@ func ProvideBillingCacheService(
 	rateRepo UserGroupRateRepository,
 	cfg *config.Config,
 	userPlatformQuotaRepo UserPlatformQuotaRepository,
+	giftWalletService *GiftWalletService,
 ) *BillingCacheService {
-	return NewBillingCacheService(cache, userRepo, subRepo, apiKeyRepo, rpmCache, rateRepo, cfg, userPlatformQuotaRepo)
+	svc := NewBillingCacheService(cache, userRepo, subRepo, apiKeyRepo, rpmCache, rateRepo, cfg, userPlatformQuotaRepo)
+	svc.SetGiftWalletService(giftWalletService)
+	return svc
 }
 
 // ProvideAPIKeyService wires APIKeyService and connects rate-limit cache invalidation.
@@ -928,10 +931,12 @@ func ProvideAPIKeyService(
 	cfg *config.Config,
 	billingCacheService *BillingCacheService,
 	concurrencyService *ConcurrencyService,
+	giftWalletService *GiftWalletService,
 ) *APIKeyService {
 	svc := NewAPIKeyService(apiKeyRepo, userRepo, groupRepo, userSubRepo, userGroupRateRepo, cache, cfg)
 	svc.SetRateLimitCacheInvalidator(billingCacheService)
 	svc.SetConcurrencyService(concurrencyService)
+	svc.SetGiftWalletService(giftWalletService)
 	return svc
 }
 
@@ -1047,7 +1052,7 @@ var ProviderSet = wire.NewSet(
 	NewGrokQuotaFetcher,
 	NewUserAttributeService,
 	NewCheckinService,
-	NewQQBotService,
+	ProvideQQBotService,
 	NewUsageCache,
 	NewTotpService,
 	NewErrorPassthroughService,
@@ -1081,6 +1086,11 @@ var ProviderSet = wire.NewSet(
 	NewChannelMonitorRequestTemplateService,
 	ProvideUserPlatformQuotaUsageFlusher,
 	NewTGShopService,
+	NewGiftWalletService,
+	NewGiftCampaignService,
+	NewGiftLotteryService,
+	ProvideGiftActivationService,
+	NewRegistrationTelemetryService,
 	NewUsageBillingLaneCombiner,
 	ProvideUsageBillingRepository,
 )
@@ -1088,6 +1098,43 @@ var ProviderSet = wire.NewSet(
 // ProvideUsageBillingRepository 以按用户合并结算的通道作为各服务使用的计费仓储。
 func ProvideUsageBillingRepository(lanes *UsageBillingLaneCombiner) UsageBillingRepository {
 	return lanes
+}
+
+// ProvideGiftActivationService wires Phase 2 activation with Phase 3 campaign settlement & signup hooks
+// without creating cyclic constructor dependencies.
+func ProvideGiftActivationService(
+	repo GiftActivationRepository,
+	settingRepo SettingRepository,
+	authService *AuthService,
+	campaignService *GiftCampaignService,
+	cfg *config.Config,
+) *GiftActivationService {
+	svc := NewGiftActivationService(repo, settingRepo, authService, cfg)
+	if campaignService != nil {
+		svc.SetCampaignService(campaignService)
+		campaignService.SetActivationService(svc)
+		if authService != nil {
+			authService.SetGiftSignupHook(campaignService)
+		}
+	}
+	return svc
+}
+
+// ProvideQQBotService 创建 QQBotService 并注入阶段二新人活动激活服务。
+func ProvideQQBotService(
+	db *sql.DB,
+	settingRepo SettingRepository,
+	settings *SettingService,
+	userRepo UserRepository,
+	groupRepo GroupRepository,
+	checkin *CheckinService,
+	monitor *ChannelMonitorService,
+	affiliate *AffiliateService,
+	giftActivation *GiftActivationService,
+) *QQBotService {
+	svc := NewQQBotService(db, settingRepo, settings, userRepo, groupRepo, checkin, monitor, affiliate)
+	svc.SetGiftActivationService(giftActivation)
+	return svc
 }
 
 // ProvideUserPlatformQuotaUsageFlusher 创建并启动 UserPlatformQuotaUsageFlusher。

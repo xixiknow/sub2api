@@ -5,6 +5,7 @@
 
 import { apiClient } from './client'
 import { refreshAuthTokens, type RefreshTokenResponse } from './tokenRefresh'
+import { getRegistrationTelemetryContext, getRegistrationTelemetryHeaders } from '@/utils/registrationTelemetry'
 export type { RefreshTokenResponse } from './tokenRefresh'
 import type {
   LoginRequest,
@@ -56,7 +57,7 @@ export async function startOAuthLogin(
   const { data } = await apiClient.post<OAuthLoginStartResponse>(
     `/auth/oauth/${request.provider}/start`,
     proof,
-    { params: request.params }
+    { params: request.params, headers: getRegistrationTelemetryHeaders() }
   )
   return data
 }
@@ -173,7 +174,15 @@ export async function login2FA(request: TotpLogin2FARequest): Promise<AuthRespon
  * @returns Authentication response with token and user data
  */
 export async function register(userData: RegisterRequest): Promise<AuthResponse> {
-  const { data } = await apiClient.post<AuthResponse>('/auth/register', userData)
+  const telemetry = getRegistrationTelemetryContext()
+  const payload: RegisterRequest = {
+    flow_id: userData.flow_id || telemetry.flow_id,
+    browser_fp_hash: userData.browser_fp_hash || telemetry.browser_fp_hash,
+    ...userData
+  }
+  const { data } = await apiClient.post<AuthResponse>('/auth/register', payload, {
+    headers: getRegistrationTelemetryHeaders()
+  })
 
   // Store token and user data
   setAuthToken(data.access_token)
@@ -473,16 +482,31 @@ export function resolveWeChatOAuthStartStrict(
 export async function sendVerifyCode(
   request: SendVerifyCodeRequest
 ): Promise<SendVerifyCodeResponse> {
-  const { data } = await apiClient.post<SendVerifyCodeResponse>('/auth/send-verify-code', request)
+  const telemetry = getRegistrationTelemetryContext()
+  const payload: SendVerifyCodeRequest = {
+    flow_id: request.flow_id || telemetry.flow_id,
+    browser_fp_hash: request.browser_fp_hash || telemetry.browser_fp_hash,
+    ...request
+  }
+  const { data } = await apiClient.post<SendVerifyCodeResponse>('/auth/send-verify-code', payload, {
+    headers: getRegistrationTelemetryHeaders()
+  })
   return data
 }
 
 export async function sendPendingOAuthVerifyCode(
   request: SendVerifyCodeRequest
 ): Promise<PendingOAuthSendVerifyCodeResponse> {
+  const telemetry = getRegistrationTelemetryContext()
+  const payload: SendVerifyCodeRequest = {
+    flow_id: request.flow_id || telemetry.flow_id,
+    browser_fp_hash: request.browser_fp_hash || telemetry.browser_fp_hash,
+    ...request
+  }
   const { data } = await apiClient.post<PendingOAuthSendVerifyCodeResponse>(
     '/auth/oauth/pending/send-verify-code',
-    request
+    payload,
+    { headers: getRegistrationTelemetryHeaders() }
   )
   return data
 }

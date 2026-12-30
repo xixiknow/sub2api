@@ -1,16 +1,22 @@
+import { defineComponent, h } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import RegisterView from '@/views/auth/RegisterView.vue'
 
 const {
   getPublicSettingsMock,
+  validateInvitationCodeMock,
+  startOAuthLoginMock,
   registerMock,
   showErrorMock,
   pushMock,
   verifyActionMock,
-  appStoreMock
+  appStoreMock,
+  locationState
 } = vi.hoisted(() => ({
   getPublicSettingsMock: vi.fn(),
+  validateInvitationCodeMock: vi.fn(),
+  startOAuthLoginMock: vi.fn(),
   registerMock: vi.fn(),
   showErrorMock: vi.fn(),
   pushMock: vi.fn(),
@@ -20,6 +26,9 @@ const {
     showError: (...args: unknown[]) => showErrorMock(...args),
     showSuccess: vi.fn(),
     showWarning: vi.fn()
+  },
+  locationState: {
+    href: 'http://localhost/register'
   }
 }))
 
@@ -69,7 +78,33 @@ vi.mock('@/api/auth', async () => {
   const actual = await vi.importActual<typeof import('@/api/auth')>('@/api/auth')
   return {
     ...actual,
-    getPublicSettings: (...args: unknown[]) => getPublicSettingsMock(...args)
+    getPublicSettings: (...args: unknown[]) => getPublicSettingsMock(...args),
+    validateInvitationCode: (...args: unknown[]) => validateInvitationCodeMock(...args),
+    startOAuthLogin: (...args: unknown[]) => startOAuthLoginMock(...args)
+  }
+})
+
+const EmailOAuthButtonsStub = defineComponent({
+  props: {
+    disabled: Boolean,
+    googleEnabled: Boolean,
+    githubEnabled: Boolean
+  },
+  emits: ['start'],
+  setup(props, { emit }) {
+    return () =>
+      props.googleEnabled || props.githubEnabled
+        ? h('button', {
+            type: 'button',
+            'data-testid': 'google-oauth-start',
+            disabled: props.disabled,
+            onClick: () =>
+              emit('start', {
+                provider: 'google',
+                params: { redirect: '/dashboard' }
+              })
+          })
+        : null
   }
 })
 
@@ -84,7 +119,7 @@ function mountRegister() {
           methods: { verifyAction: verifyActionMock, reset: vi.fn() }
         },
         LoginAgreementPrompt: true,
-        EmailOAuthButtons: true,
+        EmailOAuthButtons: EmailOAuthButtonsStub,
         LinuxDoOAuthSection: true,
         WechatOAuthSection: true,
         OidcOAuthSection: true,
@@ -98,14 +133,23 @@ function mountRegister() {
 describe('RegisterView', () => {
   beforeEach(() => {
     getPublicSettingsMock.mockReset()
+    validateInvitationCodeMock.mockReset()
+    startOAuthLoginMock.mockReset()
     registerMock.mockReset()
     showErrorMock.mockReset()
     pushMock.mockReset()
     verifyActionMock.mockReset()
     appStoreMock.cachedPublicSettings = null
     sessionStorage.removeItem('register_data')
+    locationState.href = 'http://localhost/register'
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      value: locationState
+    })
     verifyActionMock.mockResolvedValue({ token: 'ticket', randstr: 'randstr' })
     getPublicSettingsMock.mockResolvedValue(publicSettings)
+    validateInvitationCodeMock.mockResolvedValue({ valid: true })
+    startOAuthLoginMock.mockResolvedValue({ authorize_url: 'https://accounts.google.com/o/oauth2/v2/auth' })
     registerMock.mockResolvedValue({})
   })
 
@@ -324,5 +368,71 @@ describe('RegisterView', () => {
       expect.objectContaining({ email: 'user@allowed.com' })
     )
     expect(showErrorMock).not.toHaveBeenCalled()
+  })
+
+  it('blocks third-party oauth before captcha when invitation code is enabled and missing', async () => {
+    getPublicSettingsMock.mockResolvedValueOnce({
+      ...publicSettings,
+      turnstile_enabled: false,
+      tencent_captcha_enabled: true,
+      tencent_captcha_app_id: 'app-id',
+      invitation_code_enabled: true,
+      google_oauth_enabled: true
+    })
+
+    const wrapper = mountRegister()
+    await flushPromises()
+
+    await wrapper.get('[data-testid="google-oauth-start"]').trigger('click')
+    await flushPromises()
+
+    expect(showErrorMock).toHaveBeenCalledWith('auth.invitationCodeRequired')
+    expect(verifyActionMock).not.toHaveBeenCalled()
+    expect(startOAuthLoginMock).not.toHaveBeenCalled()
+    expect(locationState.href).toBe('http://localhost/register')
+  })
+
+  it('blocks third-party oauth when invitation code validation fails', async () => {
+    getPublicSettingsMock.mockResolvedValueOnce({
+      ...publicSettings,
+      turnstile_enabled: false,
+      invitation_code_enabled: true,
+      google_oauth_enabled: true
+    })
+    validateInvitationCodeMock.mockResolvedValueOnce({
+      valid: false,
+      error_code: 'INVITATION_CODE_INVALID'
+    })
+
+    const wrapper = mountRegister()
+    await flushPromises()
+    await wrapper.get('#invitation_code').setValue('BADCODE')
+    await wrapper.get('[data-testid="google-oauth-start"]').trigger('click')
+    await flushPromises()
+
+    expect(validateInvitationCodeMock).toHaveBeenCalledWith('BADCODE')
+    expect(showErrorMock).toHaveBeenCalledWith('auth.invitationCodeInvalid')
+    expect(locationState.href).toBe('http://localhost/register')
+  })
+
+  it('validates and forwards invitation_code when starting third-party oauth', async () => {
+    getPublicSettingsMock.mockResolvedValueOnce({
+      ...publicSettings,
+      turnstile_enabled: false,
+      invitation_code_enabled: true,
+      google_oauth_enabled: true
+    })
+    validateInvitationCodeMock.mockResolvedValueOnce({ valid: true })
+
+    const wrapper = mountRegister()
+    await flushPromises()
+    await wrapper.get('#invitation_code').setValue('INVITE123')
+    await wrapper.get('[data-testid="google-oauth-start"]').trigger('click')
+    await flushPromises()
+
+    expect(validateInvitationCodeMock).toHaveBeenCalledWith('INVITE123')
+    expect(locationState.href).toBe(
+      '/api/v1/auth/oauth/google/start?redirect=%2Fdashboard&invitation_code=INVITE123'
+    )
   })
 })

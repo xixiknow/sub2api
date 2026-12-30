@@ -26,6 +26,12 @@ type InflightBalanceReservationCache interface {
 	ReleaseInflightBalance(ctx context.Context, userID int64, requestID string) error
 }
 
+// InflightBalanceReservationStrictCache is an optional extension of InflightBalanceReservationCache
+// that enforces (available - inflight_sum) >= amount even when count == 0 (used for gift-only requests).
+type InflightBalanceReservationStrictCache interface {
+	ReserveInflightBalanceStrict(ctx context.Context, userID int64, requestID string, amount, balance float64, ttl time.Duration, strictFirst bool) (bool, float64, error)
+}
+
 // InflightScopeReservationCache 订阅 / API Key 维度在途预留的缓存能力（可选），用于扣费前即可确定金额的费用；
 // 未实现时这两个维度不登记预留（fail-open），准入仍按库中用量校验。
 type InflightScopeReservationCache interface {
@@ -323,21 +329,47 @@ func (s *BillingCacheService) reserveInflight(ctx context.Context, user *User, g
 		return nil, nil
 	}
 
+	effectiveBalance := balance
+	strictFirst := false
+	var insufficientErr error = ErrInsufficientBalance
+	if s.giftWalletService != nil {
+		snap := GiftBillingSnapshotFromContext(ctx)
+		if snap == nil || (group != nil && snap.GroupID != group.ID) {
+			snap = s.giftWalletService.ResolveBillingSnapshot(ctx, group)
+		}
+		effectiveBalance, strictFirst, insufficientErr = s.giftWalletService.ComputeEffectiveAvailableUSD(ctx, user.ID, balance, snap)
+		if strictFirst && effectiveBalance < estimate {
+			return nil, insufficientErr
+		}
+	}
+
 	ttl := defaultInflightReservationTTL
 	if cfg.TTLSeconds > 0 {
 		ttl = time.Duration(cfg.TTLSeconds) * time.Second
 	}
 	requestID := uuid.NewString()
 	reserveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), inflightReservationReserveTimeout)
-	allowed, inflight, err := rc.ReserveInflightBalance(reserveCtx, user.ID, requestID, estimate, balance, ttl)
+	var (
+		allowed  bool
+		inflight float64
+	)
+	if strictFirst {
+		if sc, ok := rc.(InflightBalanceReservationStrictCache); ok && sc != nil {
+			allowed, inflight, err = sc.ReserveInflightBalanceStrict(reserveCtx, user.ID, requestID, estimate, effectiveBalance, ttl, true)
+		} else {
+			allowed, inflight, err = rc.ReserveInflightBalance(reserveCtx, user.ID, requestID, estimate, effectiveBalance, ttl)
+		}
+	} else {
+		allowed, inflight, err = rc.ReserveInflightBalance(reserveCtx, user.ID, requestID, estimate, effectiveBalance, ttl)
+	}
 	cancel()
 	if err != nil {
 		logger.LegacyPrintf("service.billing_cache", "Warning: inflight reservation failed for user %d (fail-open): %v", user.ID, err)
 		return nil, nil
 	}
 	if !allowed {
-		logger.LegacyPrintf("service.billing_cache", "inflight reservation rejected: user=%d balance=%.6f inflight=%.6f estimate=%.6f", user.ID, balance, inflight, estimate)
-		return nil, ErrInsufficientBalance
+		logger.LegacyPrintf("service.billing_cache", "inflight reservation rejected: user=%d balance=%.6f effective=%.6f inflight=%.6f estimate=%.6f", user.ID, balance, effectiveBalance, inflight, estimate)
+		return nil, insufficientErr
 	}
 
 	r := &InflightReservation{cache: rc, userID: user.ID, requestID: requestID, amount: estimate, ttl: ttl}

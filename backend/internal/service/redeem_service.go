@@ -380,8 +380,29 @@ func unsupportedRedeemTypeError(codeType string) error {
 	return infraerrors.BadRequest("REDEEM_CODE_UNSUPPORTED_TYPE", fmt.Sprintf("unsupported redeem type: %s", codeType))
 }
 
+// isInternalFulfillmentRedeemCode reports whether a code belongs to an internal
+// payment or TGShop fulfillment flow. Such codes must never be redeemable via
+// the public user redeem endpoint.
+func isInternalFulfillmentRedeemCode(code string) bool {
+	trimmed := strings.TrimSpace(code)
+	if len(trimmed) >= 4 && strings.EqualFold(trimmed[:4], "PAY-") {
+		return true
+	}
+	if len(trimmed) >= 7 && strings.EqualFold(trimmed[:7], "tgshop-") {
+		return true
+	}
+	return false
+}
+
 // Redeem 使用兑换码
 func (s *RedeemService) Redeem(ctx context.Context, userID int64, code string) (*RedeemCode, error) {
+	if isInternalFulfillmentRedeemCode(code) {
+		if err := s.checkRedeemRateLimit(ctx, userID); err != nil {
+			return nil, err
+		}
+		s.incrementRedeemErrorCount(ctx, userID)
+		return nil, ErrRedeemCodeNotFound
+	}
 	return s.redeem(ctx, userID, code, enforceRedeemRateLimit)
 }
 

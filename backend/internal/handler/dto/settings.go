@@ -477,6 +477,7 @@ type PublicSettings struct {
 	AffiliateEnabled bool `json:"affiliate_enabled"`
 
 	CheckinEnabled        bool `json:"checkin_enabled"`
+	GiftWalletEnabled     bool `json:"gift_wallet_enabled"`
 	ImageWorkbenchEnabled bool `json:"image_workbench_enabled"`
 	ContactPageEnabled    bool `json:"contact_page_enabled"`
 

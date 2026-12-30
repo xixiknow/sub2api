@@ -36,6 +36,16 @@
           </template>
         </span>
         <span
+          v-if="giftEligible"
+          class="inline-flex items-center whitespace-nowrap rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800 dark:bg-amber-900/40 dark:text-amber-200"
+        >
+          {{
+            giftMultiplier
+              ? t('giftWallet.eligibleBadgeWithRate', { rate: trimMultiplier(giftMultiplier) })
+              : t('giftWallet.eligibleBadge')
+          }}
+        </span>
+        <span
           v-if="hasPeakRate"
           class="inline-flex items-center whitespace-nowrap rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-700 dark:bg-amber-900/20 dark:text-amber-300"
           :title="peakRateTitle"
@@ -78,6 +88,8 @@ interface Props {
   peakStart?: string
   peakEnd?: string
   peakRateMultiplier?: number
+  giftEligible?: boolean
+  giftMultiplier?: number | null
   description?: string | null
   selected?: boolean
   showCheckmark?: boolean
@@ -88,8 +100,14 @@ const props = withDefaults(defineProps<Props>(), {
   selected: false,
   showCheckmark: true,
   userRateMultiplier: null,
-  peakRateEnabled: false
+  peakRateEnabled: false,
+  giftEligible: false,
+  giftMultiplier: null
 })
+
+function trimMultiplier(v: number): string {
+  return Number(v).toFixed(4).replace(/\.?0+$/, '')
+}
 
 // Whether user has a custom rate different from default
 const hasCustomRate = computed(() => {

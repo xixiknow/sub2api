@@ -51,8 +51,10 @@ func RegisterAdminRoutes(
 		// 盈利运营
 		registerProfitRoutes(admin, h)
 		registerUpstreamBalanceRoutes(admin, h)
+		registerGiftWalletRoutes(admin, h)
 		admin.GET("/qqbot/config", h.QQBot.GetConfig)
 		admin.PUT("/qqbot/config", h.QQBot.UpdateConfig)
+		admin.POST("/qqbot/poster/preview", h.QQBot.PreviewPoster)
 
 		// 公告管理
 		registerAnnouncementRoutes(admin, h)
@@ -142,6 +144,57 @@ func RegisterAdminRoutes(
 
 		// 操作审计日志
 		registerAuditLogRoutes(admin, h, stepUpAuth)
+	}
+}
+
+func registerGiftWalletRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
+	if h == nil || h.Admin == nil || h.Admin.GiftWallet == nil {
+		return
+	}
+	gw := admin.Group("/gift-wallet")
+	{
+		gw.GET("/config", h.Admin.GiftWallet.GetConfig)
+		gw.PUT("/config", h.Admin.GiftWallet.UpdateConfig)
+		gw.GET("/lots", h.Admin.GiftWallet.ListLots)
+		gw.GET("/ledger", h.Admin.GiftWallet.ListLedger)
+		gw.POST("/grant", h.Admin.GiftWallet.ManualGrant)
+		gw.POST("/reverse", h.Admin.GiftWallet.ReverseLot)
+		gw.POST("/batch-extend", h.Admin.GiftWallet.BatchExtendExpiry)
+		gw.GET("/registration-telemetry", h.Admin.GiftWallet.ListRegistrationTelemetry)
+	}
+	cr := admin.Group("/campaign-risk")
+	{
+		cr.GET("/config", h.Admin.GiftWallet.GetActivationConfig)
+		cr.PUT("/config", h.Admin.GiftWallet.UpdateActivationConfig)
+		cr.GET("/activations", h.Admin.GiftWallet.ListActivations)
+		cr.GET("/activations/:id", h.Admin.GiftWallet.GetActivationDetail)
+		cr.POST("/activations/:id/decide", h.Admin.GiftWallet.DecideActivation)
+		cr.POST("/activations/:id/resolve-appeal", h.Admin.GiftWallet.ResolveActivationAppeal)
+		cr.POST("/activations/expire-sweep", h.Admin.GiftWallet.ExpireTimedOutActivations)
+		cr.GET("/qq-binding-history", h.Admin.GiftWallet.ListQQBindingHistory)
+	}
+	gc := admin.Group("/gift-campaigns")
+	{
+		gc.GET("", h.Admin.GiftWallet.ListCampaigns)
+		gc.POST("", h.Admin.GiftWallet.CreateCampaign)
+		gc.GET("/review-report", h.Admin.GiftWallet.GetOperationsReviewReport)
+		gc.GET("/abuse-alerts", h.Admin.GiftWallet.ListConsumptionAbuseAlerts)
+		gc.POST("/abuse-alerts/reverse-unused", h.Admin.GiftWallet.ReverseAbuseUnusedGift)
+		gc.POST("/activations/:id/decide-invite", h.Admin.GiftWallet.DecideInviteReward)
+		gc.GET("/:id", h.Admin.GiftWallet.GetCampaign)
+		gc.PUT("/:id", h.Admin.GiftWallet.UpdateCampaign)
+		gc.POST("/:id/status", h.Admin.GiftWallet.SetCampaignStatus)
+		gc.GET("/:id/audit", h.Admin.GiftWallet.ListCampaignAudit)
+		gc.GET("/:id/report", h.Admin.GiftWallet.GetCampaignReport)
+	}
+	gl := admin.Group("/gift-lotteries")
+	{
+		gl.GET("", h.Admin.GiftWallet.ListLotteries)
+		gl.POST("", h.Admin.GiftWallet.CreateLottery)
+		gl.GET("/draws", h.Admin.GiftWallet.ListLotteryDraws)
+		gl.GET("/:id", h.Admin.GiftWallet.GetLottery)
+		gl.PUT("/:id", h.Admin.GiftWallet.UpdateLottery)
+		gl.POST("/:id/status", h.Admin.GiftWallet.SetLotteryStatus)
 	}
 }
 
@@ -382,6 +435,8 @@ func registerProfitRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
 func registerUpstreamBalanceRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
 	ub := admin.Group("/upstream-balance")
 	{
+		ub.PUT("/inventory", h.Admin.UpstreamBalance.UpdateInventory)
+		ub.GET("/substitutes", h.Admin.UpstreamBalance.Substitutes)
 		ub.GET("/overview", h.Admin.UpstreamBalance.Overview)
 		ub.POST("/refresh-all", h.Admin.UpstreamBalance.RefreshAll)
 		ub.GET("/accounts/:id/history", h.Admin.UpstreamBalance.History)

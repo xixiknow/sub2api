@@ -1408,3 +1408,76 @@ func TestPaymentNotificationRecoversOrderPaidLongAfterExpiry(t *testing.T) {
 	require.Equal(t, OrderStatusCompleted, reloaded.Status)
 	require.Equal(t, "easypay-late-trade", reloaded.PaymentTradeNo)
 }
+
+func TestPaymentFulfillmentRejectsUnpaidFailedOrderAndRecoversViaVerifiedWebhook(t *testing.T) {
+	ctx := context.Background()
+	client := newPaymentConfigServiceTestClient(t)
+	ensurePaymentAuditOrderActionUniqueIndex(t, ctx, client)
+	order := createPaymentFulfillmentSubscriptionOrder(t, ctx, client, OrderStatusFailed, time.Now().Add(time.Hour))
+	order, err := client.PaymentOrder.UpdateOneID(order.ID).
+		SetOrderType(payment.OrderTypeBalance).
+		ClearPlanID().
+		ClearSubscriptionGroupID().
+		ClearSubscriptionDays().
+		ClearPaidAt().
+		SetPaymentTradeNo("").
+		Save(ctx)
+	require.NoError(t, err)
+
+	credited := 0.0
+	userRepo := &mockUserRepo{getByIDUser: &User{ID: order.UserID, Balance: 0}}
+	userRepo.updateBalanceFn = func(_ context.Context, _ int64, amount float64) error {
+		credited += amount
+		return nil
+	}
+	redeemService := NewRedeemService(&paymentFulfillmentRedeemRepo{}, userRepo, nil, &paymentFulfillmentRedeemCacheStub{}, nil, client, nil, nil)
+	svc := &PaymentService{entClient: client, redeemService: redeemService, userRepo: userRepo}
+
+	// Direct fulfillment of an unpaid FAILED order (e.g. CreatePayment gateway failure) must be rejected.
+	err = svc.ExecuteBalanceFulfillment(ctx, order.ID)
+	require.Error(t, err)
+	require.Equal(t, 0.0, credited)
+
+	// A verified payment webhook recovers the order cleanly, persisting PaidAt and PaymentTradeNo.
+	err = svc.HandlePaymentNotification(ctx, &payment.PaymentNotification{
+		TradeNo: "dulupay-recovered-trade",
+		OrderID: order.OutTradeNo,
+		Amount:  order.PayAmount,
+		Status:  payment.NotificationStatusSuccess,
+	}, payment.TypeAlipay)
+	require.NoError(t, err)
+	require.InDelta(t, order.Amount, credited, 1e-8)
+
+	reloaded, err := client.PaymentOrder.Get(ctx, order.ID)
+	require.NoError(t, err)
+	require.Equal(t, OrderStatusCompleted, reloaded.Status)
+	require.NotNil(t, reloaded.PaidAt)
+	require.Equal(t, "dulupay-recovered-trade", reloaded.PaymentTradeNo)
+}
+
+func TestPublicRedeemRejectsInternalFulfillmentCodePrefixes(t *testing.T) {
+	ctx := context.Background()
+	client := newPaymentConfigServiceTestClient(t)
+	userRepo := &mockUserRepo{getByIDUser: &User{ID: 7, Balance: 0}}
+	repo := &paymentFulfillmentRedeemRepo{
+		paymentOrderLifecycleRedeemRepo: paymentOrderLifecycleRedeemRepo{
+			codesByCode: map[string]*RedeemCode{
+				"PAY-99-12345":    {ID: 1, Code: "PAY-99-12345", Type: RedeemTypeBalance, Value: 100, Status: StatusUnused},
+				"tgshop-ORD12345": {ID: 2, Code: "tgshop-ORD12345", Type: RedeemTypeBalance, Value: 50, Status: StatusUnused},
+			},
+		},
+	}
+	cacheStub := &paymentFulfillmentRedeemCacheStub{}
+	redeemSvc := NewRedeemService(repo, userRepo, nil, cacheStub, nil, client, nil, nil)
+
+	for _, code := range []string{"PAY-99-12345", "pay-99-12345", "tgshop-ORD12345", "TGSHOP-ORD12345"} {
+		_, err := redeemSvc.Redeem(ctx, 7, code)
+		require.ErrorIs(t, err, ErrRedeemCodeNotFound, "public Redeem must reject internal code %q", code)
+	}
+	require.Equal(t, 4, cacheStub.incrementCalls)
+
+	// Trusted payment fulfillment path must still succeed for internal codes.
+	redeemed, err := redeemSvc.redeemForPaymentFulfillment(ctx, 7, "PAY-99-12345")
+	require.NoError(t, err)
+	require.Equal(t, StatusUsed, redeemed.Status)
+}

@@ -30,7 +30,19 @@ func RegisterAuthRoutes(
 	auth.Use(servermiddleware.BackendModeAuthGuard(settingService))
 	// 认证事件（登录/注册/2FA/token 刷新失败）入审计
 	auth.Use(gin.HandlerFunc(auditLog))
+	// 阶段一注册风控埋点观测（仅记录，不拦截）
+	auth.Use(h.Auth.RegistrationTelemetryObserverMiddleware())
 	{
+		// 注册风控前端埋点上报（仅记录，fail-open）
+		auth.POST("/telemetry", rateLimiter.LimitWithOptions("auth-telemetry", 60, time.Minute, middleware.RateLimitOptions{
+			FailureMode: middleware.RateLimitFailOpen,
+		}), h.Auth.RecordRegistrationTelemetry)
+		// 公开查询当前进行中的新人/邀请主活动（注册页引导横幅，fail-open）
+		if h.GiftWallet != nil {
+			auth.GET("/active-campaign", rateLimiter.LimitWithOptions("auth-active-campaign", 60, time.Minute, middleware.RateLimitOptions{
+				FailureMode: middleware.RateLimitFailOpen,
+			}), h.GiftWallet.GetPublicActiveCampaign)
+		}
 		// 注册/登录/2FA/验证码发送均属于高风险入口，增加服务端兜底限流（Redis 故障时 fail-close）
 		auth.POST("/register", rateLimiter.LimitWithOptions("auth-register", 5, time.Minute, middleware.RateLimitOptions{
 			FailureMode: middleware.RateLimitFailClose,

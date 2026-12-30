@@ -31,6 +31,8 @@ const (
 	dulupayHTTPTimeout     = 10 * time.Second
 	dulupayClockSkewSec    = int64(300)
 	maxDulupayResponseSize = 1 << 20
+	dulupayMaxURLBytes     = 255
+	dulupayMaxHostBytes    = 64
 
 	dulupaySceneAuto    = "auto"
 	dulupaySceneQRCode  = "qrcode"
@@ -114,6 +116,9 @@ func NewDulupay(instanceID string, config map[string]string) (*Dulupay, error) {
 	if err != nil {
 		return nil, fmt.Errorf("dulupay parse platformPublicKey: %w", err)
 	}
+	if publicKey.N.BitLen() < 2048 {
+		return nil, fmt.Errorf("dulupay platformPublicKey must be at least 2048 bits")
+	}
 	platformKeyID, err := computeDulupayPlatformKeyID(publicKey)
 	if err != nil {
 		return nil, fmt.Errorf("dulupay derive platform key id: %w", err)
@@ -172,6 +177,9 @@ func (d *Dulupay) CreatePayment(ctx context.Context, req payment.CreatePaymentRe
 	notifyURL = sanitizeDulupayNotifyURL(notifyURL)
 	if notifyURL == "" {
 		return nil, fmt.Errorf("dulupay create: missing notify_url")
+	}
+	if !isValidDulupayHTTPSURL(notifyURL) {
+		return nil, fmt.Errorf("dulupay create: notify_url must be a valid HTTPS URL within %d bytes", dulupayMaxURLBytes)
 	}
 
 	clientIP := strings.TrimSpace(req.ClientIP)
@@ -299,6 +307,14 @@ func (d *Dulupay) QueryOrder(ctx context.Context, tradeNo string) (*payment.Quer
 		return nil, fmt.Errorf("dulupay parse query data: %w", err)
 	}
 
+	if dulupayTrade19Regex.MatchString(ref) {
+		if echoed := strings.TrimSpace(data.TradeNo); echoed != "" && echoed != ref {
+			return nil, fmt.Errorf("dulupay query trade_no mismatch: expected %s, got %s", ref, echoed)
+		}
+	} else if echoed := strings.TrimSpace(data.OutTradeNo); echoed != "" && !strings.EqualFold(echoed, ref) {
+		return nil, fmt.Errorf("dulupay query out_trade_no mismatch: expected %s, got %s", ref, echoed)
+	}
+
 	var status string
 	switch data.Status {
 	case dulupayOrderStatusPaid:
@@ -313,7 +329,10 @@ func (d *Dulupay) QueryOrder(ctx context.Context, tradeNo string) (*payment.Quer
 		status = payment.ProviderStatusFailed
 	}
 
-	amount, _ := strconv.ParseFloat(strings.TrimSpace(data.Amount), 64)
+	amount, amountErr := strconv.ParseFloat(strings.TrimSpace(data.Amount), 64)
+	if amountErr != nil && status == payment.ProviderStatusPaid {
+		return nil, fmt.Errorf("dulupay query invalid paid amount: %q", data.Amount)
+	}
 	paidAt := ""
 	if data.PaidAt != nil {
 		paidAt = strings.TrimSpace(*data.PaidAt)
@@ -416,10 +435,18 @@ func (d *Dulupay) VerifyNotification(_ context.Context, rawBody string, headers 
 	if strings.TrimSpace(payload.TradeNo) != hdrTradeNo {
 		return nil, fmt.Errorf("dulupay notify body trade_no mismatch")
 	}
+	outTradeNo := strings.TrimSpace(payload.OutTradeNo)
+	if !dulupayOrderKeyRegex.MatchString(outTradeNo) {
+		return nil, fmt.Errorf("dulupay notify invalid out_trade_no")
+	}
 
 	// Per DuluPay OpenAPI v1 spec, compare original order `amount` against local
 	// order; `pay_amount` may differ due to channel fees/adjustments.
-	amount, err := strconv.ParseFloat(strings.TrimSpace(payload.Amount), 64)
+	amountStr := strings.TrimSpace(payload.Amount)
+	if !dulupayAmountRegex.MatchString(amountStr) || amountStr == "0.00" {
+		return nil, fmt.Errorf("dulupay notify invalid amount: %q", payload.Amount)
+	}
+	amount, err := strconv.ParseFloat(amountStr, 64)
 	if err != nil {
 		return nil, fmt.Errorf("dulupay notify invalid amount: %w", err)
 	}
@@ -453,7 +480,11 @@ func (d *Dulupay) Refund(ctx context.Context, req payment.RefundRequest) (*payme
 		return nil, fmt.Errorf("dulupay refund: %w", err)
 	}
 
-	outRefundNo := buildDulupayOutRefundNo(req.OrderID, req.TradeNo, d.now())
+	// Deterministic out_refund_no per (order, amount): DuluPay deduplicates
+	// refunds by (user_no, out_refund_no), so retries after timeout or response
+	// verify failure must reuse the same merchant refund number instead of
+	// creating a second refund.
+	outRefundNo := buildDulupayOutRefundNo(req.OrderID, req.TradeNo, amount)
 	payload := map[string]string{
 		"out_refund_no": outRefundNo,
 		"amount":        amount,
@@ -539,9 +570,9 @@ func (d *Dulupay) resolveURLs(req payment.CreatePaymentRequest) (string, string)
 	if notifyURL == "" {
 		notifyURL = strings.TrimSpace(d.config["notifyUrl"])
 	}
-	returnURL := strings.TrimSpace(req.ReturnURL)
+	returnURL := fitDulupayReturnURL(req.ReturnURL)
 	if returnURL == "" {
-		returnURL = strings.TrimSpace(d.config["returnUrl"])
+		returnURL = fitDulupayReturnURL(d.config["returnUrl"])
 	}
 	return notifyURL, returnURL
 }
@@ -912,7 +943,93 @@ func sanitizeDulupayNotifyURL(u string) string {
 	return strings.ReplaceAll(u, "|", "%7C")
 }
 
-func buildDulupayOutRefundNo(orderID, tradeNo string, now time.Time) string {
+// fitDulupayReturnURL normalizes a browser return_url to satisfy DuluPay OpenAPI v1:
+// HTTPS only, no userinfo/fragment/forbidden chars, and <= 255 bytes both raw and
+// after HTML entity escaping. Because signed resume_token query params routinely push
+// return_url past 255 bytes (~340+ bytes), it degrades gracefully:
+//  1. Keep full HTTPS URL if within limit
+//  2. Strip resume_token while retaining order_id/out_trade_no/status if within limit
+//  3. Strip all query params (canonical path) if within limit
+//  4. Otherwise return empty so the optional field is omitted (or config fallback is tried)
+func fitDulupayReturnURL(raw string) string {
+	u := strings.ReplaceAll(strings.TrimSpace(raw), "|", "%7C")
+	if u == "" {
+		return ""
+	}
+	parsed, err := url.Parse(u)
+	if err != nil || !strings.EqualFold(parsed.Scheme, "https") || parsed.Host == "" || parsed.User != nil {
+		return ""
+	}
+	parsed.Scheme = "https"
+	parsed.Fragment = ""
+
+	if candidate := parsed.String(); isValidDulupayHTTPSURL(candidate) {
+		return candidate
+	}
+	if q := parsed.Query(); q.Has("resume_token") {
+		q.Del("resume_token")
+		parsed.RawQuery = q.Encode()
+		if candidate := parsed.String(); isValidDulupayHTTPSURL(candidate) {
+			return candidate
+		}
+	}
+	parsed.RawQuery = ""
+	if candidate := parsed.String(); isValidDulupayHTTPSURL(candidate) {
+		return candidate
+	}
+	return ""
+}
+
+func isValidDulupayHTTPSURL(u string) bool {
+	if u == "" || len(u) > dulupayMaxURLBytes || dulupayHTMLEscapedLen(u) > dulupayMaxURLBytes {
+		return false
+	}
+	if hasForbiddenDulupayChars(u) {
+		return false
+	}
+	parsed, err := url.Parse(u)
+	if err != nil || !strings.EqualFold(parsed.Scheme, "https") || parsed.Host == "" || parsed.User != nil || parsed.Fragment != "" {
+		return false
+	}
+	return dulupayHostPortLen(parsed) <= dulupayMaxHostBytes
+}
+
+func dulupayHostPortLen(parsed *url.URL) int {
+	host := parsed.Hostname()
+	port := parsed.Port()
+	if port == "" || port == "80" || port == "443" {
+		return len(host)
+	}
+	return len(host) + 1 + len(port)
+}
+
+// dulupayHTMLEscapedLen computes byte length after PHP htmlspecialchars(..., ENT_QUOTES, 'UTF-8')
+// encoding, which DuluPay enforces on subject, attach, notify_url, and return_url.
+func dulupayHTMLEscapedLen(s string) int {
+	n := len(s)
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '&':
+			n += 4 // &amp;
+		case '"', '\'':
+			n += 5 // &quot; / &#039;
+		case '<', '>':
+			n += 3 // &lt; / &gt;
+		}
+	}
+	return n
+}
+
+func hasForbiddenDulupayChars(s string) bool {
+	for _, r := range s {
+		if r < 0x20 || r == 0x7f || utf8.RuneLen(r) > 3 {
+			return true
+		}
+	}
+	return false
+}
+
+func buildDulupayOutRefundNo(orderID, tradeNo, amount string) string {
 	base := strings.TrimSpace(orderID)
 	if base == "" {
 		base = strings.TrimSpace(tradeNo)
@@ -923,14 +1040,21 @@ func buildDulupayOutRefundNo(orderID, tradeNo string, now time.Time) string {
 			cleaned.WriteRune(r)
 		}
 	}
-	suffix := "_" + strconv.FormatInt(now.Unix(), 10)
+	amtPart := strings.NewReplacer(".", "", "-", "").Replace(strings.TrimSpace(amount))
+	if amtPart == "" {
+		amtPart = "0"
+	}
+	suffix := "_" + amtPart
 	prefix := "rf_"
 	maxBase := 64 - len(prefix) - len(suffix)
+	if maxBase < 0 {
+		maxBase = 0
+	}
 	baseStr := cleaned.String()
 	if len(baseStr) > maxBase {
 		baseStr = baseStr[:maxBase]
 	}
-	if baseStr == "" {
+	if baseStr == "" && maxBase >= 3 {
 		baseStr = "ord"
 	}
 	return prefix + baseStr + suffix

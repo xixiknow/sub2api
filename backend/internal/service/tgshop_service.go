@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"strings"
 )
 
@@ -57,11 +58,16 @@ func (s *TGShopService) Recharge(ctx context.Context, in TGShopRechargeInput) er
 	// 幂等键：以订单号派生兑换码内容
 	code := "tgshop-" + strings.TrimSpace(in.OrderNo)
 
-	// 已存在且已使用 → 此前已充值，直接幂等返回
+	// 已存在时校验类型、金额及使用归属，防止异常/串号被静默吞掉
 	existing, lookupErr := s.redeemService.GetByCode(ctx, code)
-	if lookupErr == nil && existing != nil && existing.IsUsed() {
-		slog.Info("[TGShop] order already fulfilled, skip", "orderNo", in.OrderNo, "email", email)
-		return nil
+	if lookupErr == nil && existing != nil {
+		if err := validateTGShopRedeemCode(code, user.ID, in.Amount, existing); err != nil {
+			return err
+		}
+		if existing.IsUsed() {
+			slog.Info("[TGShop] order already fulfilled, skip", "orderNo", in.OrderNo, "email", email)
+			return nil
+		}
 	}
 
 	// 兑换码不存在 → 创建（并发下若被他人抢先创建，下方兑换仍可继续）
@@ -80,12 +86,21 @@ func (s *TGShopService) Recharge(ctx context.Context, in TGShopRechargeInput) er
 		}
 	}
 
-	// 兑换到用户账户（余额入账）。充值不产生邀请返利（返利按被邀请人消费结算）。
-	if _, err := s.redeemService.Redeem(ctx, user.ID, code); err != nil {
-		// 兑换码已被使用：说明已充值过（并发竞态下的幂等收敛），视为成功。
+	// 走受信任的支付履约兑换路径（不受公共用户兑换失败次数限流影响，也不受内部前缀拦截）。
+	if _, err := s.redeemService.redeemForPaymentFulfillment(ctx, user.ID, code); err != nil {
+		// 兑换码已被使用：核对归属和金额一致才按幂等收敛，否则返回错误。
 		if errors.Is(err, ErrRedeemCodeUsed) {
-			slog.Info("[TGShop] redeem code already used, treat as fulfilled", "orderNo", in.OrderNo)
-			return nil
+			reloaded, getErr := s.redeemService.GetByCode(ctx, code)
+			if getErr == nil && reloaded != nil {
+				if valErr := validateTGShopRedeemCode(code, user.ID, in.Amount, reloaded); valErr != nil {
+					return valErr
+				}
+				if reloaded.IsUsed() {
+					slog.Info("[TGShop] redeem code already used, treat as fulfilled", "orderNo", in.OrderNo)
+					return nil
+				}
+			}
+			return fmt.Errorf("redeem code %s already used by unexpected state", code)
 		}
 		return fmt.Errorf("redeem balance: %w", err)
 	}
@@ -137,4 +152,32 @@ func (s *TGShopService) tryRecordDisplayOrder(ctx context.Context, user *User, i
 		slog.Warn("[TGShop] record display order failed (balance already credited, ignoring)",
 			"orderNo", in.OrderNo, "error", err)
 	}
+}
+
+func validateTGShopRedeemCode(expectedCode string, expectedUserID int64, expectedAmount float64, code *RedeemCode) error {
+	if code == nil {
+		return errors.New("tgshop redeem code is nil")
+	}
+	if code.Code != expectedCode {
+		return fmt.Errorf("tgshop redeem code mismatch: expected %s, got %s", expectedCode, code.Code)
+	}
+	if code.Type != RedeemTypeBalance {
+		return fmt.Errorf("tgshop redeem code type mismatch for %s: got %s", expectedCode, code.Type)
+	}
+	if math.IsNaN(code.Value) || math.IsInf(code.Value, 0) || math.Abs(code.Value-expectedAmount) > 1e-8 {
+		return fmt.Errorf("tgshop redeem code amount mismatch for %s: expected %.8f, got %.8f", expectedCode, expectedAmount, code.Value)
+	}
+	switch code.Status {
+	case StatusUnused:
+		if code.UsedBy != nil {
+			return fmt.Errorf("unused tgshop redeem code %s unexpectedly has a user", expectedCode)
+		}
+	case StatusUsed:
+		if code.UsedBy == nil || *code.UsedBy != expectedUserID {
+			return fmt.Errorf("tgshop redeem code %s was already used by a different user", expectedCode)
+		}
+	default:
+		return fmt.Errorf("tgshop redeem code %s has invalid status %s", expectedCode, code.Status)
+	}
+	return nil
 }

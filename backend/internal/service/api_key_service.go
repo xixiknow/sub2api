@@ -306,6 +306,7 @@ type APIKeyService struct {
 	cache                     APIKeyCache
 	rateLimitCacheInvalid     RateLimitCacheInvalidator // optional: invalidate Redis rate limit cache
 	concurrencyService        *ConcurrencyService
+	giftWalletService         *GiftWalletService
 	cfg                       *config.Config
 	authCacheL1               *ristretto.Cache
 	authNegativeCacheL1       *ristretto.Cache
@@ -324,6 +325,21 @@ type APIKeyService struct {
 	authInvalidationFailures  atomic.Uint64
 	lastUsedTouchL1           sync.Map // keyID -> nextAllowedAt(time.Time)
 	lastUsedTouchSF           singleflight.Group
+}
+
+// SetGiftWalletService injects the optional GiftWalletService for API key auth preflight checks.
+func (s *APIKeyService) SetGiftWalletService(g *GiftWalletService) {
+	if s != nil {
+		s.giftWalletService = g
+	}
+}
+
+// GiftWalletService returns the optional GiftWalletService (may be nil).
+func (s *APIKeyService) GiftWalletService() *GiftWalletService {
+	if s == nil {
+		return nil
+	}
+	return s.giftWalletService
 }
 
 type APIKeyAuthLookupMetrics struct {

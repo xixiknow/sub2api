@@ -3106,8 +3106,15 @@ type oauthPendingFlowUserRepoOptions struct {
 	rejectDeleteWhileAuthIdentityExists bool
 }
 
+func (r *oauthPendingFlowUserRepo) clientFor(ctx context.Context) *dbent.Client {
+	if tx := dbent.TxFromContext(ctx); tx != nil {
+		return tx.Client()
+	}
+	return r.client
+}
+
 func (r *oauthPendingFlowUserRepo) Create(ctx context.Context, user *service.User) error {
-	entity, err := r.client.User.Create().
+	entity, err := r.clientFor(ctx).User.Create().
 		SetEmail(user.Email).
 		SetUsername(user.Username).
 		SetNotes(user.Notes).
@@ -3149,7 +3156,7 @@ func (r *oauthPendingFlowUserRepo) CountUsersByEmailDomain(ctx context.Context, 
 	if domain == "" {
 		return 0, nil
 	}
-	emails, err := r.client.User.Query().Select(dbuser.FieldEmail).Strings(ctx)
+	emails, err := r.clientFor(ctx).User.Query().Select(dbuser.FieldEmail).Strings(ctx)
 	if err != nil {
 		return 0, err
 	}
@@ -3384,13 +3391,13 @@ func (r *oauthPendingFlowUserRepo) GetLatestUsedAtByUserID(context.Context, int6
 }
 
 func (r *oauthPendingFlowUserRepo) ExistsByEmail(ctx context.Context, email string) (bool, error) {
-	count, err := r.client.User.Query().Where(dbuser.EmailEQ(email)).Count(ctx)
+	count, err := r.clientFor(ctx).User.Query().Where(dbuser.EmailEQ(email)).Count(ctx)
 	return count > 0, err
 }
 
 func (r *oauthPendingFlowUserRepo) ExistsByEmailAlias(ctx context.Context, email string) (bool, error) {
 	identity := service.NormalizeEmailForAliasDedup(email)
-	emails, err := r.client.User.Query().Select(dbuser.FieldEmail).Strings(ctx)
+	emails, err := r.clientFor(ctx).User.Query().Select(dbuser.FieldEmail).Strings(ctx)
 	if err != nil {
 		return false, err
 	}

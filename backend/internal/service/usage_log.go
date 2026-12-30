@@ -212,6 +212,15 @@ type UsageLog struct {
 	VideoResolution      *string
 	VideoDurationSeconds *int
 
+	// 双钱包（赠送钱包）费用拆分字段（Phase 1）
+	GiftWalletSplitRecorded bool                // false = 历史记录，未拆分
+	GiftMultiplier          *float64            // 本次结算采用的实时赠金倍率
+	GiftDeducted            float64             // 赠送钱包实扣面额
+	GiftOffsetCost          float64             // 赠金抵扣的正常/标准应付费用
+	BalanceDeducted         float64             // 充值钱包实扣金额
+	StandardPayableCost     *float64            // 分组标准应付价（不叠加用户专属折扣）
+	GiftLotAllocations      []GiftLotAllocation // 跨批次消耗明细
+
 	CreatedAt time.Time
 
 	User         *User

@@ -27,11 +27,14 @@ func (h *UpstreamBalanceHandler) Overview(c *gin.Context) {
 	if len(search) > 100 {
 		search = search[:100]
 	}
+	page, _ := strconv.Atoi(c.Query("page"))
+	size, _ := strconv.Atoi(c.Query("size"))
+	days, _ := strconv.Atoi(c.Query("days"))
 	overview, err := h.opsService.Overview(c.Request.Context(), service.UpstreamBalanceOverviewFilter{
-		Platform: c.Query("platform"),
-		Status:   c.Query("status"),
-		GroupID:  groupID,
-		Search:   search,
+		Key: c.Query("key"), Platform: c.Query("platform"), Page: page, Size: size, Days: days, Sort: c.Query("sort"), Scope: c.Query("scope"), Currency: c.Query("currency"), Dashboard: c.Query("view") == "dashboard",
+		Status:  c.Query("status"),
+		GroupID: groupID,
+		Search:  search,
 	})
 	if err != nil {
 		response.ErrorFrom(c, err)
@@ -121,11 +124,48 @@ func (h *UpstreamBalanceHandler) UpdateSettings(c *gin.Context) {
 
 // TestSMS POST /api/v1/admin/upstream-balance/settings/test-sms
 func (h *UpstreamBalanceHandler) TestSMS(c *gin.Context) {
-	if err := h.opsService.SendTestSMS(c.Request.Context()); err != nil {
+	var req struct {
+		Config *service.UpstreamBalanceAlertConfig `json:"config"`
+		Retry  int64                               `json:"retry"`
+	}
+	if c.Request.ContentLength != 0 && c.ShouldBindJSON(&req) != nil {
+		response.BadRequest(c, "Invalid request")
+		return
+	}
+	var a *service.UpstreamBalanceAlert
+	var err error
+	if req.Retry > 0 {
+		a, err = h.opsService.RetryAlert(c.Request.Context(), req.Retry, req.Config)
+	} else {
+		a, err = h.opsService.TestDelivery(c.Request.Context(), req.Config, nil)
+	}
+	if err != nil {
 		response.ErrorFrom(c, err)
 		return
 	}
-	response.Success(c, gin.H{"sent": true})
+	response.Success(c, a)
+}
+
+func (h *UpstreamBalanceHandler) UpdateInventory(c *gin.Context) {
+	var req service.InventoryUpdate
+	if c.ShouldBindJSON(&req) != nil {
+		response.BadRequest(c, "Invalid request")
+		return
+	}
+	if err := h.opsService.UpdateInventory(c.Request.Context(), req); err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, gin.H{"updated": len(req.Keys)})
+}
+func (h *UpstreamBalanceHandler) Substitutes(c *gin.Context) {
+	days, _ := strconv.Atoi(c.Query("days"))
+	result, err := h.opsService.Substitutes(c.Request.Context(), c.Query("key"), days)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, result)
 }
 
 // ListAlerts GET /api/v1/admin/upstream-balance/alerts
@@ -140,13 +180,14 @@ func (h *UpstreamBalanceHandler) ListAlerts(c *gin.Context) {
 }
 
 // RefreshAll POST /api/v1/admin/upstream-balance/refresh-all
-// 刷新全部中转账号余额并执行一次提醒评估；与请求生命周期解耦，避免前端断开导致中途取消。
+// 刷新余额，不触发调度或通知；与请求生命周期解耦，避免前端断开导致中途取消。
 func (h *UpstreamBalanceHandler) RefreshAll(c *gin.Context) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(c.Request.Context()), 5*time.Minute)
 	defer cancel()
-	if err := h.opsService.RefreshAll(ctx); err != nil {
+	report, err := h.opsService.RefreshAll(ctx, c.Query("retry") == "true")
+	if err != nil {
 		response.ErrorFrom(c, err)
 		return
 	}
-	response.Success(c, gin.H{"refreshed": true})
+	response.Success(c, report)
 }

@@ -76,12 +76,35 @@ vi.mock('@/api', () => ({
     getAvailable: getAvailableGroups,
     getUserGroupRates,
   },
+  giftWalletAPI: {
+    getSummary: vi.fn().mockResolvedValue({
+      enabled: false,
+      consume_enabled: false,
+      available_balance: 0,
+      pending_balance: 0,
+      active_lot_count: 0,
+      expiring_soon: 0,
+      total_granted: 0,
+      total_consumed: 0,
+      total_expired: 0,
+      total_reversed: 0,
+      eligible_groups: [],
+    }),
+  },
 }))
 
 vi.mock('@/stores/app', () => ({
   useAppStore: () => ({
+    cachedPublicSettings: { gift_wallet_enabled: false },
     showError,
     showSuccess,
+  }),
+}))
+
+vi.mock('@/stores/auth', () => ({
+  useAuthStore: () => ({
+    isSimpleMode: false,
+    user: { balance: 10, gift_balance: 0 },
   }),
 }))
 

@@ -4,13 +4,10 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"image"
-	"image/png"
+	"image/jpeg"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/qqbot"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/qqbot/render"
@@ -33,49 +30,18 @@ func (r *posterRecorder) get(id string) []botReply {
 	return append([]botReply(nil), r.replies[id]...)
 }
 
-func tinyPNG() []byte {
-	var buf bytes.Buffer
-	_ = png.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 8, 12)))
-	return buf.Bytes()
-}
-
-// newPosterTestService stubs every external dependency of /邀请.
-func newPosterTestService(genDelay time.Duration) (*QQBotService, *posterRecorder, *int32) {
+func newPosterTestService() (*QQBotService, *posterRecorder) {
 	s, _ := newQQBotTestService(true)
 	rec := &posterRecorder{replies: map[string][]botReply{}}
 	s.send = rec.send
-	var running, peak int32
-	s.generateArt = func(ctx context.Context, _ QQBotConfig, _ string) ([]byte, error) {
-		n := atomic.AddInt32(&running, 1)
-		defer atomic.AddInt32(&running, -1)
-		for {
-			p := atomic.LoadInt32(&peak)
-			if n <= p || atomic.CompareAndSwapInt32(&peak, p, n) {
-				break
-			}
-		}
-		select {
-		case <-time.After(genDelay):
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		}
-		return tinyPNG(), nil
+	s.invitePlanner = func(_ context.Context, _ QQBotConfig, m *qqbot.Message, alias string) (*invitePlan, string) {
+		return &invitePlan{poster: render.PosterInput{Code: m.UserOpenID, Headline: alias}, after: "stats", fallback: "fallback"}, ""
 	}
-	s.invitePlanner = func(_ context.Context, _ QQBotConfig, m *qqbot.Message) (*invitePlan, string) {
-		return &invitePlan{
-			poster:   render.PosterInput{SiteName: "T", Link: "https://t.example/register?aff=" + m.UserOpenID, Code: m.UserOpenID},
-			after:    "stats",
-			fallback: "fallback",
-		}, ""
-	}
-	s.renderPoster = func(in render.PosterInput) ([]byte, error) {
-		time.Sleep(5 * time.Millisecond)
-		return []byte("jpg:" + in.Code), nil
-	}
-	return s, rec, &peak
+	s.renderPoster = func(in render.PosterInput) ([]byte, error) { return []byte(in.Code + ":" + in.Headline), nil }
+	return s, rec
 }
 
-var posterTestCfg = QQBotConfig{Enabled: true, AppID: "a", AppSecret: "b", PosterAPIKey: "sk-test", PosterModel: "m", PosterDailyLimit: 3}
+var posterTestCfg = QQBotConfig{Enabled: true, AppID: "a", AppSecret: "b"}
 
 func posterMsg(user, id string) *qqbot.Message {
 	return &qqbot.Message{Scene: qqbot.SceneGroup, MsgID: id, GroupOpenID: "G", UserOpenID: user, Content: "/邀请"}
@@ -90,98 +56,57 @@ func hasImage(reps []botReply) bool {
 	return false
 }
 
-// 100 users in one group ask at the same time: everyone gets a poster, AI
-// generation never exceeds its concurrency limit, and the long queue degrades
-// to pool/procedural art instead of making people wait.
 func TestQQBotInviteConcurrentBurst(t *testing.T) {
-	s, rec, peak := newPosterTestService(300 * time.Millisecond)
-	const n = 100
+	s, rec := newPosterTestService()
 	var wg sync.WaitGroup
-	start := time.Now()
-	for i := 0; i < n; i++ {
+	for i := range 100 {
 		wg.Add(1)
-		go func(i int) {
+		go func() {
 			defer wg.Done()
-			s.handleInvite(posterTestCfg, posterMsg(fmt.Sprintf("U%03d", i), fmt.Sprintf("M%03d", i)))
-		}(i)
+			id := fmt.Sprintf("U%d", i)
+			s.handleInvite(posterTestCfg, posterMsg(id, id), "新春")
+		}()
 	}
 	wg.Wait()
-	if elapsed := time.Since(start); elapsed > 20*time.Second {
-		t.Fatalf("burst took too long: %s", elapsed)
-	}
-	for i := 0; i < n; i++ {
-		if !hasImage(rec.get(fmt.Sprintf("M%03d", i))) {
-			t.Fatalf("user %d got no poster: %+v", i, rec.get(fmt.Sprintf("M%03d", i)))
+	for i := range 100 {
+		id := fmt.Sprintf("U%d", i)
+		if got := rec.get(id); len(got) != 2 || string(got[0].Image) != id+":新春" {
+			t.Fatalf("bad result for %s: %+v", id, got)
 		}
 	}
-	if p := atomic.LoadInt32(peak); p > posterGenSlots {
-		t.Fatalf("AI generation concurrency %d exceeds limit %d", p, posterGenSlots)
-	}
-	if d := s.poster.depth(); d != 0 {
-		t.Fatalf("queue not drained: %d", d)
+	if s.poster.depth() != 0 {
+		t.Fatal("queue not drained")
 	}
 }
 
-func TestQQBotInviteDuplicateAndCache(t *testing.T) {
-	s, rec, _ := newPosterTestService(300 * time.Millisecond)
-	var wg sync.WaitGroup
-	wg.Add(2)
-	go func() { defer wg.Done(); s.handleInvite(posterTestCfg, posterMsg("U1", "A")) }()
-	time.Sleep(50 * time.Millisecond)
-	go func() { defer wg.Done(); s.handleInvite(posterTestCfg, posterMsg("U1", "B")) }()
-	wg.Wait()
-	if !hasImage(rec.get("A")) {
-		t.Fatal("first request got no poster")
+func TestQQBotInviteDuplicateAndRefresh(t *testing.T) {
+	s, rec := newPosterTestService()
+	started, release, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	orig := s.renderPoster
+	s.renderPoster = func(in render.PosterInput) ([]byte, error) {
+		close(started)
+		<-release
+		return orig(in)
 	}
-	if b := rec.get("B"); len(b) != 1 || !strings.Contains(b[0].Text, "正在生成") {
-		t.Fatalf("duplicate request should be told to wait, got %+v", b)
+	go func() { defer close(done); s.handleInvite(posterTestCfg, posterMsg("U", "A"), "") }()
+	<-started
+	s.handleInvite(posterTestCfg, posterMsg("U", "B"), "")
+	close(release)
+	<-done
+	if !hasImage(rec.get("A")) || !strings.Contains(rec.get("B")[0].Text, "正在生成") {
+		t.Fatal("duplicate not suppressed")
 	}
-	// Within the cache TTL the poster is resent without generating again.
-	s.handleInvite(posterTestCfg, posterMsg("U1", "C"))
-	c := rec.get("C")
-	if !hasImage(c) || strings.Contains(c[0].Text, "生成中") {
-		t.Fatalf("cached poster expected, got %+v", c)
+	s.renderPoster = orig
+	m := posterMsg("U", "C")
+	m.Content = "/邀请 新春"
+	s.dispatch(posterTestCfg, m)
+	if string(rec.get("C")[0].Image) != "U:新春" {
+		t.Fatal("explicit command must not reuse the last image")
 	}
-}
-
-func TestQQBotInviteDailyLimitAndPool(t *testing.T) {
-	p := newPosterPipeline()
-	for i := 0; i < 3; i++ {
-		if !p.takeDaily("U", "2026-11-08", 3) {
-			t.Fatalf("take %d should succeed", i)
-		}
-	}
-	if p.takeDaily("U", "2026-11-08", 3) {
-		t.Fatal("4th generation on the same day must be refused")
-	}
-	p.refundDaily("U", "2026-11-08")
-	if !p.takeDaily("U", "2026-11-08", 3) {
-		t.Fatal("refunded slot should be usable")
-	}
-	if !p.takeDaily("U", "2026-11-09", 3) {
-		t.Fatal("counter must reset on a new day")
-	}
-	if p.randomPool() != nil {
-		t.Fatal("empty pool must return nil")
-	}
-	for i := 0; i < posterPoolMax+5; i++ {
-		p.addPool([]byte{byte(i)})
-	}
-	if len(p.pool) != posterPoolMax || p.randomPool() == nil {
-		t.Fatalf("pool size %d", len(p.pool))
-	}
-}
-
-func TestQQBotInviteFallsBackWhenGenerationFails(t *testing.T) {
-	s, rec, _ := newPosterTestService(0)
-	s.generateArt = func(context.Context, QQBotConfig, string) ([]byte, error) { return nil, fmt.Errorf("boom") }
-	s.handleInvite(posterTestCfg, posterMsg("U9", "X"))
-	if !hasImage(rec.get("X")) {
-		t.Fatalf("poster must still be sent with a procedural background: %+v", rec.get("X"))
-	}
-	// failed generation is refunded
-	if !s.poster.takeDaily("U9", s.now().In(checkinZone).Format("2006-01-02"), 1) {
-		t.Fatal("failed generation should not consume the daily quota")
+	s.renderPoster = func(render.PosterInput) ([]byte, error) { return nil, fmt.Errorf("render failed") }
+	s.handleInvite(posterTestCfg, posterMsg("U", "D"), "")
+	if r := rec.get("D"); len(r) != 1 || r[0].Text != "fallback" {
+		t.Fatal("missing failure reply")
 	}
 }
 
@@ -199,7 +124,105 @@ func TestUserInviteRules(t *testing.T) {
 	if got := userInviteRules(&AffiliateDetail{}, nil); len(got) != 1 {
 		t.Fatalf("empty rules should still have the balance hint: %q", got)
 	}
-	if p := randomPosterPrompt(1); !strings.Contains(p, "no text") {
-		t.Fatalf("prompt must forbid text: %s", p)
+}
+
+func TestQQBotPosterSchedule(t *testing.T) {
+	p := PosterSettings{Promotions: true, Decorations: true,
+		Campaigns: []PosterCampaign{
+			{PosterWindow: PosterWindow{"A", 10, 20}, Alias: "春", State: "live", Scope: "all"},
+			{PosterWindow: PosterWindow{"B", 10, 30}, Alias: "好友", State: "live", Scope: "personal"},
+			{PosterWindow: PosterWindow{"C", 10, 30}, Alias: "官网", State: "live", Scope: "site"},
+		},
+		Holidays: []PosterHoliday{
+			{PosterWindow: PosterWindow{"D", 10, 23}, Enabled: true, Theme: render.Spring, Intensity: 1},
+			{PosterWindow: PosterWindow{"E", 20, 25}, Enabled: true, Theme: render.Lantern, Intensity: 2},
+		},
+	}
+	for _, tc := range []struct {
+		at                       int64
+		code, alias, id, holiday string
+		ok                       bool
+	}{
+		{9, "A", "", "", "", true},
+		{10, "A", "", "A", render.Spring, true},
+		{19, "A", "好友", "B", render.Spring, true},
+		{19, "", "好友", "", render.Spring, false},
+		{20, "A", "春", "", render.Spring, false},
+		{20, "A", "", "B", render.Spring, true},
+		{20, "", "", "C", render.Spring, true},
+		{23, "A", "常规", "", render.Lantern, true},
+		{25, "A", "", "B", "", true},
+		{30, "A", "", "", "", true},
+	} {
+		in := render.PosterInput{Code: tc.code}
+		id, ok := p.selectFor(&in, tc.at, tc.alias)
+		if ok != tc.ok || id != tc.id || in.Holiday != tc.holiday {
+			t.Errorf("case %+v: got %s %v %s", tc, id, ok, in.Holiday)
+		}
+	}
+}
+
+func (s *qqbotSettingRepoStub) GetValue(_ context.Context, key string) (string, error) {
+	return s.values[key], nil
+}
+
+func (s *qqbotSettingRepoStub) SetMultiple(_ context.Context, values map[string]string) error {
+	for k, v := range values {
+		s.values[k] = v
+	}
+	return nil
+}
+
+func TestQQBotPosterRoundTrip(t *testing.T) {
+	s, _ := newQQBotTestService(true)
+	p := PosterSettings{Promotions: true, Campaigns: []PosterCampaign{{PosterWindow: PosterWindow{"1", 100, 200}, Name: "新春", Alias: "春", Title: "新春专享", Subtitle: "充值满 ¥100", Scope: "all", State: "live"}}}
+	ctx := context.Background()
+	if _, err := s.UpdateConfig(ctx, QQBotConfigUpdate{Poster: &p}); err != nil {
+		t.Fatal(err)
+	}
+	view, err := s.UpdateConfig(ctx, QQBotConfigUpdate{})
+	if err != nil || len(view.Poster.Campaigns) != 1 || view.Poster.Holidays == nil {
+		t.Fatalf("lost schedule: %v %+v", err, view)
+	}
+	p.Campaigns[0].ID = "2"
+	if _, err := s.UpdateConfig(ctx, QQBotConfigUpdate{Poster: &p}); err == nil {
+		t.Fatal("alias reassigned")
+	}
+	p.Campaigns[0].Alias = "常规"
+	if err := p.validate(); err == nil {
+		t.Fatal("reserved alias accepted")
+	}
+}
+
+func TestQQBotPreviewIsolatedFromLiveSettings(t *testing.T) {
+	s, _ := newQQBotTestService(true)
+	repo := s.settingRepo.(*qqbotSettingRepoStub)
+	repo.values[SettingKeyFrontendURL] = "https://example.invalid"
+	s.settings = &SettingService{settingRepo: repo}
+	ctx := context.Background()
+	req := PosterPreview{Sample: 32, At: 150, CampaignID: "sale", Poster: PosterSettings{
+		Campaigns: []PosterCampaign{{
+			PosterWindow: PosterWindow{"sale", 100, 200}, Name: "新春", Alias: "春", Title: "新春专享",
+			Subtitle: "充值满 ¥100", Scope: "personal", State: "draft",
+		}},
+		Decorations: true,
+		Holidays:    []PosterHoliday{{PosterWindow: PosterWindow{"festival", 100, 200}, Enabled: true, Theme: render.Spring, Intensity: 2}},
+	}}
+	preview, err := s.PreviewPoster(ctx, req)
+	if err != nil || preview.CampaignID != "sale" || preview.Theme != render.Spring {
+		t.Fatalf("preview did not combine draft and decoration: %v", err)
+	}
+	cfg, err := jpeg.DecodeConfig(bytes.NewReader(preview.Image))
+	if err != nil || cfg.Width != 1080 || cfg.Height != 1620 {
+		t.Fatalf("invalid preview image: %v", err)
+	}
+	req.CampaignID = ""
+	req.At = 200
+	current, err := s.PreviewPoster(ctx, req)
+	if err != nil || current.CampaignID != "" || current.Theme != "" || bytes.Equal(current.Image, preview.Image) {
+		t.Fatalf("scheduled preview did not reset: %v", err)
+	}
+	if _, ok := repo.values[SettingKeyQQBotPoster]; ok {
+		t.Fatal("preview changed live settings")
 	}
 }

@@ -25,6 +25,8 @@
           @copy-link="copyInviteLink"
         />
 
+        <AffiliateCampaignProgressCard />
+
         <div class="grid gap-6" :class="showWithdrawHistory ? 'xl:grid-cols-2' : ''">
           <AffiliateSeatsCard
             :detail="detail"
@@ -71,6 +73,7 @@ import AppLayout from '@/components/layout/AppLayout.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import AffiliateAssetsPanel from '@/components/user/affiliate/AffiliateAssetsPanel.vue'
 import AffiliateInvitePanel from '@/components/user/affiliate/AffiliateInvitePanel.vue'
+import AffiliateCampaignProgressCard from '@/components/user/affiliate/AffiliateCampaignProgressCard.vue'
 import AffiliateSeatsCard from '@/components/user/affiliate/AffiliateSeatsCard.vue'
 import AffiliateWithdrawHistory from '@/components/user/affiliate/AffiliateWithdrawHistory.vue'
 import AffiliateLevelDetails from '@/components/user/affiliate/AffiliateLevelDetails.vue'

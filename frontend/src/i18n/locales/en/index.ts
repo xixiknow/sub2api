@@ -13,6 +13,7 @@ import admin from './admin'
 import misc from './misc'
 import qqbot from './qqbot'
 import iqGallery from './iqGallery'
+import giftWallet from './giftWallet'
 
 export default {
   adminAccessKeys,
@@ -30,4 +31,5 @@ export default {
   ...misc,
   ...qqbot,
   ...iqGallery,
+  ...giftWallet,
 }

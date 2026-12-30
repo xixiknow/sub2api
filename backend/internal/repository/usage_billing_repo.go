@@ -5,10 +5,12 @@ import (
 	"database/sql"
 	"errors"
 	"strings"
+	"time"
 
 	dbent "github.com/Wei-Shaw/sub2api/ent"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/shopspring/decimal"
 )
 
 type usageBillingRepository struct {
@@ -178,8 +180,29 @@ func (r *usageBillingRepository) applyUsageBillingEffects(ctx context.Context, t
 		}
 	}
 
-	if cmd.BalanceCost > 0 {
-		newBalance, sufficient, err := deductUsageBillingBalance(ctx, tx, cmd.UserID, cmd.BalanceCost)
+	effectiveBalanceCost := cmd.BalanceCost
+	effectiveAPIKeyQuotaCost := cmd.APIKeyQuotaCost
+	effectiveAPIKeyRateLimitCost := cmd.APIKeyRateLimitCost
+
+	if cmd.SubscriptionCost == 0 && (cmd.BalanceCost > 0 || (cmd.GiftEligible && cmd.StandardPayableCost > 0)) {
+		giftRes, err := deductUsageBillingGiftWalletTx(ctx, tx, cmd)
+		if err != nil {
+			return err
+		}
+		result.Gift = giftRes
+		if giftRes != nil {
+			effectiveBalanceCost = giftRes.BalanceDeducted
+			if effectiveAPIKeyQuotaCost > 0 && giftRes.FinalActualCost > 0 {
+				effectiveAPIKeyQuotaCost = giftRes.FinalActualCost
+			}
+			if effectiveAPIKeyRateLimitCost > 0 && giftRes.FinalActualCost > 0 {
+				effectiveAPIKeyRateLimitCost = giftRes.FinalActualCost
+			}
+		}
+	}
+
+	if effectiveBalanceCost > 0 {
+		newBalance, sufficient, err := deductUsageBillingBalance(ctx, tx, cmd.UserID, effectiveBalanceCost)
 		if err != nil {
 			return err
 		}
@@ -188,16 +211,16 @@ func (r *usageBillingRepository) applyUsageBillingEffects(ctx context.Context, t
 	}
 
 	// Key 已不存在时跳过其自身的额度/限速计数，其余结算项不受影响。
-	if cmd.APIKeyQuotaCost > 0 {
-		exhausted, err := incrementUsageBillingAPIKeyQuota(ctx, tx, cmd.APIKeyID, cmd.APIKeyQuotaCost)
+	if effectiveAPIKeyQuotaCost > 0 {
+		exhausted, err := incrementUsageBillingAPIKeyQuota(ctx, tx, cmd.APIKeyID, effectiveAPIKeyQuotaCost)
 		if err != nil && !errors.Is(err, service.ErrAPIKeyNotFound) {
 			return err
 		}
 		result.APIKeyQuotaExhausted = exhausted
 	}
 
-	if cmd.APIKeyRateLimitCost > 0 {
-		if err := incrementUsageBillingAPIKeyRateLimit(ctx, tx, cmd.APIKeyID, cmd.APIKeyRateLimitCost); err != nil && !errors.Is(err, service.ErrAPIKeyNotFound) {
+	if effectiveAPIKeyRateLimitCost > 0 {
+		if err := incrementUsageBillingAPIKeyRateLimit(ctx, tx, cmd.APIKeyID, effectiveAPIKeyRateLimitCost); err != nil && !errors.Is(err, service.ErrAPIKeyNotFound) {
 			return err
 		}
 	}
@@ -212,6 +235,172 @@ func (r *usageBillingRepository) applyUsageBillingEffects(ctx context.Context, t
 	}
 
 	return nil
+}
+
+// deductUsageBillingGiftWalletTx atomically locks and consumes eligible FIFO gift lots for cmd.
+// When cmd.GiftEligible is false, it skips touching gift_wallet_lots and returns a pure-recharge split result.
+func deductUsageBillingGiftWalletTx(ctx context.Context, tx *sql.Tx, cmd *service.UsageBillingCommand) (*service.UsageBillingGiftResult, error) {
+	if cmd == nil {
+		return nil, nil
+	}
+	stdCost := cmd.StandardPayableCost
+	if stdCost <= 0 {
+		stdCost = cmd.BalanceCost
+	}
+	stdCostCopy := stdCost
+	pureRecharge := &service.UsageBillingGiftResult{
+		SplitRecorded:       true,
+		BalanceDeducted:     cmd.BalanceCost,
+		StandardPayableCost: &stdCostCopy,
+		FinalActualCost:     cmd.BalanceCost,
+	}
+	if !cmd.GiftEligible || cmd.GiftMultiplier <= 0 || stdCost <= 0 {
+		return pureRecharge, nil
+	}
+
+	lockedAt := cmd.GiftLockedAt
+	if lockedAt.IsZero() {
+		lockedAt = time.Now()
+	}
+
+	type lockedLot struct {
+		id         int64
+		sourceType string
+		campaignID *int64
+		remaining  decimal.Decimal
+	}
+	rows, err := tx.QueryContext(ctx, `
+		SELECT id, source_type, campaign_id, remaining_amount::text
+		FROM gift_wallet_lots
+		WHERE user_id = $1
+		  AND status = 'active'
+		  AND remaining_amount > 0
+		  AND (expires_at IS NULL OR expires_at > $2)
+		ORDER BY expires_at ASC NULLS LAST, created_at ASC, id ASC
+		FOR UPDATE
+	`, cmd.UserID, lockedAt)
+	if err != nil {
+		return nil, err
+	}
+	var lots []lockedLot
+	totalAvail := decimal.Zero
+	for rows.Next() {
+		var l lockedLot
+		var remStr string
+		if err := rows.Scan(&l.id, &l.sourceType, &l.campaignID, &remStr); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		rem, err := decimal.NewFromString(remStr)
+		if err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		if rem.GreaterThan(decimal.Zero) {
+			l.remaining = rem
+			totalAvail = totalAvail.Add(rem)
+			lots = append(lots, l)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return nil, err
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+
+	if totalAvail.LessThanOrEqual(decimal.Zero) {
+		return pureRecharge, nil
+	}
+
+	availF, _ := totalAvail.Float64()
+	split := service.ComputeGiftWalletSplit(service.GiftSplitInput{
+		StandardPayableCost: stdCost,
+		UserPayableCost:     cmd.BalanceCost,
+		AvailableGift:       availF,
+		GiftMultiplier:      cmd.GiftMultiplier,
+	})
+	if split.GiftDeducted.LessThanOrEqual(decimal.Zero) {
+		return pureRecharge, nil
+	}
+
+	// Consume locked lots in strict FIFO order.
+	need := split.GiftDeducted
+	allocs := make([]service.GiftLotAllocation, 0, len(lots))
+	lotAfter := make([]decimal.Decimal, 0, len(lots))
+	for _, l := range lots {
+		if need.LessThanOrEqual(decimal.Zero) {
+			break
+		}
+		take := l.remaining
+		if need.LessThan(take) {
+			take = need
+		}
+		after := l.remaining.Sub(take).Round(service.UsageBillingMonetaryScale)
+		newStatus := service.GiftLotStatusActive
+		if after.LessThanOrEqual(decimal.Zero) {
+			after = decimal.Zero
+			newStatus = service.GiftLotStatusExhausted
+		}
+		afterF, _ := after.Float64()
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE gift_wallet_lots
+			SET remaining_amount = $2,
+			    status = $3,
+			    updated_at = NOW()
+			WHERE id = $1
+		`, l.id, afterF, newStatus); err != nil {
+			return nil, err
+		}
+		takeF, _ := take.Float64()
+		allocs = append(allocs, service.GiftLotAllocation{
+			LotID:        l.id,
+			SourceType:   l.sourceType,
+			CampaignID:   l.campaignID,
+			GiftDeducted: takeF,
+		})
+		lotAfter = append(lotAfter, after)
+		need = need.Sub(take).Round(service.UsageBillingMonetaryScale)
+	}
+
+	allocs = service.AllocateGiftOffsetAcrossLots(allocs, split.GiftDeducted, split.GiftOffsetCost)
+
+	multCopy := cmd.GiftMultiplier
+	for i, alloc := range allocs {
+		afterF, _ := lotAfter[i].Float64()
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO gift_wallet_ledger (
+				user_id, lot_id, entry_type, amount, balance_after_lot,
+				request_id, api_key_id, gift_multiplier, gift_offset_cost,
+				source_type, campaign_id
+			)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+		`,
+			cmd.UserID, alloc.LotID, service.GiftLedgerEntryConsume,
+			-alloc.GiftDeducted, afterF,
+			cmd.RequestID, cmd.APIKeyID, multCopy, alloc.GiftOffsetCost,
+			alloc.SourceType, alloc.CampaignID,
+		); err != nil {
+			return nil, err
+		}
+	}
+
+	giftDedF, _ := split.GiftDeducted.Float64()
+	giftOffF, _ := split.GiftOffsetCost.Float64()
+	balDedF, _ := split.BalanceDeducted.Float64()
+	finalCostF, _ := split.FinalActualCost.Float64()
+
+	return &service.UsageBillingGiftResult{
+		SplitRecorded:       true,
+		GiftMultiplier:      &multCopy,
+		GiftDeducted:        giftDedF,
+		GiftOffsetCost:      giftOffF,
+		BalanceDeducted:     balDedF,
+		StandardPayableCost: &stdCostCopy,
+		FinalActualCost:     finalCostF,
+		LotAllocations:      allocs,
+	}, nil
 }
 
 func incrementUsageBillingSubscription(ctx context.Context, tx *sql.Tx, subscriptionID int64, costUSD float64) error {

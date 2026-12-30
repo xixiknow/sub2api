@@ -323,12 +323,16 @@ func (a *Alipay) VerifyNotification(ctx context.Context, rawBody string, _ map[s
 		}
 	}
 
-	metadata := a.MerchantIdentityMetadata()
-	if appID := strings.TrimSpace(notification.AppId); appID != "" {
-		if metadata == nil {
-			metadata = map[string]string{}
+	actualAppID := strings.TrimSpace(notification.AppId)
+	if expectedAppID := strings.TrimSpace(a.config["appId"]); expectedAppID != "" {
+		if actualAppID == "" || !strings.EqualFold(actualAppID, expectedAppID) {
+			return nil, fmt.Errorf("alipay notify app_id mismatch: expected %s, got %s", expectedAppID, actualAppID)
 		}
-		metadata["app_id"] = appID
+	}
+
+	var metadata map[string]string
+	if actualAppID != "" {
+		metadata = map[string]string{"app_id": actualAppID}
 	}
 
 	return &payment.PaymentNotification{

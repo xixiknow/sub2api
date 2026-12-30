@@ -119,6 +119,11 @@ export const FeatureFlags = {
     mode: 'opt-in',
     label: 'Plugin Management',
   }),
+  giftWallet: defineFlag({
+    key: 'gift_wallet_enabled',
+    mode: 'opt-in',
+    label: 'Gift Wallet',
+  }),
   payment: defineFlag({
     key: 'payment_enabled',
     mode: 'opt-out',

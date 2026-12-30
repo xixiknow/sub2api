@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/google/uuid"
 	"log/slog"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -75,6 +77,8 @@ type UpstreamBalanceServerChanConfig struct {
 
 // UpstreamBalanceAlertConfig 是上游余额维护的全局配置。
 type UpstreamBalanceAlertConfig struct {
+	CollectionDisabled     bool                            `json:"collection_disabled"`
+	Weekly                 bool                            `json:"weekly"`
 	Enabled                bool                            `json:"enabled"`
 	Channel                string                          `json:"channel"`
 	WarnDays               float64                         `json:"warn_days"`
@@ -98,7 +102,7 @@ func defaultUpstreamBalanceAlertConfig() UpstreamBalanceAlertConfig {
 		CriticalDays:           1,
 		MinBalance:             10,
 		TargetDays:             7,
-		AutoPauseExhausted:     true,
+		AutoPauseExhausted:     false,
 		RefreshIntervalMinutes: int(upstreamBalanceRunnerInterval / time.Minute),
 		DailyLimit:             10,
 		SMS:                    UpstreamBalanceSMSConfig{Provider: sms.ProviderAliyun},
@@ -111,6 +115,8 @@ func (c UpstreamBalanceAlertConfig) thresholds() UpstreamBalanceThresholds {
 
 // UpstreamBalanceAlert 是一条短信提醒记录。
 type UpstreamBalanceAlert struct {
+	Delivery      *WalletDelivery   `json:"-"`
+	Receipts      []WalletReceipt   `json:"receipts,omitempty"`
 	ID            int64             `json:"id"`
 	Level         string            `json:"level"`
 	AccountLevels map[string]string `json:"account_levels"`
@@ -131,14 +137,21 @@ type UpstreamBalanceHistory struct {
 
 // UpstreamBalanceOverviewFilter 过滤总览中的钱包。
 type UpstreamBalanceOverviewFilter struct {
-	Platform string
-	Status   string
-	GroupID  int64
-	Search   string
+	Key                   string
+	Scope, Sort, Currency string
+	Page, Size, Days      int
+	Dashboard             bool
+	Platform              string
+	Status                string
+	GroupID               int64
+	Search                string
 }
 
 // UpstreamBalanceOpsRepository 持久化余额历史与提醒记录。
 type UpstreamBalanceOpsRepository interface {
+	RollupActivity(context.Context, time.Time) error
+	Activity(context.Context, []int64, time.Time) (map[int64]*WalletActivity, error)
+	TestedModels(context.Context, time.Time) ([]WalletTest, error)
 	InsertSnapshot(ctx context.Context, accountID int64, result *UpstreamBalanceResult) error
 	ListSnapshots(ctx context.Context, primaryIDs map[string]int64, since time.Time) (map[int64][]UpstreamBalancePoint, error)
 	PruneSnapshots(ctx context.Context, before time.Time) (int64, error)
@@ -217,24 +230,24 @@ func (s *UpstreamBalanceOpsService) GetConfig(ctx context.Context) (*UpstreamBal
 	return &out, nil
 }
 
-// UpdateConfig 校验并保存配置。AccessKeySecret 为空表示保持原值。
-func (s *UpstreamBalanceOpsService) UpdateConfig(ctx context.Context, input UpstreamBalanceAlertConfig) (*UpstreamBalanceAlertConfig, error) {
+// prepareConfig 合并并校验草稿。只有 UpdateConfig 写入设置。
+func (s *UpstreamBalanceOpsService) prepareConfig(ctx context.Context, input UpstreamBalanceAlertConfig) (UpstreamBalanceAlertConfig, error) {
 	current, err := s.loadConfig(ctx)
 	if err != nil {
-		return nil, err
+		return UpstreamBalanceAlertConfig{}, err
 	}
 	next, err := normalizeUpstreamBalanceAlertConfig(input)
 	if err != nil {
-		return nil, err
+		return UpstreamBalanceAlertConfig{}, err
 	}
 	next.SMS.AccessKeySecretEnc = current.SMS.AccessKeySecretEnc
 	if secret := strings.TrimSpace(input.SMS.AccessKeySecret); secret != "" {
 		if s.encryptor == nil {
-			return nil, ErrUpstreamBalanceAlertConfigInvalid.WithMetadata(map[string]string{"field": "sms.access_key_secret"})
+			return UpstreamBalanceAlertConfig{}, ErrUpstreamBalanceAlertConfigInvalid.WithMetadata(map[string]string{"field": "sms.access_key_secret"})
 		}
 		enc, err := s.encryptor.Encrypt(secret)
 		if err != nil {
-			return nil, fmt.Errorf("encrypt sms secret: %w", err)
+			return UpstreamBalanceAlertConfig{}, fmt.Errorf("encrypt sms secret: %w", err)
 		}
 		next.SMS.AccessKeySecretEnc = enc
 	}
@@ -243,12 +256,12 @@ func (s *UpstreamBalanceOpsService) UpdateConfig(ctx context.Context, input Upst
 	next.ServerChan.SendKeysEnc = current.ServerChan.SendKeysEnc
 	if len(next.ServerChan.SendKeys) > 0 {
 		if s.encryptor == nil {
-			return nil, ErrUpstreamBalanceAlertConfigInvalid.WithMetadata(map[string]string{"field": "serverchan.send_keys"})
+			return UpstreamBalanceAlertConfig{}, ErrUpstreamBalanceAlertConfigInvalid.WithMetadata(map[string]string{"field": "serverchan.send_keys"})
 		}
 		raw, _ := json.Marshal(next.ServerChan.SendKeys)
 		enc, err := s.encryptor.Encrypt(string(raw))
 		if err != nil {
-			return nil, fmt.Errorf("encrypt serverchan keys: %w", err)
+			return UpstreamBalanceAlertConfig{}, fmt.Errorf("encrypt serverchan keys: %w", err)
 		}
 		next.ServerChan.SendKeysEnc = enc
 		next.ServerChan.SendKeysCount = len(next.ServerChan.SendKeys)
@@ -256,6 +269,14 @@ func (s *UpstreamBalanceOpsService) UpdateConfig(ctx context.Context, input Upst
 		next.ServerChan.SendKeysCount = current.ServerChan.SendKeysCount
 	}
 	next.ServerChan.SendKeys = nil
+	return next, nil
+}
+
+func (s *UpstreamBalanceOpsService) UpdateConfig(ctx context.Context, input UpstreamBalanceAlertConfig) (*UpstreamBalanceAlertConfig, error) {
+	next, err := s.prepareConfig(ctx, input)
+	if err != nil {
+		return nil, err
+	}
 	data, err := json.Marshal(next)
 	if err != nil {
 		return nil, err
@@ -407,7 +428,7 @@ func (s *UpstreamBalanceOpsService) UpdateAccountOverride(ctx context.Context, a
 	return s.accountRepo.UpdateExtra(ctx, accountID, map[string]any{UpstreamBalanceAlertExtraKey: value})
 }
 
-// SetWalletLabel 同名标签跨站共享；清空后恢复按地址归并，independent 强制独立管理余额。
+// SetWalletLabel 同名标签跨站共享；清空后恢复待确认状态，independent 强制独立管理余额。
 func (s *UpstreamBalanceOpsService) SetWalletLabel(ctx context.Context, accountIDs []int64, label string, independent bool) error {
 	label = strings.TrimSpace(label)
 	if len(accountIDs) == 0 || len(accountIDs) > 200 || len([]rune(label)) > upstreamWalletLabelMaxRunes || (independent && label != "") {
@@ -438,8 +459,47 @@ func (s *UpstreamBalanceOpsService) SetWalletLabel(ctx context.Context, accountI
 			return ErrUpstreamBalanceAccountInvalid
 		}
 	}
-	// 变更归属后不能让旧钱包的余额触发新钱包的提醒或停调度。
-	updates := map[string]any{UpstreamWalletExtraKey: value, upstreamWalletIndependentExtraKey: independent, UpstreamBalanceExtraKey: nil}
+	all, err := s.accountRepo.ListAllWithFilters(ctx, "", AccountTypeAPIKey, "", "", 0, "")
+	if err != nil {
+		return err
+	}
+	key := upstreamWalletKey(accounts[0])
+	count := 0
+	target := ""
+	for i := range all {
+		a := &all[i]
+		if !IsUpstreamBalanceAccount(a) {
+			continue
+		}
+		if upstreamWalletKey(a) == key {
+			count++
+		}
+		if label != "" && strings.EqualFold(UpstreamWalletLabel(a.Extra), label) {
+			target = upstreamWalletKey(a)
+		}
+	}
+	same := len(accounts) == count
+	for _, a := range accounts {
+		same = same && upstreamWalletKey(a) == key
+	}
+	// Renaming a whole wallet preserves its data. Joining another or splitting
+	// starts a new observation window and drops the previous balance.
+	updates := map[string]any{UpstreamWalletExtraKey: value, upstreamWalletIndependentExtraKey: independent}
+	if same && (target == "" || target == key) && (len(accounts) == 1 || label != "") {
+		updates["upstream_wallet_id"] = key
+	} else {
+		if target == "" {
+			target = "wallet:" + uuid.NewString()
+		}
+		if label == "" && len(accounts) > 1 {
+			return ErrUpstreamBalanceAlertConfigInvalid
+		}
+		updates["upstream_wallet_id"] = target
+		updates["upstream_wallet_since"] = s.now().UTC()
+		updates[UpstreamBalanceExtraKey] = nil
+		updates["upstream_balance_success"] = nil
+		updates["upstream_inventory"] = nil
+	}
 	_, err = s.accountRepo.BulkUpdate(ctx, accountIDs, AccountBulkUpdate{Extra: updates})
 	return err
 }
@@ -455,7 +515,7 @@ func (s *UpstreamBalanceOpsService) refreshInterval(ctx context.Context) time.Du
 
 // ---- 快照 ----
 
-// recordSnapshot 每个钱包只记录一条历史；余额恢复时解除所有成员由本服务造成的停调度。
+// Manual reads never change scheduling.
 func (s *UpstreamBalanceOpsService) recordSnapshot(ctx context.Context, members []*Account, result *UpstreamBalanceResult) {
 	if result == nil || result.Status != UpstreamBalanceStatusOK || (result.Balance == nil && !result.Unlimited) {
 		return
@@ -463,44 +523,21 @@ func (s *UpstreamBalanceOpsService) recordSnapshot(ctx context.Context, members 
 	if err := s.repo.InsertSnapshot(ctx, members[0].ID, result); err != nil {
 		slog.Warn("upstream_balance_snapshot_insert_failed", "account_id", members[0].ID, "error", err)
 	}
-	if !result.Unlimited && *result.Balance <= 0 {
-		return
-	}
-	for _, account := range members {
-		if !upstreamBalancePausedByUs(account, s.now()) {
-			continue
-		}
-		if err := s.accountRepo.ClearTempUnschedulable(ctx, account.ID); err != nil {
-			slog.Warn("upstream_balance_resume_failed", "account_id", account.ID, "error", err)
-		}
-	}
 }
 
 // ---- 总览 ----
-
-func (s *UpstreamBalanceOpsService) listRelayAccounts(ctx context.Context) ([]*Account, error) {
-	// 仓储的 active 过滤会排除临时停调度账号，这里按账号状态自行过滤。
-	accounts, err := s.accountRepo.ListAllWithFilters(ctx, "", AccountTypeAPIKey, "", "", 0, "")
-	if err != nil {
-		return nil, err
-	}
-	out := make([]*Account, 0, len(accounts))
-	for i := range accounts {
-		if accounts[i].Status == StatusActive && IsUpstreamBalanceAccount(&accounts[i]) {
-			out = append(out, &accounts[i])
-		}
-	}
-	return out, nil
-}
 
 func (s *UpstreamBalanceOpsService) buildWallets(ctx context.Context, accounts []*Account, cfg UpstreamBalanceAlertConfig) ([]UpstreamWallet, error) {
 	now := s.now()
 	ids := make([]int64, len(accounts))
 	primaryIDs := make(map[string]int64)
+	active := map[string]bool{}
 	for i, a := range accounts {
 		ids[i] = a.ID
 		key := upstreamWalletKey(a)
-		if id := primaryIDs[key]; id == 0 || id > a.ID {
+		eligible := balanceActive(a, now)
+		if id := primaryIDs[key]; id == 0 || (eligible && !active[key]) || (eligible == active[key] && id > a.ID) {
+			active[key] = eligible
 			primaryIDs[key] = a.ID
 		}
 	}
@@ -532,29 +569,18 @@ func (s *UpstreamBalanceOpsService) Overview(ctx context.Context, filter Upstrea
 	if err != nil {
 		return nil, err
 	}
-	accounts, err := s.listRelayAccounts(ctx)
+	wallets, _, err := s.inventory(ctx, cfg, filter.Days)
 	if err != nil {
 		return nil, err
 	}
-	wallets, err := s.buildWallets(ctx, accounts, cfg)
-	if err != nil {
-		return nil, err
-	}
-	filtered := make([]UpstreamWallet, 0, len(wallets))
-	for _, w := range wallets {
-		if upstreamWalletMatches(w, filter) {
-			filtered = append(filtered, w)
-		}
-	}
-	return &UpstreamBalanceOverview{
-		Summary:     summarizeUpstreamWallets(filtered),
-		Wallets:     filtered,
-		Thresholds:  cfg.thresholds(),
-		GeneratedAt: s.now().UTC(),
-	}, nil
+	funds, list := inventoryPage(wallets, filter)
+	return &UpstreamBalanceOverview{FundsOverview: funds, Wallets: list, Summary: summarizeUpstreamWallets(list), Thresholds: cfg.thresholds(), GeneratedAt: s.now().UTC()}, nil
 }
 
 func upstreamWalletMatches(w UpstreamWallet, f UpstreamBalanceOverviewFilter) bool {
+	if f.Key != "" && w.Key != f.Key {
+		return false
+	}
 	if f.Status != "" {
 		if f.Status == "alerting" {
 			if upstreamAlertLevelRank(w.Status) == 0 {
@@ -600,10 +626,29 @@ func (s *UpstreamBalanceOpsService) History(ctx context.Context, accountID int64
 	if err != nil {
 		return nil, err
 	}
-	members := indexUpstreamBalanceWallets(accounts)[accountID]
+	var members []*Account
+	for i := range accounts {
+		if accounts[i].ID == accountID && IsUpstreamBalanceAccount(&accounts[i]) {
+			key := upstreamWalletKey(&accounts[i])
+			for j := range accounts {
+				if IsUpstreamBalanceAccount(&accounts[j]) && upstreamWalletKey(&accounts[j]) == key {
+					members = append(members, &accounts[j])
+					since = laterTime(since, memberSince(&accounts[j]))
+				}
+			}
+			break
+		}
+	}
 	if len(members) == 0 {
 		return nil, ErrUpstreamBalanceAccountInvalid
 	}
+	sort.Slice(members, func(i, j int) bool {
+		ai, aj := balanceActive(members[i], s.now()), balanceActive(members[j], s.now())
+		if ai != aj {
+			return ai
+		}
+		return members[i].ID < members[j].ID
+	})
 	ids := upstreamMemberIDs(members)
 	points, err := s.repo.ListSnapshots(ctx, map[string]int64{upstreamWalletKey(members[0]): ids[0]}, since)
 	if err != nil {
@@ -638,17 +683,6 @@ func (s *UpstreamBalanceOpsService) ListAlerts(ctx context.Context, days int) ([
 	return alerts, nil
 }
 
-// RefreshAll 立即刷新全部中转账号余额并执行一次提醒评估。
-func (s *UpstreamBalanceOpsService) RefreshAll(ctx context.Context) error {
-	if s.balance == nil {
-		return ErrUpstreamBalanceUnavailable
-	}
-	if !s.balance.runOnce(ctx) {
-		return ErrUpstreamBalanceRunnerBusy
-	}
-	return nil
-}
-
 // ---- runner 评估：停调度与短信 ----
 
 // evaluate 在 runner 刷新完成后执行（已持有 leader 锁）。
@@ -663,24 +697,19 @@ func (s *UpstreamBalanceOpsService) evaluate(ctx context.Context) {
 		slog.Warn("upstream_balance_alert_config_load_failed", "error", err)
 		return
 	}
-	accounts, err := s.listRelayAccounts(ctx)
-	if err != nil {
-		slog.Warn("upstream_balance_evaluate_list_failed", "error", err)
-		return
+	if err := s.repo.RollupActivity(ctx, s.now()); err != nil {
+		slog.Warn("upstream_rollup_failed", "error", err)
 	}
-	wallets, err := s.buildWallets(ctx, accounts, cfg)
+	wallets, byID, err := s.inventory(ctx, cfg, 30)
 	if err != nil {
 		slog.Warn("upstream_balance_evaluate_build_failed", "error", err)
 		return
-	}
-	byID := make(map[int64]*Account, len(accounts))
-	for _, a := range accounts {
-		byID[a.ID] = a
 	}
 	s.applyExhaustedPause(ctx, cfg, wallets, byID)
 	if err := s.sendAlerts(ctx, cfg, wallets); err != nil {
 		slog.Warn("upstream_balance_alert_failed", "error", err)
 	}
+	s.weekly(ctx, cfg, wallets)
 }
 
 // applyExhaustedPause 余额耗尽时临时停调度，余额恢复后解除（仅本服务写入的停调度）。
@@ -688,12 +717,12 @@ func (s *UpstreamBalanceOpsService) applyExhaustedPause(ctx context.Context, cfg
 	until := s.now().Add(2 * time.Duration(cfg.RefreshIntervalMinutes) * time.Minute)
 	for _, w := range wallets {
 		// NewAPI 的兼容账单只返回令牌额度，不据此批量停掉同站其他账号。
-		if w.Stale || (len(w.Members) > 1 && w.Source == UpstreamBalanceSourceNewAPIKey && w.Label == "") {
+		if w.Stale || w.Ambiguous || w.Inactive || w.Category == "verify" || (len(w.Members) > 1 && (w.Source == UpstreamBalanceSourceNewAPIKey || w.Limit != nil || w.Label == "")) {
 			continue
 		}
 		for _, m := range w.Members {
 			account := accounts[m.AccountID]
-			if account == nil {
+			if account == nil || !balanceActive(account, s.now()) {
 				continue
 			}
 			switch {
@@ -705,10 +734,14 @@ func (s *UpstreamBalanceOpsService) applyExhaustedPause(ctx context.Context, cfg
 				reason := fmt.Sprintf("%s上游余额 %s 已耗尽", upstreamBalanceExhaustedReasonPrefix, formatUpstreamAmount(w.Balance))
 				if err := s.accountRepo.SetTempUnschedulable(ctx, account.ID, until, reason); err != nil {
 					slog.Warn("upstream_balance_pause_failed", "account_id", account.ID, "error", err)
+				} else if !m.PausedByUs {
+					slog.Info("upstream_balance_paused", "account_id", account.ID, "until", until)
 				}
 			case w.Status != UpstreamWalletStatusExhausted && w.Status != UpstreamWalletStatusUnknown && upstreamBalancePausedByUs(account, s.now()):
 				if err := s.accountRepo.ClearTempUnschedulable(ctx, account.ID); err != nil {
 					slog.Warn("upstream_balance_resume_failed", "account_id", account.ID, "error", err)
+				} else {
+					slog.Info("upstream_balance_resumed", "account_id", account.ID)
 				}
 			}
 		}
@@ -748,7 +781,7 @@ func (s *UpstreamBalanceOpsService) sendAlerts(ctx context.Context, cfg Upstream
 	quiet := inUpstreamQuietHours(now.In(timezone.Location()), cfg.QuietStart, cfg.QuietEnd)
 	alerting := make([]UpstreamWallet, 0)
 	for _, w := range wallets {
-		if w.Stale || w.AlertDisabled || upstreamAlertLevelRank(w.Status) == 0 {
+		if w.Stale || w.Inactive || w.Ambiguous || w.Category == "verify" || (w.Idle && !w.Star && w.Reason != "quota" && (w.LastUsed == nil || w.LastUsed.Before(now.Add(-7*24*time.Hour)))) || w.AlertDisabled || upstreamAlertLevelRank(w.Status) == 0 {
 			continue
 		}
 		if quiet && w.Status != UpstreamWalletStatusExhausted {
@@ -789,11 +822,7 @@ func (s *UpstreamBalanceOpsService) sendAlerts(ctx context.Context, cfg Upstream
 		title, desp := renderUpstreamAlertServerChan(alerting)
 		return s.deliverServerChan(ctx, cfg, level, levels, title, desp)
 	}
-	provider, err := s.smsProvider(cfg)
-	if err != nil {
-		return err
-	}
-	return s.deliver(ctx, provider, cfg, level, levels, upstreamAlertSMSParams(alerting))
+	return s.dispatch(ctx, cfg, &UpstreamBalanceAlert{Level: level, AccountLevels: levels, Delivery: &WalletDelivery{Params: upstreamAlertSMSParams(alerting)}}, nil)
 }
 
 func (s *UpstreamBalanceOpsService) serverChanKeys(cfg UpstreamBalanceAlertConfig) ([]string, error) {
@@ -812,88 +841,18 @@ func (s *UpstreamBalanceOpsService) serverChanKeys(cfg UpstreamBalanceAlertConfi
 	return keys, nil
 }
 
-// deliverServerChan 逐个 SendKey 推送；任一成功即记为已发送，失败的写入 Error。
 func (s *UpstreamBalanceOpsService) deliverServerChan(ctx context.Context, cfg UpstreamBalanceAlertConfig, level string, levels map[string]string, title, desp string) error {
-	keys, err := s.serverChanKeys(cfg)
-	if err != nil {
-		return err
-	}
-	var sent, failed, masked []string
-	for _, key := range keys {
-		who := serverchan.MaskKey(key)
-		masked = append(masked, who)
-		if err := s.sendServerChan(ctx, key, title, desp); err != nil {
-			failed = append(failed, who+": "+err.Error())
-			continue
-		}
-		sent = append(sent, who)
-	}
-	alert := &UpstreamBalanceAlert{
-		Level:         level,
-		AccountLevels: levels,
-		Content:       truncateRunes(title+"\n"+desp, 1000),
-		Provider:      UpstreamBalanceChannelServerChan,
-		Phones:        truncateRunes(strings.Join(masked, ","), 500),
-		Status:        UpstreamBalanceAlertStatusSent,
-	}
-	var sendErr error
-	if len(failed) > 0 {
-		alert.Error = truncateRunes(strings.Join(failed, "; "), 500)
-	}
-	if len(sent) == 0 {
-		alert.Status = UpstreamBalanceAlertStatusFailed
-		sendErr = errors.New(alert.Error)
-	}
-	if err := s.repo.InsertAlert(ctx, alert); err != nil {
-		slog.Warn("upstream_balance_alert_record_failed", "error", err)
-	}
-	return sendErr
-}
-
-func (s *UpstreamBalanceOpsService) deliver(ctx context.Context, provider sms.Provider, cfg UpstreamBalanceAlertConfig, level string, levels map[string]string, params []sms.Param) error {
-	sendErr := provider.Send(ctx, sms.Message{Phones: cfg.Phones, TemplateID: cfg.SMS.TemplateID, Params: params})
-	alert := &UpstreamBalanceAlert{
-		Level:         level,
-		AccountLevels: levels,
-		Content:       renderUpstreamAlertContent(params),
-		Provider:      provider.Name(),
-		Phones:        maskPhones(cfg.Phones),
-		Status:        UpstreamBalanceAlertStatusSent,
-	}
-	if sendErr != nil {
-		alert.Status = UpstreamBalanceAlertStatusFailed
-		alert.Error = truncateRunes(sendErr.Error(), 500)
-	}
-	if err := s.repo.InsertAlert(ctx, alert); err != nil {
-		slog.Warn("upstream_balance_alert_record_failed", "error", err)
-	}
-	return sendErr
+	return s.dispatch(ctx, cfg, &UpstreamBalanceAlert{Level: level, AccountLevels: levels, Delivery: &WalletDelivery{Title: title, Body: desp}}, nil)
 }
 
 // SendTestSMS 用示例数据发一条测试短信。
 func (s *UpstreamBalanceOpsService) SendTestSMS(ctx context.Context) error {
-	cfg, err := s.loadConfig(ctx)
+	a, err := s.TestDelivery(ctx, nil, nil)
 	if err != nil {
 		return err
 	}
-	if cfg.Channel == UpstreamBalanceChannelServerChan {
-		desp := "Server酱 推送已配置成功。上游余额告急时会推送一条汇总，包含余额、预计可用天数和建议充值金额。"
-		if err := s.deliverServerChan(ctx, cfg, UpstreamBalanceAlertLevelTest, map[string]string{}, "上游余额提醒 · 测试", desp); err != nil {
-			var appErr *infraerrors.ApplicationError
-			if errors.As(err, &appErr) {
-				return err
-			}
-			return infraerrors.BadRequest("UPSTREAM_BALANCE_SERVERCHAN_SEND_FAILED", truncateRunes(err.Error(), 300))
-		}
-		return nil
-	}
-	provider, err := s.smsProvider(cfg)
-	if err != nil {
-		return err
-	}
-	params := []sms.Param{{Name: "count", Value: "1"}, {Name: "name", Value: "测试上游"}, {Name: "balance", Value: "9.99"}, {Name: "days", Value: "0.5"}}
-	if err := s.deliver(ctx, provider, cfg, UpstreamBalanceAlertLevelTest, map[string]string{}, params); err != nil {
-		return infraerrors.BadRequest("UPSTREAM_BALANCE_SMS_SEND_FAILED", truncateRunes(err.Error(), 300))
+	if a.Status == UpstreamBalanceAlertStatusFailed {
+		return infraerrors.BadRequest("UPSTREAM_BALANCE_SEND_FAILED", a.Error)
 	}
 	return nil
 }
@@ -980,14 +939,18 @@ func renderUpstreamAlertServerChan(alerting []UpstreamWallet) (string, string) {
 		if len(w.Members) > 1 {
 			fmt.Fprintf(&b, "（%d 个账号）", len(w.Members))
 		}
-		fmt.Fprintf(&b, "：余额 $%s", formatUpstreamAmount(w.Balance))
+		unit := "$"
+		if w.Currency != "" && w.Currency != "USD" {
+			unit = w.Currency + " "
+		}
+		fmt.Fprintf(&b, "：余额 %s%s", unit, formatUpstreamAmount(w.Balance))
 		if w.DaysLeft != nil && w.DailyBurn != nil && *w.DailyBurn > 0 {
 			fmt.Fprintf(&b, "，约 %.1f 天用完", *w.DaysLeft)
 		} else if w.Idle {
 			b.WriteString("，闲置")
 		}
 		if w.SuggestRecharge != nil && *w.SuggestRecharge > 0 {
-			fmt.Fprintf(&b, "，建议充值 $%.2f", *w.SuggestRecharge)
+			fmt.Fprintf(&b, "，建议充值 %s%.2f", unit, *w.SuggestRecharge)
 		}
 		b.WriteString("\n")
 	}

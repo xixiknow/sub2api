@@ -25,6 +25,7 @@ func parseProfitFilter(c *gin.Context) (service.ProfitFilter, bool) {
 		EndTime:             endTime,
 		Platform:            c.Query("platform"),
 		IncludeSubscription: parseBoolQueryWithDefault(c.Query("include_subscription"), false),
+		ExcludeGift:         parseBoolQueryWithDefault(c.Query("exclude_gift"), false),
 	}
 	for name, target := range map[string]*int64{"group_id": &filter.GroupID, "account_id": &filter.AccountID} {
 		if raw := c.Query(name); raw != "" {

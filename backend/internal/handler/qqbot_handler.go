@@ -112,3 +112,18 @@ func (h *QQBotHandler) UpdateConfig(c *gin.Context) {
 	}
 	response.Success(c, cfg)
 }
+
+// PreviewPoster renders unsaved settings with a non-registering example link.
+func (h *QQBotHandler) PreviewPoster(c *gin.Context) {
+	var req service.PosterPreview
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.BadRequest(c, "Invalid preview request")
+		return
+	}
+	out, err := h.svc.PreviewPoster(c.Request.Context(), req)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, out)
+}

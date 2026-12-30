@@ -161,6 +161,11 @@ type postUsageBillingParams struct {
 	// path that records only API-key 5h/1d/7d window usage. It must not trigger
 	// balance, subscription, account, platform, or lifetime-key-quota effects.
 	SimpleModeKeyRateLimitOnly bool
+	// StandardPayableCost is the group-standard payable price (without user exclusive discount),
+	// used when computing gift wallet deduction so user discounts do not stack on gift credits.
+	StandardPayableCost float64
+	// GiftSnapshot carries the request-start locked gift wallet eligibility and multiplier.
+	GiftSnapshot *GiftBillingSnapshot
 	// DeductionKey identifies the committed billing request for balance-low
 	// notification dedup. It is set from the billing command so replays of the
 	// same deduction keep one notification key, while a later deduction that
@@ -412,8 +417,18 @@ func buildUsageBillingCommand(requestID string, usageLog *UsageLog, p *postUsage
 	if p.IsSubscriptionBill && p.Subscription != nil && p.Cost.TotalCost > 0 {
 		cmd.SubscriptionID = &p.Subscription.ID
 		cmd.SubscriptionCost = p.Cost.ActualCost
-	} else if p.Cost.ActualCost > 0 {
+	} else if p.Cost.ActualCost > 0 || (p.GiftSnapshot != nil && p.GiftSnapshot.Eligible && p.StandardPayableCost > 0) {
 		cmd.BalanceCost = p.Cost.ActualCost
+		stdCost := p.StandardPayableCost
+		if stdCost <= 0 {
+			stdCost = p.Cost.ActualCost
+		}
+		cmd.StandardPayableCost = stdCost
+		if p.GiftSnapshot != nil && p.GiftSnapshot.Eligible && p.GiftSnapshot.GiftMultiplier > 0 {
+			cmd.GiftEligible = true
+			cmd.GiftMultiplier = p.GiftSnapshot.GiftMultiplier
+			cmd.GiftLockedAt = p.GiftSnapshot.LockedAt
+		}
 	}
 
 	if p.shouldDeductAPIKeyQuota() {
@@ -463,6 +478,28 @@ func applyUsageBilling(ctx context.Context, requestID string, usageLog *UsageLog
 		return false, nil
 	}
 
+	// Stamp committed dual-wallet split onto usageLog before it is persisted.
+	if usageLog != nil {
+		if result.Gift != nil {
+			usageLog.GiftWalletSplitRecorded = result.Gift.SplitRecorded
+			usageLog.GiftMultiplier = result.Gift.GiftMultiplier
+			usageLog.GiftDeducted = result.Gift.GiftDeducted
+			usageLog.GiftOffsetCost = result.Gift.GiftOffsetCost
+			usageLog.BalanceDeducted = result.Gift.BalanceDeducted
+			usageLog.StandardPayableCost = result.Gift.StandardPayableCost
+			usageLog.GiftLotAllocations = result.Gift.LotAllocations
+			if result.Gift.FinalActualCost > 0 {
+				usageLog.ActualCost = result.Gift.FinalActualCost
+			}
+		} else if p.IsSubscriptionBill {
+			usageLog.GiftWalletSplitRecorded = true
+			usageLog.BalanceDeducted = 0
+		} else if !p.SimpleModeKeyRateLimitOnly {
+			usageLog.GiftWalletSplitRecorded = true
+			usageLog.BalanceDeducted = usageLog.ActualCost
+		}
+	}
+
 	// Apply 可能在按用户合并的结算通道中排队，结算后的缓存同步使用独立的超时。
 	billingCtx, cancel := detachedBillingContext(ctx)
 	defer cancel()
@@ -496,16 +533,26 @@ func finalizePostUsageBilling(ctx context.Context, p *postUsageBillingParams, de
 		return
 	}
 
+	effectiveQuotaCost := p.Cost.ActualCost
+	if result != nil && result.Gift != nil && result.Gift.FinalActualCost > 0 {
+		effectiveQuotaCost = result.Gift.FinalActualCost
+	}
+
 	if p.IsSubscriptionBill {
 		if p.Cost.ActualCost > 0 && p.User != nil && p.APIKey != nil && p.APIKey.GroupID != nil {
 			deps.billingCacheService.QueueUpdateSubscriptionUsage(p.User.ID, *p.APIKey.GroupID, p.Cost.ActualCost)
 		}
-	} else if p.Cost.ActualCost > 0 && p.User != nil {
-		syncBalanceCacheAfterDeduction(ctx, p, deps, result)
+	} else if p.User != nil {
+		if result != nil && result.Gift != nil && result.Gift.GiftDeducted > 0 && deps.billingCacheService != nil && deps.billingCacheService.GiftWalletService() != nil {
+			deps.billingCacheService.GiftWalletService().InvalidateUserBalance(ctx, p.User.ID)
+		}
+		if effectiveCashDeductedForNotification(p, result) > 0 {
+			syncBalanceCacheAfterDeduction(ctx, p, deps, result)
+		}
 	}
 
-	if p.Cost.ActualCost > 0 && p.APIKey != nil && p.APIKey.HasRateLimits() && deps.billingCacheService != nil {
-		deps.billingCacheService.QueueUpdateAPIKeyRateLimitUsage(p.APIKey.ID, p.Cost.ActualCost)
+	if effectiveQuotaCost > 0 && p.APIKey != nil && p.APIKey.HasRateLimits() && deps.billingCacheService != nil {
+		deps.billingCacheService.QueueUpdateAPIKeyRateLimitUsage(p.APIKey.ID, effectiveQuotaCost)
 	}
 
 	deps.deferredService.ScheduleLastUsedUpdate(p.Account.ID)
@@ -514,11 +561,11 @@ func finalizePostUsageBilling(ctx context.Context, p *postUsageBillingParams, de
 	// charge. Without the batch flusher, persist inline with the usage task (in a
 	// worker or its synchronous overflow caller), without spawning detached work.
 	// Synchronous overflow remains backpressure, not a global DB concurrency cap.
-	if !p.IsSubscriptionBill && p.Platform != "" && p.Cost.ActualCost > 0 && p.User != nil && deps.userPlatformQuotaRepo != nil && deps.billingCacheService != nil {
+	if !p.IsSubscriptionBill && p.Platform != "" && effectiveQuotaCost > 0 && p.User != nil && deps.userPlatformQuotaRepo != nil && deps.billingCacheService != nil {
 		if deps.billingCacheService.HasUserPlatformQuotaLimit(ctx, p.User.ID, p.Platform) {
-			deps.billingCacheService.IncrementUserPlatformQuotaUsage(p.User.ID, p.Platform, p.Cost.ActualCost)
+			deps.billingCacheService.IncrementUserPlatformQuotaUsage(p.User.ID, p.Platform, effectiveQuotaCost)
 			if deps.cfg == nil || !deps.cfg.Database.UserPlatformQuotaFlusherEnabled {
-				persistPostUsagePlatformQuota(ctx, deps.userPlatformQuotaRepo, p.User.ID, p.Platform, p.Cost.ActualCost)
+				persistPostUsagePlatformQuota(ctx, deps.userPlatformQuotaRepo, p.User.ID, p.Platform, effectiveQuotaCost)
 			}
 		}
 	}
@@ -550,8 +597,22 @@ func persistPostUsagePlatformQuota(ctx context.Context, repo UserPlatformQuotaRe
 	}
 }
 
+func effectiveCashDeductedForNotification(p *postUsageBillingParams, result *UsageBillingApplyResult) float64 {
+	if result != nil && result.Gift != nil {
+		return result.Gift.BalanceDeducted
+	}
+	if p != nil && p.Cost != nil {
+		return p.Cost.ActualCost
+	}
+	return 0
+}
+
 func syncBalanceCacheAfterDeduction(ctx context.Context, p *postUsageBillingParams, deps *billingDeps, result *UsageBillingApplyResult) {
 	if p == nil || p.Cost == nil || p.User == nil || deps == nil || deps.billingCacheService == nil {
+		return
+	}
+	cashDeducted := effectiveCashDeductedForNotification(p, result)
+	if cashDeducted <= 0 {
 		return
 	}
 	if result != nil && result.NewBalance != nil && deps.billingCacheService.balanceBelowEligibilityThreshold(*result.NewBalance) {
@@ -569,13 +630,13 @@ func syncBalanceCacheAfterDeduction(ctx context.Context, p *postUsageBillingPara
 		// 在途预留开启时同步扣减余额缓存：计费任务结束后才会释放预留，
 		// 必须保证此时准入读取的缓存余额已反映本次扣费，否则释放与扣减之间
 		// 仍存在「在途=0 且余额未扣」的窗口。本函数运行在计费 worker 中，不在请求热路径。
-		err := deps.billingCacheService.DeductBalanceCache(ctx, p.User.ID, p.Cost.ActualCost)
+		err := deps.billingCacheService.DeductBalanceCache(ctx, p.User.ID, cashDeducted)
 		if err == nil {
 			return
 		}
 		logger.LegacyPrintf("service.gateway", "Warning: sync deduct balance cache failed for user %d, falling back to queue: %v", p.User.ID, err)
 	}
-	deps.billingCacheService.QueueDeductBalance(p.User.ID, p.Cost.ActualCost)
+	deps.billingCacheService.QueueDeductBalance(p.User.ID, cashDeducted)
 }
 
 // notifyBalanceLow sends balance low notification after deduction.
@@ -587,10 +648,11 @@ func notifyBalanceLow(ctx context.Context, p *postUsageBillingParams, deps *bill
 			slog.Error("panic in notifyBalanceLow", "recover", r)
 		}
 	}()
-	if p.IsSubscriptionBill || p.Cost.ActualCost <= 0 || p.User == nil || deps.balanceNotifyService == nil {
+	cashDeducted := effectiveCashDeductedForNotification(p, result)
+	if p.IsSubscriptionBill || cashDeducted <= 0 || p.User == nil || deps.balanceNotifyService == nil {
 		slog.Debug("notifyBalanceLow: skipped",
 			"is_subscription", p.IsSubscriptionBill,
-			"actual_cost", p.Cost.ActualCost,
+			"cash_deducted", cashDeducted,
 			"user_nil", p.User == nil,
 			"service_nil", deps.balanceNotifyService == nil,
 		)
@@ -602,7 +664,7 @@ func notifyBalanceLow(ctx context.Context, p *postUsageBillingParams, deps *bill
 		"user_id", p.User.ID,
 		"old_balance", oldBalance,
 		"new_balance", newBalance,
-		"cost", p.Cost.ActualCost,
+		"cash_deducted", cashDeducted,
 		"notify_enabled", p.User.BalanceNotifyEnabled,
 		"threshold", p.User.BalanceNotifyThreshold,
 		"result_has_new_balance", result != nil && result.NewBalance != nil,
@@ -612,19 +674,19 @@ func notifyBalanceLow(ctx context.Context, p *postUsageBillingParams, deps *bill
 
 // resolveBalanceTransition returns the balance before and after this deduction.
 // With the DB transaction result, the new balance is the committed value and the
-// old balance adds back the same 8-decimal quantized amount the transaction
+// old balance adds back the same 8-decimal quantized cash amount the transaction
 // deducted (UsageBillingCommand.Normalize), in decimal, so old - new equals the
-// real deduction. Re-deriving either side from the unquantized float cost can
-// put a balance that actually crossed the threshold on the wrong side of it.
+// real recharge-wallet deduction.
 func resolveBalanceTransition(p *postUsageBillingParams, result *UsageBillingApplyResult) (oldBalance, newBalance float64) {
+	cashDeducted := effectiveCashDeductedForNotification(p, result)
 	if result != nil && result.NewBalance != nil {
 		newBalance = *result.NewBalance
-		deducted := decimal.NewFromFloat(QuantizeUsageBillingAmount(p.Cost.ActualCost))
+		deducted := decimal.NewFromFloat(QuantizeUsageBillingAmount(cashDeducted))
 		oldBalance, _ = decimal.NewFromFloat(newBalance).Add(deducted).Round(UsageBillingMonetaryScale).Float64()
 		return oldBalance, newBalance
 	}
 	// Legacy fallback: snapshot balance from request context
-	return p.User.Balance, p.User.Balance - p.Cost.ActualCost
+	return p.User.Balance, p.User.Balance - cashDeducted
 }
 
 // notifyAccountQuota sends account quota threshold notification after increment.
@@ -993,6 +1055,25 @@ func (s *GatewayService) recordUsageCore(ctx context.Context, input *recordUsage
 		return nil
 	}
 
+	// 解析请求发起时刻锁定的赠金策略快照（若 fallback 切换了最终计费分组则按最终分组重算）。
+	var giftSnap *GiftBillingSnapshot
+	if !isSubscriptionBilling && !simpleModeKeyRateLimitOnly && s.billingCacheService != nil && s.billingCacheService.GiftWalletService() != nil {
+		giftSnap = GiftBillingSnapshotFromContext(ctx)
+		if giftSnap == nil || (apiKey.Group != nil && giftSnap.GroupID != apiKey.Group.ID) {
+			giftSnap = s.billingCacheService.GiftWalletService().ResolveBillingSnapshot(ctx, apiKey.Group)
+		}
+	}
+	standardPayableCost := cost.ActualCost
+	if giftSnap != nil && giftSnap.Eligible && apiKey.GroupID != nil && apiKey.Group != nil {
+		stdMult, stdImgMult := computePeakAwareMultipliers(apiKey, apiKey.Group.RateMultiplier, pricingAt)
+		if stdMult != multiplier || stdImgMult != imageMultiplier {
+			stdCost := s.calculateRecordUsageCost(ctx, result, apiKey, billingModel, stdMult, stdImgMult, pricingAt)
+			if stdCost != nil && stdCost.ActualCost > 0 {
+				standardPayableCost = stdCost.ActualCost
+			}
+		}
+	}
+
 	requestID := usageLog.RequestID
 	_, billingErr := applyUsageBilling(ctx, requestID, usageLog, &postUsageBillingParams{
 		Cost:                       cost,
@@ -1006,6 +1087,8 @@ func (s *GatewayService) recordUsageCore(ctx context.Context, input *recordUsage
 		APIKeyService:              input.APIKeyService,
 		Platform:                   quotaPlatform,
 		SimpleModeKeyRateLimitOnly: simpleModeKeyRateLimitOnly,
+		StandardPayableCost:        standardPayableCost,
+		GiftSnapshot:               giftSnap,
 	}, s.billingDeps(), s.usageBillingRepo)
 
 	if billingErr != nil {

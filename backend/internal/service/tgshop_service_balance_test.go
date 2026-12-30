@@ -32,3 +32,35 @@ func TestTGShopService_QueryBalance_UserNotFound(t *testing.T) {
 	_, _, err := svc.QueryBalance(context.Background(), "missing@example.com")
 	require.Error(t, err)
 }
+
+func TestValidateTGShopRedeemCode_RejectsDifferentUserOrAmount(t *testing.T) {
+	otherUser := int64(99)
+	ownerUser := int64(7)
+
+	err := validateTGShopRedeemCode("tgshop-O1", ownerUser, 20, &RedeemCode{
+		Code:   "tgshop-O1",
+		Type:   RedeemTypeBalance,
+		Value:  20,
+		Status: StatusUsed,
+		UsedBy: &otherUser,
+	})
+	require.ErrorContains(t, err, "different user")
+
+	err = validateTGShopRedeemCode("tgshop-O1", ownerUser, 20, &RedeemCode{
+		Code:   "tgshop-O1",
+		Type:   RedeemTypeBalance,
+		Value:  10,
+		Status: StatusUsed,
+		UsedBy: &ownerUser,
+	})
+	require.ErrorContains(t, err, "amount mismatch")
+
+	err = validateTGShopRedeemCode("tgshop-O1", ownerUser, 20, &RedeemCode{
+		Code:   "tgshop-O1",
+		Type:   RedeemTypeBalance,
+		Value:  20,
+		Status: StatusUsed,
+		UsedBy: &ownerUser,
+	})
+	require.NoError(t, err)
+}

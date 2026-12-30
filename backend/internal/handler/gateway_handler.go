@@ -2185,6 +2185,13 @@ func (h *GatewayHandler) usageUnrestricted(c *gin.Context, ctx context.Context, 
 		"unit":      "USD",
 		"balance":   latestUser.Balance,
 	}
+	if h.billingCacheService != nil {
+		if gw := h.billingCacheService.GiftWalletService(); gw != nil && gw.IsEnabled(ctx) {
+			if giftBal, gErr := gw.GetAvailableBalance(ctx, subject.UserID); gErr == nil {
+				resp["gift_balance"] = giftBal
+			}
+		}
+	}
 	if usageData != nil {
 		resp["usage"] = usageData
 	}
@@ -2900,6 +2907,15 @@ func billingErrorDetails(err error) (status int, code, message string, retryAfte
 		// 错误码用 rate_limit_exceeded 与 OpenAI 兼容客户端一致；细分类型由 ErrCode + window_resets_at metadata 区分。
 		msg := pkgerrors.Message(err)
 		return http.StatusTooManyRequests, "rate_limit_exceeded", msg, extractQuotaResetSeconds(err)
+	}
+	if errors.Is(err, service.ErrGiftWalletOverdraftLimitExceeded) {
+		return http.StatusForbidden, "gift_wallet_recharge_overdraft_limit", pkgerrors.Message(err), 0
+	}
+	if errors.Is(err, service.ErrGiftWalletGroupNotEligible) {
+		return http.StatusForbidden, "gift_wallet_group_not_eligible", pkgerrors.Message(err), 0
+	}
+	if errors.Is(err, service.ErrGiftWalletResidualInsufficient) {
+		return http.StatusForbidden, "gift_wallet_residual_insufficient", pkgerrors.Message(err), 0
 	}
 	msg := pkgerrors.Message(err)
 	if msg == "" {

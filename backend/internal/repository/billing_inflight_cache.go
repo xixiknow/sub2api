@@ -60,7 +60,8 @@ var (
 		local count = redis.call('ZCARD', KEYS[1])
 		local amount = tonumber(ARGV[4])
 		local balance = tonumber(ARGV[5])
-		if count > 0 and (balance - sum) < amount then
+		local strict = tonumber(ARGV[7]) or 0
+		if (count > 0 or strict == 1) and (balance - sum) < amount then
 			return {0, tostring(sum), count}
 		end
 		redis.call('ZADD', KEYS[1], tonumber(ARGV[2]), ARGV[3])
@@ -125,11 +126,20 @@ var (
 
 // ReserveInflightBalance 实现 service.InflightBalanceReservationCache。
 func (c *billingCache) ReserveInflightBalance(ctx context.Context, userID int64, requestID string, amount, balance float64, ttl time.Duration) (bool, float64, error) {
+	return c.ReserveInflightBalanceStrict(ctx, userID, requestID, amount, balance, ttl, false)
+}
+
+// ReserveInflightBalanceStrict 实现 service.InflightBalanceReservationStrictCache。
+func (c *billingCache) ReserveInflightBalanceStrict(ctx context.Context, userID int64, requestID string, amount, balance float64, ttl time.Duration, strictFirst bool) (bool, float64, error) {
 	zkey, hkey := billingInflightKeys(userID)
 	now := time.Now().UnixMilli()
 	ttlMs := ttl.Milliseconds()
 	if ttlMs <= 0 {
 		ttlMs = 1
+	}
+	strictArg := 0
+	if strictFirst {
+		strictArg = 1
 	}
 	res, err := reserveInflightBalanceScript.Run(ctx, c.rdb, []string{zkey, hkey},
 		now,
@@ -138,6 +148,7 @@ func (c *billingCache) ReserveInflightBalance(ctx context.Context, userID int64,
 		strconv.FormatFloat(amount, 'f', -1, 64),
 		strconv.FormatFloat(balance, 'f', -1, 64),
 		ttlMs,
+		strictArg,
 	).Slice()
 	if err != nil {
 		return false, 0, err
@@ -202,7 +213,8 @@ func (c *billingCache) ReleaseInflightScope(ctx context.Context, scope, requestI
 }
 
 var (
-	_ service.InflightBalanceReservationCache   = (*billingCache)(nil)
-	_ service.InflightBalanceReservationRenewer = (*billingCache)(nil)
-	_ service.InflightScopeReservationCache     = (*billingCache)(nil)
+	_ service.InflightBalanceReservationCache       = (*billingCache)(nil)
+	_ service.InflightBalanceReservationStrictCache = (*billingCache)(nil)
+	_ service.InflightBalanceReservationRenewer     = (*billingCache)(nil)
+	_ service.InflightScopeReservationCache         = (*billingCache)(nil)
 )

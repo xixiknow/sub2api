@@ -174,7 +174,7 @@ func indexUpstreamBalanceWallets(accounts []Account) upstreamBalanceWallets {
 		if !IsUpstreamBalanceAccount(a) {
 			continue
 		}
-		if a.Status != StatusActive {
+		if !balanceActive(a, time.Now()) {
 			index[a.ID] = []*Account{a}
 			continue
 		}
@@ -236,7 +236,7 @@ func (s *UpstreamBalanceService) queryWallet(ctx context.Context, members []*Acc
 			result = s.queryAccountBalance(ctx, member)
 			if result.Status == UpstreamBalanceStatusOK {
 				// Sub2API 有总额度的 key 只返回自身限额；优先找能读取钱包的成员。
-				if len(members) > 1 && result.Source == UpstreamBalanceSourceSub2API && result.Limit != nil {
+				if len(members) > 1 && (result.Source == UpstreamBalanceSourceNewAPIKey || result.Limit != nil) {
 					result = upstreamBalanceFailure(result.FetchedAt, result.Source, result.HTTPStatus, "key_quota_only")
 					continue
 				}
@@ -264,8 +264,14 @@ func (s *UpstreamBalanceService) queryWallet(ctx context.Context, members []*Acc
 			}
 		}
 		updates := map[string]any{UpstreamBalanceExtraKey: result}
+		if result.Status != UpstreamBalanceStatusOK {
+			if old := DecodeUpstreamBalanceSnapshot(primary.Extra); old != nil && old.Status == "ok" && old.WalletKey == walletKey {
+				updates["upstream_balance_success"] = old
+			}
+		}
 		if result.Status == UpstreamBalanceStatusOK && result.Source != "" {
 			updates[UpstreamBalanceSourceExtraKey] = result.Source
+			updates["upstream_balance_success"] = result
 		}
 		if len(members) == 1 {
 			if err := s.accountRepo.UpdateExtra(ctx, primary.ID, updates); err != nil {
@@ -367,7 +373,7 @@ func (s *UpstreamBalanceService) queryAccountBalance(ctx context.Context, accoun
 		case UpstreamBalanceSourceNewAPIKey:
 			result = s.queryNewAPIKey(ctx, account, baseURL, apiKey, proxyURL)
 		}
-		if result.Status == UpstreamBalanceStatusOK {
+		if result.Status == UpstreamBalanceStatusOK || result.Error == "subscription_remaining" {
 			return result
 		}
 		// 鉴权失败对两种来源一致，没必要继续试。
@@ -476,13 +482,11 @@ func parseSub2APIUsageBalance(body []byte) (*UpstreamBalanceResult, error) {
 	if err := json.Unmarshal(body, &payload); err != nil {
 		return nil, err
 	}
-	if payload.Mode == "" || payload.IsValid == nil {
+	if payload.Mode == "" || payload.IsValid == nil || !*payload.IsValid {
 		return nil, errors.New("not a sub2api usage response")
 	}
-	result := &UpstreamBalanceResult{Status: UpstreamBalanceStatusOK, Source: UpstreamBalanceSourceSub2API, Currency: "USD"}
-	if payload.Unit != "" {
-		result.Currency = payload.Unit
-	}
+	result := &UpstreamBalanceResult{Status: UpstreamBalanceStatusOK, Source: UpstreamBalanceSourceSub2API}
+	result.Currency = strings.ToUpper(strings.TrimSpace(payload.Unit))
 	switch {
 	case payload.Quota != nil && payload.Quota.Remaining != nil:
 		result.Balance = payload.Quota.Remaining
@@ -491,7 +495,9 @@ func parseSub2APIUsageBalance(body []byte) (*UpstreamBalanceResult, error) {
 	case payload.Balance != nil:
 		result.Balance = payload.Balance
 	case payload.Remaining != nil:
-		result.Balance = payload.Remaining
+		// Subscription remaining is not a wallet balance.
+		result.Status = UpstreamBalanceStatusUnsupported
+		result.Error = "subscription_remaining"
 	default:
 		// 无总额度限制的 key：上游没有可读余额。
 		result.Unlimited = true
@@ -542,7 +548,11 @@ func (s *UpstreamBalanceService) runLoop() {
 		case <-s.stopCh:
 			return
 		case <-timer.C:
-			s.runOnce(context.Background())
+			if s.ops == nil {
+				s.runOnce(context.Background())
+			} else if cfg, err := s.ops.loadConfig(context.Background()); err == nil && !cfg.CollectionDisabled {
+				s.runOnce(context.Background())
+			}
 			timer.Reset(s.interval())
 		}
 	}
@@ -570,30 +580,88 @@ func (s *UpstreamBalanceService) runOnce(ctx context.Context) bool {
 	}
 	defer release()
 
-	wallets, err := s.loadWallets(ctx)
-	if err != nil {
+	if _, err := s.refresh(ctx, true, false); err != nil {
 		slog.Warn("upstream_balance_runner_list_accounts_failed", "error", err)
-		return true
+		return false
 	}
-	ids := selectUpstreamBalanceRunnerAccounts(wallets, s.now(), upstreamBalanceRunnerMaxAccounts)
-	var group errgroup.Group
-	group.SetLimit(upstreamBalanceConcurrency)
-	for _, id := range ids {
-		group.Go(func() error {
-			if _, err := s.queryWallet(ctx, wallets[id]); err != nil {
-				slog.Warn("upstream_balance_runner_refresh_failed", "account_id", id, "error", err)
-			}
-			return nil
-		})
-	}
-	_ = group.Wait()
 	if s.ops != nil {
 		s.ops.evaluate(ctx)
 	}
 	return true
 }
 
-// 每轮每个钱包只占一个名额。新成员没有快照时也会触发钱包同步。
+type UpstreamRefreshReport struct {
+	OK          int `json:"ok"`
+	Failed      int `json:"failed"`
+	Skipped     int `json:"skipped"`
+	Unsupported int `json:"unsupported"`
+}
+
+func (s *UpstreamBalanceOpsService) RefreshAll(ctx context.Context, retry bool) (*UpstreamRefreshReport, error) {
+	if s.balance == nil {
+		return nil, ErrUpstreamBalanceUnavailable
+	}
+	release, ok := s.balance.acquireLeader(ctx)
+	if !ok {
+		return nil, ErrUpstreamBalanceRunnerBusy
+	}
+	defer release()
+	return s.balance.refresh(ctx, false, retry)
+}
+func (s *UpstreamBalanceService) refresh(ctx context.Context, auto, retry bool) (*UpstreamRefreshReport, error) {
+	wallets, err := s.loadWallets(ctx)
+	if err != nil {
+		return nil, err
+	}
+	report := &UpstreamRefreshReport{}
+	ids := []int64{}
+	for id, members := range wallets {
+		a := members[0]
+		if id != a.ID {
+			continue
+		}
+		report.Skipped++
+		if auto || !balanceActive(a, s.now()) {
+			continue
+		}
+		snap := DecodeUpstreamBalanceSnapshot(a.Extra)
+		if retry && (snap == nil || snap.Status != UpstreamBalanceStatusFailed) {
+			continue
+		}
+		ids = append(ids, id)
+	}
+	if auto {
+		ids = selectUpstreamBalanceRunnerAccounts(wallets, s.now(), upstreamBalanceRunnerMaxAccounts)
+	}
+	var group errgroup.Group
+	var mu sync.Mutex
+	group.SetLimit(upstreamBalanceConcurrency)
+	for _, id := range ids {
+		if ctx.Err() != nil {
+			break
+		}
+		group.Go(func() error {
+			r, err := s.queryWallet(ctx, wallets[id])
+			mu.Lock()
+			defer mu.Unlock()
+			report.Skipped--
+			switch {
+			case err != nil || r == nil:
+				report.Failed++
+			case r.Status == UpstreamBalanceStatusOK:
+				report.OK++
+			case r.Status == UpstreamBalanceStatusUnsupported:
+				report.Unsupported++
+			default:
+				report.Failed++
+			}
+			return nil
+		})
+	}
+	_ = group.Wait()
+	return report, nil
+}
+
 func selectUpstreamBalanceRunnerAccounts(wallets upstreamBalanceWallets, now time.Time, limit int) []int64 {
 	type candidate struct {
 		id        int64
@@ -601,7 +669,7 @@ func selectUpstreamBalanceRunnerAccounts(wallets upstreamBalanceWallets, now tim
 	}
 	candidates := make([]candidate, 0, len(wallets))
 	for id, members := range wallets {
-		if id != members[0].ID || members[0].Status != StatusActive {
+		if id != members[0].ID || !balanceActive(members[0], now) {
 			continue
 		}
 		var fetchedAt time.Time

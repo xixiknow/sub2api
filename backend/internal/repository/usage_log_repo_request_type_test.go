@@ -105,6 +105,13 @@ func TestUsageLogRepositoryCreateSyncRequestTypeAndLegacyFields(t *testing.T) {
 			sqlmock.AnyArg(), // upstream_rate_multiplier
 			log.CacheCreation30mTokens,
 			log.CacheCreation12hTokens,
+			log.GiftWalletSplitRecorded,
+			sqlmock.AnyArg(), // gift_multiplier
+			log.GiftDeducted,
+			log.GiftOffsetCost,
+			log.BalanceDeducted,
+			sqlmock.AnyArg(), // standard_payable_cost
+			sqlmock.AnyArg(), // gift_lot_allocations
 			createdAt,
 		).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "created_at"}).AddRow(int64(99), createdAt))
@@ -203,6 +210,13 @@ func TestUsageLogRepositoryCreate_PersistsServiceTier(t *testing.T) {
 			sqlmock.AnyArg(), // upstream_rate_multiplier
 			log.CacheCreation30mTokens,
 			log.CacheCreation12hTokens,
+			log.GiftWalletSplitRecorded,
+			sqlmock.AnyArg(), // gift_multiplier
+			log.GiftDeducted,
+			log.GiftOffsetCost,
+			log.BalanceDeducted,
+			sqlmock.AnyArg(), // standard_payable_cost
+			sqlmock.AnyArg(), // gift_lot_allocations
 			createdAt,
 		).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "created_at"}).AddRow(int64(100), createdAt))
@@ -284,8 +298,8 @@ func TestPrepareUsageLogInsert_PersistsNativeCompactionV2WithoutChangingRequestT
 	prepared := prepareUsageLogInsert(log)
 
 	require.Len(t, prepared.args, len(usageLogInsertArgTypes))
-	require.Equal(t, "boolean", usageLogInsertArgTypes[len(usageLogInsertArgTypes)-5])
-	require.Equal(t, true, prepared.args[len(prepared.args)-5])
+	require.Equal(t, "boolean", usageLogInsertArgTypes[len(usageLogInsertArgTypes)-12])
+	require.Equal(t, true, prepared.args[len(prepared.args)-12])
 	require.Equal(t, int16(service.RequestTypeStream), prepared.args[30])
 	require.Equal(t, service.RequestTypeStream, log.RequestType)
 	require.True(t, log.Stream)
@@ -985,9 +999,16 @@ func TestScanUsageLogRequestTypeAndLegacyFallback(t *testing.T) {
 			sql.NullFloat64{},
 			sql.NullString{}, // upstream_request_id
 			sql.NullString{},
-			false, // native_compaction_v2
-			0,     // cache_creation_30m_tokens
-			0,     // cache_creation_12h_tokens
+			false,             // native_compaction_v2
+			0,                 // cache_creation_30m_tokens
+			0,                 // cache_creation_12h_tokens
+			false,             // gift_wallet_split_recorded
+			sql.NullFloat64{}, // gift_multiplier
+			0.0,               // gift_deducted
+			0.0,               // gift_offset_cost
+			0.0,               // balance_deducted
+			sql.NullFloat64{}, // standard_payable_cost
+			sql.NullString{},  // gift_lot_allocations
 			now,
 		}})
 		require.NoError(t, err)
@@ -1070,6 +1091,13 @@ func TestScanUsageLogRequestTypeAndLegacyFallback(t *testing.T) {
 			false,             // native_compaction_v2
 			0,                 // cache_creation_30m_tokens
 			0,                 // cache_creation_12h_tokens
+			false,             // gift_wallet_split_recorded
+			sql.NullFloat64{}, // gift_multiplier
+			0.0,               // gift_deducted
+			0.0,               // gift_offset_cost
+			0.0,               // balance_deducted
+			sql.NullFloat64{}, // standard_payable_cost
+			sql.NullString{},  // gift_lot_allocations
 			now,
 		}})
 		require.NoError(t, err)
@@ -1135,6 +1163,13 @@ func TestScanUsageLogRequestTypeAndLegacyFallback(t *testing.T) {
 			true,              // native_compaction_v2
 			0,                 // cache_creation_30m_tokens
 			0,                 // cache_creation_12h_tokens
+			false,             // gift_wallet_split_recorded
+			sql.NullFloat64{}, // gift_multiplier
+			0.0,               // gift_deducted
+			0.0,               // gift_offset_cost
+			0.0,               // balance_deducted
+			sql.NullFloat64{}, // standard_payable_cost
+			sql.NullString{},  // gift_lot_allocations
 			now,
 		}})
 		require.NoError(t, err)
@@ -1201,6 +1236,13 @@ func TestScanUsageLogRequestTypeAndLegacyFallback(t *testing.T) {
 			false,             // native_compaction_v2
 			0,                 // cache_creation_30m_tokens
 			0,                 // cache_creation_12h_tokens
+			false,             // gift_wallet_split_recorded
+			sql.NullFloat64{}, // gift_multiplier
+			0.0,               // gift_deducted
+			0.0,               // gift_offset_cost
+			0.0,               // balance_deducted
+			sql.NullFloat64{}, // standard_payable_cost
+			sql.NullString{},  // gift_lot_allocations
 			now,
 		}})
 		require.NoError(t, err)

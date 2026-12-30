@@ -34,13 +34,30 @@ LEFT JOIN accounts a ON a.id = ul.account_id`
 			THEN (a.extra #>> '{upstream_billing_probe,data,resolved_rate_multiplier}')::numeric END,
 		ul.account_rate_multiplier, 1)`
 	profitCostExpr = `ul.total_cost * ` + profitUpstreamRateExpr
-	profitAggCols  = `
-	COUNT(*) AS requests,
+	// 现金收入：余额模式新日志仅计充值钱包实扣（赠金抵扣收入记 $0），未拆分旧日志与订阅行回退 actual_cost。
+	profitRevenueExpr = `CASE WHEN ul.billing_type = 0 AND ul.gift_wallet_split_recorded THEN ul.balance_deducted ELSE ul.actual_cost END`
+	// 赠金分摊上游采购成本（营销补贴）：按 gift_offset_cost / standard_payable_cost 占比归属。
+	profitGiftSubsidyCostExpr = `CASE WHEN ul.billing_type = 0 AND ul.gift_offset_cost > 0 THEN (` + profitCostExpr + `) * CASE WHEN COALESCE(ul.standard_payable_cost, ul.actual_cost) > 0 THEN LEAST(1, ul.gift_offset_cost / COALESCE(ul.standard_payable_cost, ul.actual_cost)) ELSE 1 END ELSE 0 END`
+	// 纯赠金行判定：用于 ExcludeGift 时剔除纯赠金请求计数。
+	profitPureGiftCond = `(ul.billing_type = 0 AND ul.gift_wallet_split_recorded AND ul.balance_deducted = 0 AND ul.gift_offset_cost > 0)`
+)
+
+func profitAggColsSQL(excludeGift bool) string {
+	costExpr := profitCostExpr
+	reqExpr := `COUNT(*)`
+	if excludeGift {
+		costExpr = `(` + profitCostExpr + `) - (` + profitGiftSubsidyCostExpr + `)`
+		reqExpr = `COUNT(*) FILTER (WHERE NOT ` + profitPureGiftCond + `)`
+	}
+	return fmt.Sprintf(`
+	%s AS requests,
 	COALESCE(SUM(ul.input_tokens + ul.output_tokens + ul.cache_creation_tokens + ul.cache_read_tokens), 0) AS total_tokens,
 	COALESCE(SUM(ul.total_cost), 0) AS standard_cost,
-	COALESCE(SUM(ul.actual_cost), 0) AS revenue,
-	COALESCE(SUM(` + profitCostExpr + `), 0) AS cost`
-)
+	COALESCE(SUM(%s), 0) AS revenue,
+	COALESCE(SUM(%s), 0) AS cost,
+	COALESCE(SUM(CASE WHEN ul.billing_type = 0 THEN ul.gift_offset_cost ELSE 0 END), 0) AS gift_offset_cost,
+	COALESCE(SUM(%s), 0) AS gift_subsidy_cost`, reqExpr, profitRevenueExpr, costExpr, profitGiftSubsidyCostExpr)
+}
 
 // profitWhere 构造公共过滤；withBillingType=false 时不加订阅过滤（汇总需要同时统计订阅行）。
 func profitWhere(filter service.ProfitFilter, withBillingType bool) (string, []any) {
@@ -73,21 +90,35 @@ func (r *profitRepository) GetProfitSummary(ctx context.Context, filter service.
 	}
 	subCond := fmt.Sprintf("ul.billing_type = %d", service.BillingTypeSubscription)
 	counted := fmt.Sprintf("(%s OR NOT (%s))", includeSub, subCond)
+	reqCounted := counted
+	effectiveCostExpr := profitCostExpr
+	if filter.ExcludeGift {
+		reqCounted = fmt.Sprintf("(%s AND NOT %s)", counted, profitPureGiftCond)
+		effectiveCostExpr = `(` + profitCostExpr + `) - (` + profitGiftSubsidyCostExpr + `)`
+	}
+	giftCond := fmt.Sprintf("(ul.billing_type = %d AND ul.gift_offset_cost > 0)", service.BillingTypeBalance)
 	query := fmt.Sprintf(`
 SELECT
 	COUNT(*) FILTER (WHERE %[1]s),
-	COALESCE(SUM(ul.input_tokens + ul.output_tokens + ul.cache_creation_tokens + ul.cache_read_tokens) FILTER (WHERE %[1]s), 0),
-	COALESCE(SUM(ul.total_cost) FILTER (WHERE %[1]s), 0),
-	COALESCE(SUM(ul.actual_cost) FILTER (WHERE %[1]s), 0),
-	COALESCE(SUM(%[3]s) FILTER (WHERE %[1]s), 0),
-	COUNT(*) FILTER (WHERE %[2]s),
-	COALESCE(SUM(ul.actual_cost) FILTER (WHERE %[2]s), 0),
-	COALESCE(SUM(%[3]s) FILTER (WHERE %[2]s), 0)
-%[4]s%[5]s`, counted, subCond, profitCostExpr, profitFrom, where)
+	COALESCE(SUM(ul.input_tokens + ul.output_tokens + ul.cache_creation_tokens + ul.cache_read_tokens) FILTER (WHERE %[2]s), 0),
+	COALESCE(SUM(ul.total_cost) FILTER (WHERE %[2]s), 0),
+	COALESCE(SUM(%[4]s) FILTER (WHERE %[2]s), 0),
+	COALESCE(SUM(%[5]s) FILTER (WHERE %[2]s), 0),
+	COUNT(*) FILTER (WHERE %[3]s),
+	COALESCE(SUM(ul.actual_cost) FILTER (WHERE %[3]s), 0),
+	COALESCE(SUM(%[6]s) FILTER (WHERE %[3]s), 0),
+	COUNT(*) FILTER (WHERE %[7]s),
+	COALESCE(SUM(ul.gift_deducted) FILTER (WHERE %[7]s), 0),
+	COALESCE(SUM(ul.gift_offset_cost) FILTER (WHERE %[7]s), 0),
+	COALESCE(SUM(%[8]s) FILTER (WHERE %[7]s), 0)
+%[9]s%[10]s`,
+		reqCounted, counted, subCond, profitRevenueExpr, effectiveCostExpr,
+		profitCostExpr, giftCond, profitGiftSubsidyCostExpr, profitFrom, where)
 	out := &service.ProfitSummary{}
 	err := r.db.QueryRowContext(ctx, query, args...).Scan(
 		&out.Requests, &out.TotalTokens, &out.StandardCost, &out.Revenue, &out.Cost,
 		&out.SubscriptionRequests, &out.SubscriptionConsumption, &out.SubscriptionCost,
+		&out.GiftRequests, &out.GiftDeducted, &out.GiftOffsetCost, &out.GiftSubsidyCost,
 	)
 	if err != nil {
 		return nil, err
@@ -122,7 +153,7 @@ SELECT %s, %s
 %s%s%s
 GROUP BY %s
 ORDER BY revenue DESC
-LIMIT $%d`, selectCols, profitAggCols, profitFrom, joins, where, groupBy, len(args))
+LIMIT $%d`, selectCols, profitAggColsSQL(filter.ExcludeGift), profitFrom, joins, where, groupBy, len(args))
 	rows, err := r.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
@@ -133,7 +164,8 @@ LIMIT $%d`, selectCols, profitAggCols, profitFrom, joins, where, groupBy, len(ar
 		var item service.ProfitBreakdownItem
 		var rate sql.NullFloat64
 		if err := rows.Scan(&item.ID, &item.Name, &item.Platform, &rate,
-			&item.Requests, &item.TotalTokens, &item.StandardCost, &item.Revenue, &item.Cost); err != nil {
+			&item.Requests, &item.TotalTokens, &item.StandardCost, &item.Revenue, &item.Cost,
+			&item.GiftOffsetCost, &item.GiftSubsidyCost); err != nil {
 			return nil, err
 		}
 		if rate.Valid {
@@ -163,7 +195,7 @@ func (r *profitRepository) GetProfitTrend(ctx context.Context, filter service.Pr
 SELECT %s AS bucket, %s
 %s%s
 GROUP BY 1
-ORDER BY 1`, bucket, profitAggCols, profitFrom, where)
+ORDER BY 1`, bucket, profitAggColsSQL(filter.ExcludeGift), profitFrom, where)
 	rows, err := r.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
@@ -172,7 +204,7 @@ ORDER BY 1`, bucket, profitAggCols, profitFrom, where)
 	out := []service.ProfitTrendPoint{}
 	for rows.Next() {
 		var p service.ProfitTrendPoint
-		if err := rows.Scan(&p.Date, &p.Requests, &p.TotalTokens, &p.StandardCost, &p.Revenue, &p.Cost); err != nil {
+		if err := rows.Scan(&p.Date, &p.Requests, &p.TotalTokens, &p.StandardCost, &p.Revenue, &p.Cost, &p.GiftOffsetCost, &p.GiftSubsidyCost); err != nil {
 			return nil, err
 		}
 		out = append(out, p)

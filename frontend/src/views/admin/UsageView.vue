@@ -595,6 +595,19 @@ const exportToExcel = async () => {
   try {
     let p = 1; let total = pagination.total; let exportedCount = 0
     const XLSX = await import('xlsx')
+    const getPaymentSourceExportText = (log: AdminUsageLog): string => {
+      if (log.billing_type === 1) return t('giftWallet.paymentSource.subscription')
+      if (!log.gift_wallet_split_recorded) return t('giftWallet.usageDetail.legacyUnsplit')
+      const hasGift = (log.gift_offset_cost ?? 0) > 0 || (log.gift_deducted ?? 0) > 0
+      const hasRecharge = (log.balance_deducted ?? 0) > 0
+      if (hasGift && hasRecharge) return t('giftWallet.paymentSource.mixed')
+      if (hasGift) return t('giftWallet.paymentSource.gift')
+      return t('giftWallet.paymentSource.recharge')
+    }
+    const formatLotAllocationsExport = (log: AdminUsageLog): string => {
+      if (!log.gift_lot_allocations?.length) return ''
+      return log.gift_lot_allocations.map((a) => `#${a.lot_id}:${a.gift_deducted.toFixed(8)}`).join('; ')
+    }
     const headers = [
       t('usage.time'), t('admin.usage.user'), t('admin.usage.username'), t('usage.apiKeyFilter'),
       t('admin.usage.account'), t('usage.requestedModel'), t('usage.sentUpstreamModel'), t('usage.upstreamResponseModel'), t('usage.upstreamModelMismatch'), t('usage.requestedReasoningEffort'), t('usage.reasoningEffort'), t('admin.usage.group'),
@@ -606,6 +619,7 @@ const exportToExcel = async () => {
       t('usage.imageInputCost'), t('usage.imageOutputCost'),
       t('admin.usage.cacheReadCost'), t('admin.usage.cacheCreationCost'),
       t('usage.rate'), t('usage.accountMultiplier'), t('usage.original'), t('usage.userBilled'), t('usage.accountBilled'),
+      t('giftWallet.title'), t('giftWallet.usageDetail.giftMultiplier'), t('giftWallet.usageDetail.giftDeducted'), t('giftWallet.usageDetail.giftOffset'), t('giftWallet.usageDetail.rechargeDeducted'), t('giftWallet.usageDetail.lotBreakdown'),
       t('usage.firstToken'), t('usage.duration'),
       t('admin.usage.requestId'), t('admin.usage.upstreamRequestId'), t('usage.userAgent'), t('admin.usage.ipAddress')
     ]
@@ -626,7 +640,14 @@ const exportToExcel = async () => {
         log.cache_read_cost ?? 0, log.cache_creation_cost ?? 0,
         log.rate_multiplier?.toPrecision(4) || '1.00', (log.account_rate_multiplier ?? 1).toPrecision(4),
         log.total_cost?.toFixed(6) || '0.000000', log.actual_cost?.toFixed(6) || '0.000000',
-        ((log.account_stats_cost ?? log.total_cost) * (log.account_rate_multiplier ?? 1)).toFixed(6), log.first_token_ms ?? '', log.duration_ms,
+        ((log.account_stats_cost ?? log.total_cost) * (log.account_rate_multiplier ?? 1)).toFixed(6),
+        getPaymentSourceExportText(log),
+        log.gift_wallet_split_recorded && (log.gift_deducted ?? 0) > 0 ? (log.gift_multiplier ?? '') : '',
+        log.gift_wallet_split_recorded ? (log.gift_deducted ?? 0).toFixed(8) : '',
+        log.gift_wallet_split_recorded ? (log.gift_offset_cost ?? 0).toFixed(8) : '',
+        log.gift_wallet_split_recorded ? (log.balance_deducted ?? 0).toFixed(8) : '',
+        formatLotAllocationsExport(log),
+        log.first_token_ms ?? '', log.duration_ms,
         log.request_id || '', log.upstream_request_id || '', log.user_agent || '', log.ip_address || ''
       ])
       if (rows.length) {

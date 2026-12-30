@@ -8,7 +8,7 @@ import (
 	"github.com/boombuler/barcode/qr"
 )
 
-// qrMatrix encodes content with high error correction (a logo covers the center).
+// qrMatrix uses high error correction for resized and recompressed QQ messages.
 func qrMatrix(content string) ([][]bool, error) {
 	code, err := qr.Encode(content, qr.H, qr.Auto)
 	if err != nil {

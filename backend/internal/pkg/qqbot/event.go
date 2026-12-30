@@ -76,6 +76,7 @@ type Message struct {
 	MsgID       string // used for passive replies
 	GroupOpenID string // set for SceneGroup
 	UserOpenID  string // sender openid (member_openid in groups, user_openid in C2C)
+	UnionOpenID string // optional cross-scene/cross-group union_openid if provided by QQ
 	Content     string // trimmed text, @mention removed
 	// Addressed is true when the user clearly spoke to the bot: a C2C message
 	// or a group message that @-mentions it. Plain group messages are false.
@@ -134,8 +135,10 @@ func ParseMessage(p *Payload) (*Message, bool, error) {
 		addressed = false
 	}
 	m := &Message{
-		Scene: scene, MsgID: d.ID, GroupOpenID: d.GroupOpenID, Content: cleanContent(d.Content),
-		Addressed: addressed, FromBot: d.Author.Bot,
+		Scene: scene, MsgID: d.ID, GroupOpenID: d.GroupOpenID,
+		UnionOpenID: strings.TrimSpace(d.Author.UnionOpenID),
+		Content:     cleanContent(d.Content),
+		Addressed:   addressed, FromBot: d.Author.Bot,
 	}
 	for _, id := range []string{d.Author.MemberOpenID, d.Author.UserOpenID, d.Author.ID} {
 		if id != "" {

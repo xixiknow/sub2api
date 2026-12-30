@@ -17,14 +17,16 @@ func TestUpstreamBalanceSiteWalletLifecycle(t *testing.T) {
 	a := relayAccount(12, "standard", "https://FLOW-node.com:443/v1/", nil)
 	b := relayAccount(15, "premium", "https://flow-node.com", sub2apiSnap(90))
 	c := relayAccount(22, "unrelated", "https://flow-node.com:8443", nil)
+	a.Extra[UpstreamWalletExtraKey] = "flow"
+	b.Extra[UpstreamWalletExtraKey] = "flow"
 	a.RateMultiplier, b.RateMultiplier = fptr(0.5), fptr(2)
 	ops, history, accounts, _ := newTestOpsService(t, []Account{*b, *c, *a})
 	history.cost24h = map[int64]float64{12: 2, 15: 3}
 	history.snapshots = map[int64][]UpstreamBalancePoint{12: points(forecastNow, time.Hour, 100)}
 	transport := &queuedHTTPUpstream{responses: []*http.Response{
-		newJSONResponse(200, `{"mode":"unrestricted","isValid":true,"balance":100}`),
+		newJSONResponse(200, `{"mode":"unrestricted","isValid":true,"unit":"USD","balance":100}`),
 		newJSONResponse(401, "{}"),
-		newJSONResponse(200, `{"mode":"unrestricted","isValid":true,"balance":99}`),
+		newJSONResponse(200, `{"mode":"unrestricted","isValid":true,"unit":"USD","balance":99}`),
 	}}
 	s := NewUpstreamBalanceService(accounts, &AccountTestService{cfg: &config.Config{}, httpUpstream: transport})
 	s.ops, s.now = ops, ops.now
@@ -60,7 +62,7 @@ func TestUpstreamBalanceSiteWalletLifecycle(t *testing.T) {
 	require.NoError(t, ops.SetWalletLabel(ctx, []int64{15}, "", true))
 	require.NotEqual(t, upstreamWalletKey(a), upstreamWalletKey(b))
 	require.Nil(t, DecodeUpstreamBalanceSnapshot(b.Extra))
-	require.NoError(t, ops.SetWalletLabel(ctx, []int64{15}, "", false))
+	require.NoError(t, ops.SetWalletLabel(ctx, []int64{15}, "flow", false))
 	require.Equal(t, upstreamWalletKey(a), upstreamWalletKey(b))
 }
 
@@ -68,9 +70,11 @@ func TestUpstreamBalanceWalletQuotaAndConcurrentSplit(t *testing.T) {
 	ctx := context.Background()
 	site := "https://flow-node.com"
 	a, b := relayAccount(1, "A", site, nil), relayAccount(2, "B", site, nil)
+	a.Extra[UpstreamWalletExtraKey] = "flow"
+	b.Extra[UpstreamWalletExtraKey] = "flow"
 	ops, history, repo, _ := newTestOpsService(t, []Account{*a, *b})
 	const quota = `{"mode":"quota_limited","isValid":true,"quota":{"limit":10,"used":10,"remaining":0}}`
-	const wallet = `{"mode":"unrestricted","isValid":true,"balance":42}`
+	const wallet = `{"mode":"unrestricted","isValid":true,"unit":"USD","balance":42}`
 	transport := &queuedHTTPUpstream{responses: []*http.Response{
 		newJSONResponse(200, quota), newJSONResponse(200, quota),
 		newJSONResponse(200, quota), newJSONResponse(200, wallet),

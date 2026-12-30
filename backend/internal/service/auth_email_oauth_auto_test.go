@@ -87,3 +87,70 @@ func TestEmailOAuthAuto_SnapshotsPlatformQuotaDefaults(t *testing.T) {
 	require.NotNil(t, geminiRecord.MonthlyLimitUSD)
 	require.InDelta(t, 100.0, *geminiRecord.MonthlyLimitUSD, 0.0001)
 }
+
+func TestEmailOAuthAuto_RejectsEmailAliasCollision(t *testing.T) {
+	userRepo := &userRepoStub{
+		nextID:      90,
+		aliasExists: true,
+	}
+	svc := newEmailOAuthAutoAuthService(
+		userRepo,
+		map[string]string{
+			SettingKeyRegistrationEnabled: "true",
+		},
+		nil,
+	)
+
+	user, err := svc.createEmailOAuthUser(
+		context.Background(),
+		"a.lice+promo@gmail.com",
+		"alice-alias",
+		"google",
+		"",
+		"",
+	)
+	require.ErrorIs(t, err, ErrEmailExists)
+	require.Nil(t, user)
+	require.Empty(t, userRepo.created)
+	require.Zero(t, userRepo.guardedCreates)
+}
+
+func TestEmailOAuthAuto_EnforcesSuffixWhitelistAndDomainQuota(t *testing.T) {
+	t.Run("strict whitelist rejects non-whitelist domain when quota disabled", func(t *testing.T) {
+		userRepo := &userRepoStub{nextID: 91, domainCounts: map[string]int{"custom.example": 0}}
+		svc := newEmailOAuthAutoAuthService(
+			userRepo,
+			map[string]string{
+				SettingKeyRegistrationEnabled:              "true",
+				SettingKeyRegistrationEmailSuffixWhitelist: `["@example.com"]`,
+			},
+			nil,
+		)
+
+		user, err := svc.createEmailOAuthUser(context.Background(), "first@custom.example", "first", "google", "", "")
+		require.ErrorIs(t, err, ErrEmailSuffixNotAllowed)
+		require.Nil(t, user)
+	})
+
+	t.Run("domain quota allows first and rejects second non-whitelist domain user", func(t *testing.T) {
+		userRepo := &userRepoStub{nextID: 92, domainCounts: map[string]int{"custom.example": 0}}
+		svc := newEmailOAuthAutoAuthService(
+			userRepo,
+			map[string]string{
+				SettingKeyRegistrationEnabled:                 "true",
+				SettingKeyRegistrationEmailSuffixWhitelist:    `["@example.com"]`,
+				SettingKeyRegistrationEmailDomainQuotaEnabled: "true",
+			},
+			nil,
+		)
+
+		first, err := svc.createEmailOAuthUser(context.Background(), "first@custom.example", "first", "google", "", "")
+		require.NoError(t, err)
+		require.NotNil(t, first)
+
+		userRepo.domainCounts["custom.example"] = 1
+		second, err := svc.createEmailOAuthUser(context.Background(), "second@custom.example", "second", "google", "", "")
+		require.ErrorIs(t, err, ErrEmailDomainRegistrationLimit)
+		require.Nil(t, second)
+	})
+}

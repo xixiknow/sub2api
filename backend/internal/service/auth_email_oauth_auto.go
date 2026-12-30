@@ -85,10 +85,6 @@ func (s *AuthService) loginOrRegisterVerifiedEmailOAuth(
 	if isReservedEmail(email) {
 		return nil, nil, ErrEmailReserved
 	}
-	// 精确黑名单只拦新建账号（见 createEmailOAuthUser），已有账号能否登录由账号状态决定。
-	if err := s.validateRegistrationEmailSuffixPolicy(ctx, email); err != nil {
-		return nil, nil, err
-	}
 
 	identityUser, err := s.findEmailOAuthIdentityOwner(ctx, providerType, providerKey, providerSubject)
 	if err != nil {
@@ -104,11 +100,10 @@ func (s *AuthService) loginOrRegisterVerifiedEmailOAuth(
 		user, err = s.userRepo.GetByEmail(ctx, email)
 		if err != nil {
 			if errors.Is(err, ErrUserNotFound) {
-				user, err = s.createEmailOAuthUser(ctx, email, input.Username, providerType, invitationCode, affiliateCode)
+				user, created, err = s.createEmailOAuthUserWithStatus(ctx, email, input.Username, providerType, invitationCode, affiliateCode)
 				if err != nil {
 					return nil, nil, err
 				}
-				created = true
 			} else {
 				logger.LegacyPrintf("service.auth", "[Auth] Database error during %s oauth login: %v", providerType, err)
 				return nil, nil, ErrServiceUnavailable
@@ -156,27 +151,41 @@ func (s *AuthService) loginOrRegisterVerifiedEmailOAuth(
 }
 
 func (s *AuthService) createEmailOAuthUser(ctx context.Context, email, username, providerType, invitationCode, affiliateCode string) (*User, error) {
+	user, _, err := s.createEmailOAuthUserWithStatus(ctx, email, username, providerType, invitationCode, affiliateCode)
+	return user, err
+}
+
+func (s *AuthService) createEmailOAuthUserWithStatus(ctx context.Context, email, username, providerType, invitationCode, affiliateCode string) (*User, bool, error) {
 	if s.settingService == nil || !s.settingService.IsRegistrationEnabled(ctx) {
-		return nil, ErrRegDisabled
+		return nil, false, ErrRegDisabled
 	}
 	if s.settingService.IsRegistrationEmailBlacklisted(ctx, email) {
-		return nil, ErrEmailBlocked
+		return nil, false, ErrEmailBlocked
 	}
-	invitationRedeemCode, err := s.validateOAuthRegistrationInvitation(ctx, invitationCode)
+	// 与本地注册同口径：同一收件箱的 +别名 / Gmail 点号变体不能各自建号（该路径同样发放注册赠额）。
+	existsEmail, err := s.existsByEmailOrAlias(ctx, email)
 	if err != nil {
-		if errors.Is(err, ErrInvitationCodeRequired) {
-			return nil, ErrOAuthInvitationRequired
-		}
-		return nil, err
+		logger.LegacyPrintf("service.auth", "[Auth] Database error checking email alias during %s oauth signup: %v", providerType, err)
+		return nil, false, ErrServiceUnavailable
+	}
+	if existsEmail {
+		return nil, false, ErrEmailExists
+	}
+	if err := s.validateRegistrationEmailQuota(ctx, email); err != nil {
+		return nil, false, err
+	}
+	registrationInvite, err := s.resolveRegistrationInvitation(ctx, invitationCode, affiliateCode, ErrOAuthInvitationRequired)
+	if err != nil {
+		return nil, false, err
 	}
 
 	randomPassword, err := randomHexString(32)
 	if err != nil {
-		return nil, ErrServiceUnavailable
+		return nil, false, ErrServiceUnavailable
 	}
 	hashedPassword, err := s.HashPassword(randomPassword)
 	if err != nil {
-		return nil, fmt.Errorf("hash password: %w", err)
+		return nil, false, fmt.Errorf("hash password: %w", err)
 	}
 	grantPlan := s.resolveSignupGrantPlan(ctx, providerType)
 	var defaultRPMLimit int
@@ -194,28 +203,68 @@ func (s *AuthService) createEmailOAuthUser(ctx context.Context, email, username,
 		Status:       StatusActive,
 		SignupSource: providerType,
 	}
-	if err := s.userRepo.Create(ctx, user); err != nil {
-		if errors.Is(err, ErrEmailExists) {
+
+	handleCreateError := func(createErr error) (*User, bool, error) {
+		switch {
+		case errors.Is(createErr, ErrEmailExists):
+			// 仅当并发请求创建了完全相同的邮箱时才复用已有账号；别名冲突（如 Gmail +别名/点号变体）直接拒绝。
 			existing, loadErr := s.userRepo.GetByEmail(ctx, email)
-			if loadErr != nil {
-				return nil, ErrServiceUnavailable
+			if loadErr == nil && existing != nil {
+				return existing, false, nil
 			}
-			return existing, nil
+			if errors.Is(loadErr, ErrUserNotFound) {
+				return nil, false, ErrEmailExists
+			}
+			return nil, false, ErrServiceUnavailable
+		case errors.Is(createErr, ErrEmailDomainRegistrationLimit):
+			return nil, false, ErrEmailDomainRegistrationLimit
+		case errors.Is(createErr, ErrEmailSuffixNotAllowed):
+			return nil, false, createErr
+		default:
+			return nil, false, ErrServiceUnavailable
 		}
-		return nil, ErrServiceUnavailable
 	}
+
+	if s.entClient != nil && registrationInvite != nil {
+		tx, err := s.entClient.Tx(ctx)
+		if err != nil {
+			logger.LegacyPrintf("service.auth", "[Auth] Failed to begin transaction for %s oauth registration: %v", providerType, err)
+			return nil, false, ErrServiceUnavailable
+		}
+		defer func() { _ = tx.Rollback() }()
+		txCtx := dbent.NewTxContext(ctx, tx)
+
+		if err := s.createUserWithRegistrationEmailGuard(txCtx, user); err != nil {
+			_ = tx.Rollback()
+			return handleCreateError(err)
+		}
+		if err := s.applyRegistrationInvitation(txCtx, registrationInvite, user.ID); err != nil {
+			return nil, false, err
+		}
+		if err := tx.Commit(); err != nil {
+			logger.LegacyPrintf("service.auth", "[Auth] Failed to commit transaction for %s oauth registration: %v", providerType, err)
+			return nil, false, ErrServiceUnavailable
+		}
+	} else {
+		if err := s.createUserWithRegistrationEmailGuard(ctx, user); err != nil {
+			return handleCreateError(err)
+		}
+		if registrationInvite != nil {
+			if err := s.applyRegistrationInvitation(ctx, registrationInvite, user.ID); err != nil {
+				_ = s.userRepo.Delete(ctx, user.ID)
+				return nil, false, err
+			}
+		}
+	}
+
 	s.postAuthUserBootstrap(ctx, user, providerType, false)
 	s.assignSubscriptions(ctx, user.ID, grantPlan.Subscriptions, "auto assigned by signup defaults")
 	// snapshot user × platform quota（fail-open）
 	_ = s.snapshotPlatformQuotaDefaults(ctx, user.ID, &grantPlan)
-	s.bindOAuthAffiliate(ctx, user.ID, affiliateCode)
-	if invitationRedeemCode != nil {
-		if err := s.useOAuthRegistrationInvitation(ctx, invitationRedeemCode.ID, user.ID); err != nil {
-			_ = s.RollbackOAuthEmailAccountCreation(ctx, user.ID, invitationCode)
-			return nil, ErrInvitationCodeInvalid
-		}
+	if registrationInvite == nil || registrationInvite.CodeType != RegistrationCodeTypeAffiliate {
+		s.bindOAuthAffiliate(ctx, user.ID, affiliateCode)
 	}
-	return user, nil
+	return user, true, nil
 }
 
 func (s *AuthService) findEmailOAuthIdentityOwner(ctx context.Context, providerType, providerKey, providerSubject string) (*User, error) {

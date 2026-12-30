@@ -224,6 +224,12 @@
             <div class="flex items-center gap-1.5">
               <span class="font-medium text-green-600 dark:text-green-400">${{ row.actual_cost?.toFixed(6) || '0.000000' }}</span>
               <span
+                v-if="getPaymentSourceBadge(row)"
+                data-testid="payment-source-badge"
+                class="inline-flex items-center rounded px-1.5 py-px text-[10px] font-medium leading-tight ring-1 ring-inset"
+                :class="getPaymentSourceBadge(row)!.className"
+              >{{ getPaymentSourceBadge(row)!.label }}</span>
+              <span
                 v-if="row.long_context_billing_applied"
                 data-testid="long-context-billing-marker"
                 :title="t('admin.usage.longContextPricingTooltip')"
@@ -535,6 +541,54 @@
             <span class="text-gray-400">{{ t('usage.userBilled') }}</span>
             <span class="font-semibold text-green-400">${{ tooltipData?.actual_cost?.toFixed(8) || '0.00000000' }}</span>
           </div>
+          <!-- Dual-wallet payment split -->
+          <template v-if="tooltipData && tooltipData.billing_type !== 1">
+            <div v-if="tooltipData.gift_wallet_split_recorded" class="space-y-1 border-t border-gray-700 pt-1.5">
+              <div class="flex items-center justify-between gap-6">
+                <span class="text-gray-400">{{ t('giftWallet.usageDetail.normalPayable') }}</span>
+                <span class="font-medium text-white">${{ (tooltipData.actual_cost ?? 0).toFixed(8) }}</span>
+              </div>
+              <div
+                v-if="(tooltipData.gift_deducted ?? 0) > 0 || (tooltipData.gift_offset_cost ?? 0) > 0"
+                class="flex items-center justify-between gap-6"
+              >
+                <span class="text-gray-400">{{ t('giftWallet.usageDetail.giftMultiplier') }}</span>
+                <span class="font-semibold text-amber-300">{{ formatMultiplier(tooltipData.gift_multiplier ?? 1) }}x</span>
+              </div>
+              <div class="flex items-center justify-between gap-6">
+                <span class="text-gray-400">{{ t('giftWallet.usageDetail.giftDeducted') }}</span>
+                <span class="font-medium text-amber-300">${{ (tooltipData.gift_deducted ?? 0).toFixed(8) }}</span>
+              </div>
+              <div class="flex items-center justify-between gap-6">
+                <span class="text-gray-400">{{ t('giftWallet.usageDetail.giftOffset') }}</span>
+                <span class="font-medium text-amber-200">${{ (tooltipData.gift_offset_cost ?? 0).toFixed(8) }}</span>
+              </div>
+              <div class="flex items-center justify-between gap-6">
+                <span class="text-gray-400">{{ t('giftWallet.usageDetail.rechargeDeducted') }}</span>
+                <span class="font-medium text-emerald-300">${{ (tooltipData.balance_deducted ?? 0).toFixed(8) }}</span>
+              </div>
+              <div
+                v-if="(tooltipData.gift_offset_cost ?? 0) > 0 && tooltipData.standard_payable_cost != null && Math.abs(tooltipData.standard_payable_cost - (tooltipData.actual_cost ?? 0)) > 1e-9"
+                class="max-w-[260px] whitespace-normal text-[11px] text-amber-300/90"
+              >
+                {{ t('giftWallet.usageDetail.discountNotStackedHint') }}
+              </div>
+              <div v-if="tooltipData.gift_lot_allocations?.length" class="pt-1 border-t border-gray-700/70">
+                <div class="text-[11px] text-gray-400 mb-0.5">{{ t('giftWallet.usageDetail.lotBreakdown') }}</div>
+                <div
+                  v-for="alloc in tooltipData.gift_lot_allocations"
+                  :key="alloc.lot_id"
+                  class="flex items-center justify-between gap-4 text-[11px]"
+                >
+                  <span class="text-gray-400">{{ t('giftWallet.usageDetail.lotItem', { id: alloc.lot_id }) }}</span>
+                  <span class="font-mono text-amber-300">-${{ alloc.gift_deducted.toFixed(8) }}</span>
+                </div>
+              </div>
+            </div>
+            <div v-else class="border-t border-gray-700 pt-1.5 text-[11px] text-gray-400">
+              {{ t('giftWallet.usageDetail.legacyUnsplit') }}
+            </div>
+          </template>
           <!-- Account billing (separated from user billing) -->
           <template v-if="showAccountBilling">
             <div class="flex items-center justify-between gap-6 border-t border-gray-700 pt-1.5">
@@ -764,6 +818,34 @@ const getRequestTypeBadgeClass = (row: AdminUsageLog): string => {
   if (requestType === 'stream') return 'bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200'
   if (requestType === 'sync') return 'bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-gray-200'
   return 'bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-200'
+}
+
+const getPaymentSourceBadge = (row: AdminUsageLog): { label: string; className: string } | null => {
+  if (row.billing_type === 1) {
+    return {
+      label: t('giftWallet.paymentSource.subscription'),
+      className: 'bg-purple-50 text-purple-700 ring-purple-200 dark:bg-purple-500/15 dark:text-purple-300 dark:ring-purple-500/30'
+    }
+  }
+  if (!row.gift_wallet_split_recorded) return null
+  const hasGift = (row.gift_offset_cost ?? 0) > 0 || (row.gift_deducted ?? 0) > 0
+  const hasRecharge = (row.balance_deducted ?? 0) > 0
+  if (hasGift && hasRecharge) {
+    return {
+      label: t('giftWallet.paymentSource.mixed'),
+      className: 'bg-sky-50 text-sky-700 ring-sky-200 dark:bg-sky-500/15 dark:text-sky-300 dark:ring-sky-500/30'
+    }
+  }
+  if (hasGift) {
+    return {
+      label: t('giftWallet.paymentSource.gift'),
+      className: 'bg-amber-50 text-amber-700 ring-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:ring-amber-500/30'
+    }
+  }
+  return {
+    label: t('giftWallet.paymentSource.recharge'),
+    className: 'bg-emerald-50 text-emerald-700 ring-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-500/30'
+  }
 }
 
 

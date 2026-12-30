@@ -80,10 +80,14 @@ func (r *usageBillingRepository) ApplyBatch(ctx context.Context, cmds []*service
 	if err := applyUsageBillingBatchSubscriptions(ctx, tx, cmds, applied); err != nil {
 		return nil, err
 	}
-	if err := applyUsageBillingBatchBalance(ctx, tx, userID, cmds, applied, outcomes); err != nil {
+	effBalance, effKeyQuota, effKeyRate, err := applyUsageBillingBatchGiftWallets(ctx, tx, cmds, applied, outcomes)
+	if err != nil {
 		return nil, err
 	}
-	if err := applyUsageBillingBatchAPIKeys(ctx, tx, cmds, applied, outcomes); err != nil {
+	if err := applyUsageBillingBatchBalance(ctx, tx, userID, cmds, applied, effBalance, outcomes); err != nil {
+		return nil, err
+	}
+	if err := applyUsageBillingBatchAPIKeys(ctx, tx, cmds, applied, effKeyQuota, effKeyRate, outcomes); err != nil {
 		return nil, err
 	}
 	if err := applyUsageBillingBatchAccountQuotas(ctx, tx, cmds, applied, outcomes); err != nil {
@@ -339,12 +343,55 @@ func applyUsageBillingBatchSubscriptions(ctx context.Context, tx *sql.Tx, cmds [
 	return nil
 }
 
-func applyUsageBillingBatchBalance(ctx context.Context, tx *sql.Tx, userID int64, cmds []*service.UsageBillingCommand, applied []bool, outcomes []service.UsageBillingBatchOutcome) error {
-	groups, _ := groupUsageBillingAmounts(cmds, applied, func(cmd *service.UsageBillingCommand) (int64, float64, bool) {
-		return userID, cmd.BalanceCost, true
-	})
-	group := groups[userID]
-	if group == nil {
+func applyUsageBillingBatchGiftWallets(
+	ctx context.Context,
+	tx *sql.Tx,
+	cmds []*service.UsageBillingCommand,
+	applied []bool,
+	outcomes []service.UsageBillingBatchOutcome,
+) (effBalance, effKeyQuota, effKeyRate []float64, err error) {
+	effBalance = make([]float64, len(cmds))
+	effKeyQuota = make([]float64, len(cmds))
+	effKeyRate = make([]float64, len(cmds))
+	for i, cmd := range cmds {
+		effBalance[i] = cmd.BalanceCost
+		effKeyQuota[i] = cmd.APIKeyQuotaCost
+		effKeyRate[i] = cmd.APIKeyRateLimitCost
+		if !applied[i] {
+			continue
+		}
+		if cmd.SubscriptionCost > 0 || (cmd.BalanceCost <= 0 && !(cmd.GiftEligible && cmd.StandardPayableCost > 0)) {
+			continue
+		}
+		giftRes, gErr := deductUsageBillingGiftWalletTx(ctx, tx, cmd)
+		if gErr != nil {
+			return nil, nil, nil, gErr
+		}
+		outcomes[i].Result.Gift = giftRes
+		if giftRes != nil {
+			effBalance[i] = giftRes.BalanceDeducted
+			if effKeyQuota[i] > 0 && giftRes.FinalActualCost > 0 {
+				effKeyQuota[i] = giftRes.FinalActualCost
+			}
+			if effKeyRate[i] > 0 && giftRes.FinalActualCost > 0 {
+				effKeyRate[i] = giftRes.FinalActualCost
+			}
+		}
+	}
+	return effBalance, effKeyQuota, effKeyRate, nil
+}
+
+func applyUsageBillingBatchBalance(ctx context.Context, tx *sql.Tx, userID int64, cmds []*service.UsageBillingCommand, applied []bool, effBalance []float64, outcomes []service.UsageBillingBatchOutcome) error {
+	var sum decimal.Decimal
+	var indexes []int
+	for i := range cmds {
+		if !applied[i] || !(effBalance[i] > 0) {
+			continue
+		}
+		sum = sum.Add(usageBillingAmount(effBalance[i]))
+		indexes = append(indexes, i)
+	}
+	if len(indexes) == 0 {
 		return nil
 	}
 
@@ -355,7 +402,7 @@ func applyUsageBillingBatchBalance(ctx context.Context, tx *sql.Tx, userID int64
 			updated_at = NOW()
 		WHERE id = $2 AND deleted_at IS NULL
 		RETURNING balance
-	`, group.sum, userID).Scan(&newBalance)
+	`, sum, userID).Scan(&newBalance)
 	if errors.Is(err, sql.ErrNoRows) {
 		return service.ErrUserNotFound
 	}
@@ -363,9 +410,9 @@ func applyUsageBillingBatchBalance(ctx context.Context, tx *sql.Tx, userID int64
 		return err
 	}
 
-	running := newBalance.Add(group.sum)
-	for _, i := range group.indexes {
-		cost := usageBillingAmount(cmds[i].BalanceCost)
+	running := newBalance.Add(sum)
+	for _, i := range indexes {
+		cost := usageBillingAmount(effBalance[i])
 		sufficient := running.GreaterThanOrEqual(cost)
 		running = running.Sub(cost)
 		balance := running.InexactFloat64()
@@ -375,18 +422,47 @@ func applyUsageBillingBatchBalance(ctx context.Context, tx *sql.Tx, userID int64
 	return nil
 }
 
-func applyUsageBillingBatchAPIKeys(ctx context.Context, tx *sql.Tx, cmds []*service.UsageBillingCommand, applied []bool, outcomes []service.UsageBillingBatchOutcome) error {
-	quotaGroups, quotaIDs := groupUsageBillingAmounts(cmds, applied, func(cmd *service.UsageBillingCommand) (int64, float64, bool) {
-		return cmd.APIKeyID, cmd.APIKeyQuotaCost, true
-	})
-	rateGroups, rateIDs := groupUsageBillingAmounts(cmds, applied, func(cmd *service.UsageBillingCommand) (int64, float64, bool) {
-		return cmd.APIKeyID, cmd.APIKeyRateLimitCost, true
-	})
+func applyUsageBillingBatchAPIKeys(ctx context.Context, tx *sql.Tx, cmds []*service.UsageBillingCommand, applied []bool, effKeyQuota, effKeyRate []float64, outcomes []service.UsageBillingBatchOutcome) error {
+	quotaGroups := make(map[int64]*usageBillingAmountGroup)
+	rateGroups := make(map[int64]*usageBillingAmountGroup)
+	for i, cmd := range cmds {
+		if !applied[i] {
+			continue
+		}
+		if effKeyQuota[i] > 0 {
+			g := quotaGroups[cmd.APIKeyID]
+			if g == nil {
+				g = &usageBillingAmountGroup{}
+				quotaGroups[cmd.APIKeyID] = g
+			}
+			g.sum = g.sum.Add(usageBillingAmount(effKeyQuota[i]))
+			g.indexes = append(g.indexes, i)
+		}
+		if effKeyRate[i] > 0 {
+			g := rateGroups[cmd.APIKeyID]
+			if g == nil {
+				g = &usageBillingAmountGroup{}
+				rateGroups[cmd.APIKeyID] = g
+			}
+			g.sum = g.sum.Add(usageBillingAmount(effKeyRate[i]))
+			g.indexes = append(g.indexes, i)
+		}
+	}
+	quotaIDs := make([]int64, 0, len(quotaGroups))
+	for id := range quotaGroups {
+		quotaIDs = append(quotaIDs, id)
+	}
+	sort.Slice(quotaIDs, func(a, b int) bool { return quotaIDs[a] < quotaIDs[b] })
+	rateIDs := make([]int64, 0, len(rateGroups))
+	for id := range rateGroups {
+		rateIDs = append(rateIDs, id)
+	}
+	sort.Slice(rateIDs, func(a, b int) bool { return rateIDs[a] < rateIDs[b] })
 
 	ids := mergeSortedIDs(quotaIDs, rateIDs)
 	for _, id := range ids {
 		if group := quotaGroups[id]; group != nil {
-			if err := applyUsageBillingBatchAPIKeyQuota(ctx, tx, id, group, cmds, outcomes); err != nil {
+			if err := applyUsageBillingBatchAPIKeyQuota(ctx, tx, id, group, effKeyQuota, outcomes); err != nil {
 				return err
 			}
 		}
@@ -400,7 +476,7 @@ func applyUsageBillingBatchAPIKeys(ctx context.Context, tx *sql.Tx, cmds []*serv
 	return nil
 }
 
-func applyUsageBillingBatchAPIKeyQuota(ctx context.Context, tx *sql.Tx, apiKeyID int64, group *usageBillingAmountGroup, cmds []*service.UsageBillingCommand, outcomes []service.UsageBillingBatchOutcome) error {
+func applyUsageBillingBatchAPIKeyQuota(ctx context.Context, tx *sql.Tx, apiKeyID int64, group *usageBillingAmountGroup, effKeyQuota []float64, outcomes []service.UsageBillingBatchOutcome) error {
 	var quota, used decimal.Decimal
 	err := tx.QueryRowContext(ctx, usageBillingAPIKeyQuotaUpdate+`
 		RETURNING quota, quota_used
@@ -417,7 +493,7 @@ func applyUsageBillingBatchAPIKeyQuota(ctx context.Context, tx *sql.Tx, apiKeyID
 	running := used.Sub(group.sum)
 	for _, i := range group.indexes {
 		before := running
-		running = running.Add(usageBillingAmount(cmds[i].APIKeyQuotaCost))
+		running = running.Add(usageBillingAmount(effKeyQuota[i]))
 		if running.GreaterThanOrEqual(quota) && before.LessThan(quota) {
 			outcomes[i].Result.APIKeyQuotaExhausted = true
 		}

@@ -18,7 +18,11 @@ func TestEndpointURL(t *testing.T) {
 	if err != nil || u != "https://987.push.ft07.com/send/sctp987t0123abc.send" {
 		t.Fatalf("sc3: %q %v", u, err)
 	}
-	for _, bad := range []string{"", "abc", "SCT", "sctpxt1", "SCT12/../x"} {
+	u, err = EndpointURL("scx-987-AbCd_1-X")
+	if err != nil || u != "https://987.max.ft07.com/scx-987-AbCd_1-X.send" {
+		t.Fatalf("max: %q %v", u, err)
+	}
+	for _, bad := range []string{"scx-0-a", "scx-001-X", "scx-7-", "scx-9-X/b", "scx-22-?test", "", "abc", "SCT", "sctpxt1", "SCT12/../x"} {
 		if _, err := EndpointURL(bad); err == nil || ValidKey(bad) {
 			t.Fatalf("accepted %q", bad)
 		}

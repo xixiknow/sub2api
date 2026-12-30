@@ -423,6 +423,198 @@ func TestDulupayVerifyNotificationOpenAPIv1(t *testing.T) {
 	}
 }
 
+func TestDulupayReturnURLSanitizationAndDegradation(t *testing.T) {
+	t.Parallel()
+	merchantKey := mustDulupayTestKey(t)
+	platformKey := mustDulupayTestKey(t)
+	platformKeyID, _ := computeDulupayPlatformKeyID(&platformKey.PublicKey)
+
+	longResumeToken := strings.Repeat("a", 230) + "." + strings.Repeat("b", 43)
+	longReturnURL := "https://api.aiigo.cloud/payment/result?order_id=123&out_trade_no=sub2_20261229aB3kX9mQ&resume_token=" + longResumeToken + "&status=success"
+
+	var gotReturnURLs []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rawReq := mustVerifyDulupayTestRequest(t, r, &merchantKey.PublicKey)
+		var body map[string]string
+		if err := json.Unmarshal(rawReq, &body); err != nil {
+			t.Fatalf("unmarshal req: %v", err)
+		}
+		gotReturnURLs = append(gotReturnURLs, body["return_url"])
+		writeSignedDulupayTestResponse(t, w, r, http.StatusOK, platformKey, platformKeyID, map[string]any{
+			"code": 0,
+			"msg":  "success",
+			"data": map[string]any{
+				"trade_no":     "1234567890123456789",
+				"out_trade_no": body["out_trade_no"],
+				"status":       0,
+				"qr_code":      "https://qr.alipay.com/bax00001",
+			},
+		})
+	}))
+	defer srv.Close()
+
+	prov := mustNewTestDulupay(t, merchantKey, platformKey, map[string]string{
+		"apiBase":   srv.URL + "/openapi/v1",
+		"returnUrl": "https://api.aiigo.cloud/payment/result",
+	})
+
+	// 1) Over-255-byte return_url with resume_token drops resume_token and preserves order_id/out_trade_no/status.
+	if _, err := prov.CreatePayment(context.Background(), payment.CreatePaymentRequest{
+		OrderID:     "sub2_20261229aB3kX9mQ",
+		Amount:      "10.00",
+		PaymentType: payment.TypeAlipay,
+		NotifyURL:   "https://api.aiigo.cloud/api/v1/payment/webhook/dulupay",
+		ReturnURL:   longReturnURL,
+	}); err != nil {
+		t.Fatalf("CreatePayment (long return_url): %v", err)
+	}
+
+	// 2) Non-HTTPS req.ReturnURL falls back to configured HTTPS returnUrl.
+	if _, err := prov.CreatePayment(context.Background(), payment.CreatePaymentRequest{
+		OrderID:     "sub2_20261229aB3kX9mR",
+		Amount:      "10.00",
+		PaymentType: payment.TypeAlipay,
+		NotifyURL:   "https://api.aiigo.cloud/api/v1/payment/webhook/dulupay",
+		ReturnURL:   "http://api.aiigo.cloud/payment/result?order_id=124&status=success",
+	}); err != nil {
+		t.Fatalf("CreatePayment (http return_url): %v", err)
+	}
+
+	// 3) Very long query without resume_token falls back to canonical HTTPS path.
+	veryLongQuery := "https://api.aiigo.cloud/payment/result?x=" + strings.Repeat("z", 240)
+	if _, err := prov.CreatePayment(context.Background(), payment.CreatePaymentRequest{
+		OrderID:     "sub2_20261229aB3kX9mS",
+		Amount:      "10.00",
+		PaymentType: payment.TypeAlipay,
+		NotifyURL:   "https://api.aiigo.cloud/api/v1/payment/webhook/dulupay",
+		ReturnURL:   veryLongQuery,
+	}); err != nil {
+		t.Fatalf("CreatePayment (very long query): %v", err)
+	}
+
+	if len(gotReturnURLs) != 3 {
+		t.Fatalf("got %d return_urls, want 3", len(gotReturnURLs))
+	}
+	if strings.Contains(gotReturnURLs[0], "resume_token") {
+		t.Fatalf("expected resume_token stripped, got %q", gotReturnURLs[0])
+	}
+	if !strings.Contains(gotReturnURLs[0], "order_id=123") || !strings.Contains(gotReturnURLs[0], "out_trade_no=sub2_20261229aB3kX9mQ") {
+		t.Fatalf("expected order_id and out_trade_no preserved, got %q", gotReturnURLs[0])
+	}
+	if dulupayHTMLEscapedLen(gotReturnURLs[0]) > dulupayMaxURLBytes {
+		t.Fatalf("html-escaped return_url exceeds 255 bytes: %d", dulupayHTMLEscapedLen(gotReturnURLs[0]))
+	}
+	if gotReturnURLs[1] != "https://api.aiigo.cloud/payment/result" {
+		t.Fatalf("expected config HTTPS fallback, got %q", gotReturnURLs[1])
+	}
+	if gotReturnURLs[2] != "https://api.aiigo.cloud/payment/result" {
+		t.Fatalf("expected query-stripped canonical fallback, got %q", gotReturnURLs[2])
+	}
+
+	// HTML-entity boundary: 253 raw bytes with '&' becomes 257 bytes after &amp; -> must degrade.
+	borderURL := "https://api.aiigo.cloud/payment/result?a=" + strings.Repeat("x", 208) + "&b=1"
+	if len(borderURL) > dulupayMaxURLBytes || dulupayHTMLEscapedLen(borderURL) <= dulupayMaxURLBytes {
+		t.Fatalf("test setup error: raw=%d escaped=%d", len(borderURL), dulupayHTMLEscapedLen(borderURL))
+	}
+	if got := fitDulupayReturnURL(borderURL); got != "https://api.aiigo.cloud/payment/result" {
+		t.Fatalf("expected HTML-escaped >255 URL to degrade, got %q", got)
+	}
+
+	// Non-HTTPS config fallback must omit return_url cleanly.
+	provNoHTTPSReturn := mustNewTestDulupay(t, merchantKey, platformKey, map[string]string{
+		"apiBase":   srv.URL + "/openapi/v1",
+		"returnUrl": "http://insecure.example/payment/result",
+	})
+	_, ret := provNoHTTPSReturn.resolveURLs(payment.CreatePaymentRequest{
+		NotifyURL: "https://api.aiigo.cloud/api/v1/payment/webhook/dulupay",
+		ReturnURL: "http://insecure.example/payment/result",
+	})
+	if ret != "" {
+		t.Fatalf("expected empty returnURL when neither request nor config is HTTPS, got %q", ret)
+	}
+}
+
+func TestDulupayRefundOutRefundNoStableAcrossRetries(t *testing.T) {
+	t.Parallel()
+	merchantKey := mustDulupayTestKey(t)
+	platformKey := mustDulupayTestKey(t)
+	platformKeyID, _ := computeDulupayPlatformKeyID(&platformKey.PublicKey)
+
+	var seen []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rawReq := mustVerifyDulupayTestRequest(t, r, &merchantKey.PublicKey)
+		var body map[string]string
+		if err := json.Unmarshal(rawReq, &body); err != nil {
+			t.Fatalf("unmarshal req: %v", err)
+		}
+		seen = append(seen, body["out_refund_no"])
+		writeSignedDulupayTestResponse(t, w, r, http.StatusOK, platformKey, platformKeyID, map[string]any{
+			"code": 0,
+			"msg":  "success",
+			"data": map[string]any{
+				"refund_no":     "9876543210987654321",
+				"out_refund_no": body["out_refund_no"],
+				"status":        1,
+			},
+		})
+	}))
+	defer srv.Close()
+
+	prov := mustNewTestDulupay(t, merchantKey, platformKey, map[string]string{
+		"apiBase": srv.URL + "/openapi/v1",
+	})
+	// Advance clock between retries (within ±300s of server time); out_refund_no MUST remain identical.
+	t1 := time.Now()
+	prov.nowFunc = func() time.Time { return t1 }
+	if _, err := prov.Refund(context.Background(), payment.RefundRequest{
+		TradeNo: "1234567890123456799",
+		OrderID: "sub2_20261229aB3kX9mQ",
+		Amount:  "99.00",
+	}); err != nil {
+		t.Fatalf("Refund 1: %v", err)
+	}
+	t1 = t1.Add(30 * time.Second)
+	if _, err := prov.Refund(context.Background(), payment.RefundRequest{
+		TradeNo: "1234567890123456799",
+		OrderID: "sub2_20261229aB3kX9mQ",
+		Amount:  "99.00",
+	}); err != nil {
+		t.Fatalf("Refund 2: %v", err)
+	}
+	if len(seen) != 2 || seen[0] != seen[1] || seen[0] != "rf_sub2_20261229aB3kX9mQ_9900" {
+		t.Fatalf("expected deterministic out_refund_no across retries, got %v", seen)
+	}
+}
+
+func TestDulupayQueryOrderRejectsEchoedOrderMismatch(t *testing.T) {
+	t.Parallel()
+	merchantKey := mustDulupayTestKey(t)
+	platformKey := mustDulupayTestKey(t)
+	platformKeyID, _ := computeDulupayPlatformKeyID(&platformKey.PublicKey)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = mustVerifyDulupayTestRequest(t, r, &merchantKey.PublicKey)
+		writeSignedDulupayTestResponse(t, w, r, http.StatusOK, platformKey, platformKeyID, map[string]any{
+			"code": 0,
+			"msg":  "success",
+			"data": map[string]any{
+				"trade_no":     "1234567890123456799",
+				"out_trade_no": "OTHER_ORDER",
+				"status":       1,
+				"amount":       "99.00",
+			},
+		})
+	}))
+	defer srv.Close()
+
+	prov := mustNewTestDulupay(t, merchantKey, platformKey, map[string]string{
+		"apiBase": srv.URL + "/openapi/v1",
+	})
+	if _, err := prov.QueryOrder(context.Background(), "ORD_Q_1"); err == nil {
+		t.Fatal("expected out_trade_no mismatch to be rejected")
+	}
+}
+
 func mustNewTestDulupay(t *testing.T, merchantKey, platformKey *rsa.PrivateKey, extra map[string]string) *Dulupay {
 	t.Helper()
 	cfg := map[string]string{

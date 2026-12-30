@@ -8,9 +8,10 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-func ProvideUserHandler(user *service.UserService, auth *service.AuthService, email *service.EmailService, emailCache service.EmailCache, affiliate *service.AffiliateService, quotas service.UserPlatformQuotaRepository, checkin *service.CheckinService) *UserHandler {
+func ProvideUserHandler(user *service.UserService, auth *service.AuthService, email *service.EmailService, emailCache service.EmailCache, affiliate *service.AffiliateService, quotas service.UserPlatformQuotaRepository, checkin *service.CheckinService, giftWallet *service.GiftWalletService) *UserHandler {
 	h := NewUserHandler(user, auth, email, emailCache, affiliate, quotas)
 	h.checkinService = checkin
+	h.giftWalletService = giftWallet
 	return h
 }
 

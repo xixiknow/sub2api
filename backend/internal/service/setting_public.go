@@ -369,6 +369,7 @@ func (s *SettingService) GetPublicSettings(ctx context.Context) (*PublicSettings
 		SettingKeyPluginManagementEnabled,
 		SettingKeyAffiliateEnabled,
 		SettingKeyCheckinEnabled,
+		SettingKeyGiftWalletConfig,
 		SettingKeyImageWorkbenchEnabled,
 		SettingKeyContactPageEnabled,
 		SettingKeyRiskControlEnabled,
@@ -514,6 +515,7 @@ func (s *SettingService) GetPublicSettings(ctx context.Context) (*PublicSettings
 		ContactPageEnabled:    settings[SettingKeyContactPageEnabled] == "true",
 
 		RiskControlEnabled: settings[SettingKeyRiskControlEnabled] == "true",
+		GiftWalletEnabled:  parseGiftWalletEnabledSetting(settings[SettingKeyGiftWalletConfig], s.cfg),
 
 		AllowUserViewErrorRequests: settings[SettingKeyAllowUserViewErrorRequests] == "true",
 	}, nil
@@ -799,6 +801,7 @@ type PublicSettingsInjectionPayload struct {
 	PluginManagementEnabled         bool `json:"plugin_management_enabled"`
 	AffiliateEnabled                bool `json:"affiliate_enabled"`
 	CheckinEnabled                  bool `json:"checkin_enabled"`
+	GiftWalletEnabled               bool `json:"gift_wallet_enabled"`
 	ImageWorkbenchEnabled           bool `json:"image_workbench_enabled"`
 	ContactPageEnabled              bool `json:"contact_page_enabled"`
 	RiskControlEnabled              bool `json:"risk_control_enabled"`
@@ -891,6 +894,7 @@ func (s *SettingService) GetPublicSettingsForInjection(ctx context.Context) (any
 		PluginManagementEnabled:              settings.PluginManagementEnabled,
 		AffiliateEnabled:                     settings.AffiliateEnabled,
 		CheckinEnabled:                       settings.CheckinEnabled,
+		GiftWalletEnabled:                    settings.GiftWalletEnabled,
 		ImageWorkbenchEnabled:                settings.ImageWorkbenchEnabled,
 		ContactPageEnabled:                   settings.ContactPageEnabled,
 		RiskControlEnabled:                   settings.RiskControlEnabled,
@@ -935,6 +939,23 @@ func filterUserVisibleMenuItems(raw string) json.RawMessage {
 }
 
 // safeRawJSONArray returns raw as json.RawMessage if it's valid JSON, otherwise "[]".
+func parseGiftWalletEnabledSetting(raw string, cfg *config.Config) bool {
+	if cfg != nil && cfg.RunMode == config.RunModeSimple {
+		return false
+	}
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return false
+	}
+	var parsed struct {
+		Enabled bool `json:"enabled"`
+	}
+	if err := json.Unmarshal([]byte(raw), &parsed); err != nil {
+		return false
+	}
+	return parsed.Enabled
+}
+
 func safeRawJSONArray(raw string) json.RawMessage {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {

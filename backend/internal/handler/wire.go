@@ -52,6 +52,7 @@ func ProvideAdminHandlers(
 	profitHandler *admin.ProfitHandler,
 	upstreamBalanceHandler *admin.UpstreamBalanceHandler,
 	emailCampaignHandler *admin.EmailCampaignHandler,
+	giftWalletHandler *admin.GiftWalletHandler,
 	upstreamBillingProbe *service.UpstreamBillingProbeService,
 	ollamaCloudUsage *service.OllamaCloudUsageService,
 	opencodeGoUsage *service.OpenCodeGoUsageService,
@@ -103,6 +104,7 @@ func ProvideAdminHandlers(
 		Profit:                 profitHandler,
 		UpstreamBalance:        upstreamBalanceHandler,
 		EmailCampaign:          emailCampaignHandler,
+		GiftWallet:             giftWalletHandler,
 	}
 }
 
@@ -218,6 +220,7 @@ func ProvideHandlers(
 	modelPlazaHandler *ModelPlazaHandler,
 	asyncImageHandler *AsyncImageHandler,
 	batchImageHandler *BatchImageHandler,
+	giftWalletHandler *GiftWalletHandler,
 	_ *service.IdempotencyCoordinator,
 	_ *service.IdempotencyCleanupService,
 	_ *service.OpenAIQuotaAutoResetService,
@@ -248,14 +251,35 @@ func ProvideHandlers(
 		ModelPlaza:       modelPlazaHandler,
 		AsyncImage:       asyncImageHandler,
 		BatchImage:       batchImageHandler,
+		GiftWallet:       giftWalletHandler,
 	}
+}
+
+// ProvideAuthHandler wires optional GiftWalletService and RegistrationTelemetryService onto AuthHandler.
+func ProvideAuthHandler(
+	cfg *config.Config,
+	authService *service.AuthService,
+	userService *service.UserService,
+	settingService *service.SettingService,
+	promoService *service.PromoService,
+	redeemService *service.RedeemService,
+	totpService *service.TotpService,
+	userAttributeService *service.UserAttributeService,
+	giftWalletService *service.GiftWalletService,
+	regTelemetryService *service.RegistrationTelemetryService,
+) *AuthHandler {
+	h := NewAuthHandler(cfg, authService, userService, settingService, promoService, redeemService, totpService, userAttributeService)
+	h.SetGiftWalletService(giftWalletService)
+	h.SetRegistrationTelemetryService(regTelemetryService)
+	return h
 }
 
 // ProviderSet is the Wire provider set for all handlers
 var ProviderSet = wire.NewSet(
 	// Top-level handlers
-	NewAuthHandler,
+	ProvideAuthHandler,
 	ProvideUserHandler,
+	NewGiftWalletHandler,
 	NewMCPOAuthHandler,
 	NewAPIKeyHandler,
 	NewUsageHandler,
@@ -320,6 +344,7 @@ var ProviderSet = wire.NewSet(
 	admin.NewProfitHandler,
 	admin.NewUpstreamBalanceHandler,
 	admin.NewEmailCampaignHandler,
+	admin.NewGiftWalletHandler,
 
 	// AdminHandlers and Handlers constructors
 	ProvideAdminHandlers,

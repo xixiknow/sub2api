@@ -114,6 +114,7 @@ type BillingCacheService struct {
 	cfg                   *config.Config
 	circuitBreaker        *billingCircuitBreaker
 	userPlatformQuotaRepo UserPlatformQuotaRepository
+	giftWalletService     *GiftWalletService
 
 	cacheWriteChan     chan cacheWriteTask
 	cacheWriteWg       sync.WaitGroup
@@ -737,6 +738,21 @@ func (s *BillingCacheService) IncrementUserPlatformQuotaUsage(userID int64, plat
 // 统一检查方法
 // ============================================
 
+// SetGiftWalletService injects the optional GiftWalletService for dual-wallet preflight and billing.
+func (s *BillingCacheService) SetGiftWalletService(g *GiftWalletService) {
+	if s != nil {
+		s.giftWalletService = g
+	}
+}
+
+// GiftWalletService returns the optional GiftWalletService (may be nil).
+func (s *BillingCacheService) GiftWalletService() *GiftWalletService {
+	if s == nil {
+		return nil
+	}
+	return s.giftWalletService
+}
+
 // CheckBillingEligibility 检查用户是否有资格发起请求
 // 余额模式：检查缓存余额 > 0
 // 订阅模式：检查缓存用量未超过限额（Group限额从参数传入）
@@ -763,7 +779,7 @@ func (s *BillingCacheService) CheckBillingEligibility(ctx context.Context, user 
 			return err
 		}
 	} else {
-		if err := s.checkBalanceEligibility(ctx, user.ID); err != nil {
+		if err := s.checkBalanceEligibilityForGroup(ctx, user.ID, group); err != nil {
 			return err
 		}
 	}
@@ -810,8 +826,17 @@ func (s *BillingCacheService) ReserveFixedCharge(ctx context.Context, user *User
 		if err != nil {
 			return nil, ErrBillingServiceUnavailable.WithCause(err)
 		}
-		if balance < amount {
-			return nil, ErrInsufficientBalance
+		avail := balance
+		var insufficientErr error = ErrInsufficientBalance
+		if s.giftWalletService != nil {
+			snap := GiftBillingSnapshotFromContext(ctx)
+			if snap == nil || (group != nil && snap.GroupID != group.ID) {
+				snap = s.giftWalletService.ResolveBillingSnapshot(ctx, group)
+			}
+			avail, _, insufficientErr = s.giftWalletService.ComputeEffectiveAvailableUSD(ctx, user.ID, balance, snap)
+		}
+		if avail < amount {
+			return nil, insufficientErr
 		}
 	}
 	res, err := s.reserveInflight(ctx, user, group, subscription, amount, false, false)
@@ -1023,6 +1048,10 @@ func (s *BillingCacheService) balanceBelowEligibilityThreshold(balance float64) 
 
 // checkBalanceEligibility 检查余额模式资格
 func (s *BillingCacheService) checkBalanceEligibility(ctx context.Context, userID int64) error {
+	return s.checkBalanceEligibilityForGroup(ctx, userID, nil)
+}
+
+func (s *BillingCacheService) checkBalanceEligibilityForGroup(ctx context.Context, userID int64, group *Group) error {
 	balance, err := s.GetUserBalance(ctx, userID)
 	if err != nil {
 		if s.circuitBreaker != nil {
@@ -1033,6 +1062,11 @@ func (s *BillingCacheService) checkBalanceEligibility(ctx context.Context, userI
 	}
 	if s.circuitBreaker != nil {
 		s.circuitBreaker.OnSuccess()
+	}
+
+	if s.giftWalletService != nil {
+		_, err := s.giftWalletService.EvaluatePreflight(ctx, userID, balance, s.minimumBalanceReserve(), group, false)
+		return err
 	}
 
 	if s.balanceBelowEligibilityThreshold(balance) {

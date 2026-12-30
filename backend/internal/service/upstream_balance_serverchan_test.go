@@ -156,22 +156,22 @@ func TestUpstreamWalletMerging(t *testing.T) {
 	for _, a := range accounts {
 		keys[a.ID] = upstreamWalletKey(a)
 	}
-	if keys[1] == keys[2] || keys[1] != keys[3] {
+	if keys[1] == keys[2] || keys[1] == keys[3] {
 		t.Fatalf("hzapi keys = %q %q %q", keys[1], keys[2], keys[3])
 	}
-	if keys[4] != keys[5] {
-		t.Fatal("new-api site was split")
+	if keys[4] == keys[5] {
+		t.Fatal("new-api keys merged without approval")
 	}
 	if keys[6] != keys[7] || keys[6] != "label:supeai" {
 		t.Fatalf("label keys = %q %q", keys[6], keys[7])
 	}
-	if keys[1] != "site:api.hzapi.vip" {
-		t.Fatalf("key not based on site: %q", keys[1])
+	if keys[1] != "account:1" {
+		t.Fatalf("unexpected default key: %q", keys[1])
 	}
 
 	wallets := buildUpstreamWallets(upstreamForecastInput{Accounts: accounts, Now: forecastNow, Thresholds: UpstreamBalanceThresholds{WarnDays: 3, CriticalDays: 1, MinBalance: 10, TargetDays: 7}})
-	if len(wallets) != 4 {
-		t.Fatalf("wallets = %d, want 4", len(wallets))
+	if len(wallets) != 6 {
+		t.Fatalf("wallets = %d, want 6", len(wallets))
 	}
 	for _, w := range wallets {
 		if w.Key == "label:supeai" && (w.Label != "SupeAI" || len(w.Members) != 2) {

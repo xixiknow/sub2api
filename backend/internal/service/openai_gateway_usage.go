@@ -631,6 +631,37 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 		return nil
 	}
 
+	// 解析请求发起时刻锁定的赠金策略快照（赠金抵扣不叠加用户专属折扣）。
+	var giftSnap *GiftBillingSnapshot
+	if !isSubscriptionBilling && !simpleModeKeyRateLimitOnly && s.billingCacheService != nil && s.billingCacheService.GiftWalletService() != nil {
+		giftSnap = GiftBillingSnapshotFromContext(ctx)
+		if giftSnap == nil || (apiKey.Group != nil && giftSnap.GroupID != apiKey.Group.ID) {
+			giftSnap = s.billingCacheService.GiftWalletService().ResolveBillingSnapshot(ctx, apiKey.Group)
+		}
+	}
+	standardPayableCost := 0.0
+	if cost != nil {
+		standardPayableCost = cost.ActualCost
+	}
+	if giftSnap != nil && giftSnap.Eligible && apiKey.GroupID != nil && apiKey.Group != nil && baseMultiplier != apiKey.Group.RateMultiplier {
+		stdBase := apiKey.Group.RateMultiplier
+		stdMult, stdImgMult := computePeakAwareMultipliers(apiKey, stdBase, pricingAt)
+		stdVidMult := resolveVideoRateMultiplier(apiKey, stdBase)
+		stdTier := serviceTier
+		stdCtx := ctx
+		if resultBillsOpenAIFastAtStandard(apiKey, billingAccount, result, serviceTier) {
+			stdTier = ""
+			stdCtx = withCapOpenAIFastTurnTierToStandard(ctx)
+		}
+		if stdCost, stdErr := s.calculateOpenAIRecordUsageCost(
+			stdCtx, result, apiKey, billingModels,
+			stdMult, stdImgMult, stdVidMult, stdBase,
+			tokens, stdTier, longContextBillingGate, modelLongContextExempt, pricingAt,
+		); stdErr == nil && stdCost != nil && stdCost.ActualCost > 0 {
+			standardPayableCost = stdCost.ActualCost
+		}
+	}
+
 	_, billingErr := applyUsageBilling(ctx, requestID, usageLog, &postUsageBillingParams{
 		Cost:                       cost,
 		User:                       user,
@@ -643,6 +674,8 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 		APIKeyService:              input.APIKeyService,
 		Platform:                   quotaPlatform,
 		SimpleModeKeyRateLimitOnly: simpleModeKeyRateLimitOnly,
+		StandardPayableCost:        standardPayableCost,
+		GiftSnapshot:               giftSnap,
 	}, s.billingDeps(), s.usageBillingRepo)
 
 	if billingErr != nil {

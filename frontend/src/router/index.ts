@@ -249,6 +249,12 @@ const routes: RouteRecordRaw[] = [
     meta: { requiresAuth: true, requiresAdmin: false, requiresCheckin: true, title: 'Daily check-in', titleKey: 'checkin.title', descriptionKey: 'checkin.subtitle' }
   },
   {
+    path: '/lottery',
+    name: 'Lottery',
+    component: () => import('@/views/user/LotteryView.vue'),
+    meta: { requiresAuth: true, requiresAdmin: false, title: 'Campaign Lucky Draw', titleKey: 'giftWallet.lottery.title', descriptionKey: 'giftWallet.lottery.description' }
+  },
+  {
     path: '/image-workbench',
     name: 'ImageWorkbench',
     component: () => import('@/views/user/ImageWorkbenchView.vue'),
@@ -716,6 +722,42 @@ const routes: RouteRecordRaw[] = [
     }
   },
   {
+    path: '/admin/gift-wallet',
+    name: 'AdminGiftWallet',
+    component: () => import('@/views/admin/GiftWalletView.vue'),
+    meta: {
+      requiresAuth: true,
+      requiresAdmin: true,
+      title: 'Gift Wallet Management',
+      titleKey: 'giftWallet.adminTitle',
+      descriptionKey: 'giftWallet.adminDescription'
+    }
+  },
+  {
+    path: '/admin/gift-campaigns',
+    name: 'AdminGiftCampaigns',
+    component: () => import('@/views/admin/GiftCampaignsView.vue'),
+    meta: {
+      requiresAuth: true,
+      requiresAdmin: true,
+      title: 'Gift Campaigns & Analytics',
+      titleKey: 'giftWallet.campaigns.title',
+      descriptionKey: 'giftWallet.campaigns.description'
+    }
+  },
+  {
+    path: '/admin/campaign-risk',
+    name: 'AdminCampaignRisk',
+    component: () => import('@/views/admin/CampaignRiskView.vue'),
+    meta: {
+      requiresAuth: true,
+      requiresAdmin: true,
+      title: 'Campaign Risk & QQ Activation',
+      titleKey: 'giftWallet.campaignRisk.title',
+      descriptionKey: 'giftWallet.campaignRisk.description'
+    }
+  },
+  {
     path: '/admin/settings',
     name: 'AdminSettings',
     component: () => import('@/views/admin/SettingsView.vue'),
@@ -1106,7 +1148,11 @@ router.beforeEach(async (to, _from, next) => {
     const restrictedPaths = [
       '/admin/subscriptions',
       '/admin/redeem',
+      '/admin/gift-wallet',
+      '/admin/gift-campaigns',
+      '/admin/campaign-risk',
       '/checkin',
+      '/lottery',
       '/rewards/history',
       '/subscriptions',
       '/purchase',

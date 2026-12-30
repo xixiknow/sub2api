@@ -21,13 +21,14 @@ import (
 )
 
 const (
-	emailOAuthCookiePath      = "/api/v1/auth/oauth"
-	emailOAuthStateCookieName = "email_oauth_state"
-	emailOAuthRedirectCookie  = "email_oauth_redirect"
-	emailOAuthProviderCookie  = "email_oauth_provider"
-	emailOAuthAffiliateCookie = "email_oauth_affiliate"
-	emailOAuthCookieMaxAgeSec = 10 * 60
-	emailOAuthDefaultRedirect = "/dashboard"
+	emailOAuthCookiePath       = "/api/v1/auth/oauth"
+	emailOAuthStateCookieName  = "email_oauth_state"
+	emailOAuthRedirectCookie   = "email_oauth_redirect"
+	emailOAuthProviderCookie   = "email_oauth_provider"
+	emailOAuthAffiliateCookie  = "email_oauth_affiliate"
+	emailOAuthInvitationCookie = "email_oauth_invitation"
+	emailOAuthCookieMaxAgeSec  = 10 * 60
+	emailOAuthDefaultRedirect  = "/dashboard"
 )
 
 type emailOAuthTokenResponse struct {
@@ -87,6 +88,11 @@ func (h *AuthHandler) emailOAuthStart(c *gin.Context, provider string) {
 	} else {
 		emailOAuthClearCookie(c, emailOAuthAffiliateCookie, secureCookie)
 	}
+	if invCode := strings.TrimSpace(c.Query("invitation_code")); invCode != "" {
+		emailOAuthSetCookie(c, emailOAuthInvitationCookie, encodeCookieValue(invCode), secureCookie)
+	} else {
+		emailOAuthClearCookie(c, emailOAuthInvitationCookie, secureCookie)
+	}
 
 	authURL, err := buildEmailOAuthAuthorizeURL(cfg, state)
 	if err != nil {
@@ -123,6 +129,7 @@ func (h *AuthHandler) emailOAuthCallback(c *gin.Context, provider string) {
 		emailOAuthClearCookie(c, emailOAuthRedirectCookie, secureCookie)
 		emailOAuthClearCookie(c, emailOAuthProviderCookie, secureCookie)
 		emailOAuthClearCookie(c, emailOAuthAffiliateCookie, secureCookie)
+		emailOAuthClearCookie(c, emailOAuthInvitationCookie, secureCookie)
 		clearOAuthPromoCodeCookie(c, secureCookie)
 	}()
 	expectedState, err := readCookieDecoded(c, emailOAuthStateCookieName)
@@ -174,22 +181,24 @@ func (h *AuthHandler) emailOAuthCallbackWithProfile(
 		UpstreamMetadata: profile.Metadata,
 	}
 	affiliateCode := h.emailOAuthAffiliateCode(c)
-	if shouldCreate, err := h.emailOAuthShouldCreatePendingRegistration(c.Request.Context(), input); err != nil {
-		redirectOAuthError(c, frontendCallback, infraerrors.Reason(err), infraerrors.Message(err), "")
-		return
-	} else if shouldCreate {
-		if pendingErr := h.createEmailOAuthRegistrationPendingSession(c, provider, frontendCallback, redirectTo, profile); pendingErr != nil {
-			redirectOAuthError(c, frontendCallback, infraerrors.Reason(pendingErr), infraerrors.Message(pendingErr), "")
+	invitationCode := h.emailOAuthInvitationCode(c)
+	if h.isBackendModeEnabled(c.Request.Context()) {
+		isNewUser, err := h.emailOAuthIsNewUser(c.Request.Context(), input)
+		if err != nil {
+			redirectOAuthError(c, frontendCallback, infraerrors.Reason(err), infraerrors.Message(err), "")
 			return
 		}
-		redirectToFrontendCallback(c, frontendCallback)
-		return
+		if isNewUser {
+			err := h.ensureBackendModeAllowsNewUserLogin(c.Request.Context())
+			redirectOAuthError(c, frontendCallback, "login_blocked", infraerrors.Reason(err), infraerrors.Message(err))
+			return
+		}
 	}
 
 	tokenPair, user, err := h.authService.LoginOrRegisterVerifiedEmailOAuthWithSignupCodes(
 		c.Request.Context(),
 		input,
-		"",
+		invitationCode,
 		affiliateCode,
 		readOAuthPromoCode(c),
 	)
@@ -219,7 +228,7 @@ func (h *AuthHandler) emailOAuthCallbackWithProfile(
 	redirectWithFragment(c, frontendCallback, fragment)
 }
 
-func (h *AuthHandler) emailOAuthShouldCreatePendingRegistration(ctx context.Context, input service.EmailOAuthIdentityInput) (bool, error) {
+func (h *AuthHandler) emailOAuthIsNewUser(ctx context.Context, input service.EmailOAuthIdentityInput) (bool, error) {
 	client := h.entClient()
 	if client == nil {
 		return false, infraerrors.ServiceUnavailable("PENDING_AUTH_NOT_READY", "pending auth service is not ready")
@@ -253,6 +262,16 @@ func (h *AuthHandler) emailOAuthAffiliateCode(c *gin.Context) string {
 		return ""
 	}
 	if code, err := readCookieDecoded(c, emailOAuthAffiliateCookie); err == nil {
+		return strings.TrimSpace(code)
+	}
+	return ""
+}
+
+func (h *AuthHandler) emailOAuthInvitationCode(c *gin.Context) string {
+	if c == nil {
+		return ""
+	}
+	if code, err := readCookieDecoded(c, emailOAuthInvitationCookie); err == nil {
 		return strings.TrimSpace(code)
 	}
 	return ""
@@ -316,6 +335,7 @@ func (h *AuthHandler) createEmailOAuthRegistrationPendingSession(
 		"existing_account_bindable": false,
 		"force_email_on_signup":     true,
 		"invitation_required":       invitationRequired,
+		"password_required":         false,
 		"email":                     email,
 		"resolved_email":            email,
 		"provider":                  provider,
@@ -337,7 +357,7 @@ func (h *AuthHandler) createEmailOAuthRegistrationPendingSession(
 }
 
 type completeEmailOAuthRequest struct {
-	Password       string `json:"password" binding:"required,min=6"`
+	Password       string `json:"password,omitempty"`
 	InvitationCode string `json:"invitation_code,omitempty"`
 	AffCode        string `json:"aff_code,omitempty"`
 }
@@ -346,6 +366,10 @@ func (h *AuthHandler) completeEmailOAuthRegistration(c *gin.Context, provider st
 	var req completeEmailOAuthRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.BadRequest(c, "Invalid request: "+err.Error())
+		return
+	}
+	if strings.TrimSpace(req.Password) != "" && len(req.Password) < 6 {
+		response.BadRequest(c, "Invalid request: password must be at least 6 characters")
 		return
 	}
 

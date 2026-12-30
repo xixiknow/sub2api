@@ -10,13 +10,13 @@ import (
 
 // 盈利统计口径（逐条 usage_log）：
 //
-//	收入 revenue = actual_cost（token 标准计费 × 分组倍率，已含用户专属倍率 / 高峰倍率）
-//	成本 cost    = total_cost * 上游声明倍率（token 标准计费 × 请求时刻的上游声明倍率快照 upstream_rate_multiplier；
-//	               历史日志无快照时取账号当前探测的基准倍率，未探测时回退 account_rate_multiplier，再回退 1；
-//	               不使用 account_stats_cost）
+//	收入 revenue = 充值钱包实扣（非订阅行赠金抵扣部分收入记 $0，未拆分的旧日志回退 actual_cost）
+//	成本 cost    = total_cost * 上游声明倍率（默认含赠金消耗对应的上游采购成本，直接体现为营销亏损；
+//	               勾选 exclude_gift 时扣除赠金分摊的上游成本以观察纯渠道毛利）
 //	利润 profit  = revenue - cost
 //
 // 订阅计费行的 actual_cost 是套餐额度消耗而非现金收入，默认不计入，单独汇总。
+// 赠金补贴成本（gift_subsidy_cost）同步单列汇总。
 
 const (
 	ProfitDimensionGroup    = "group"
@@ -37,17 +37,20 @@ type ProfitFilter struct {
 	AccountID           int64
 	Platform            string
 	IncludeSubscription bool
+	ExcludeGift         bool
 }
 
 // ProfitTotals 一组聚合值。
 type ProfitTotals struct {
-	Requests     int64   `json:"requests"`
-	TotalTokens  int64   `json:"total_tokens"`
-	StandardCost float64 `json:"standard_cost"` // total_cost：倍率前的标准价
-	Revenue      float64 `json:"revenue"`
-	Cost         float64 `json:"cost"`
-	Profit       float64 `json:"profit"`
-	Margin       float64 `json:"margin"` // profit / revenue；revenue 为 0 时为 0
+	Requests        int64   `json:"requests"`
+	TotalTokens     int64   `json:"total_tokens"`
+	StandardCost    float64 `json:"standard_cost"` // total_cost：倍率前的标准价
+	Revenue         float64 `json:"revenue"`
+	Cost            float64 `json:"cost"`
+	Profit          float64 `json:"profit"`
+	Margin          float64 `json:"margin"` // profit / revenue；revenue 为 0 时为 0
+	GiftOffsetCost  float64 `json:"gift_offset_cost"`
+	GiftSubsidyCost float64 `json:"gift_subsidy_cost"`
 }
 
 // ProfitSummary 区间汇总。
@@ -57,6 +60,9 @@ type ProfitSummary struct {
 	SubscriptionConsumption float64 `json:"subscription_consumption"`
 	SubscriptionCost        float64 `json:"subscription_cost"`
 	SubscriptionRequests    int64   `json:"subscription_requests"`
+	// 赠金补贴汇总（不论 ExcludeGift 都会返回）
+	GiftRequests int64   `json:"gift_requests"`
+	GiftDeducted float64 `json:"gift_deducted"`
 }
 
 // ProfitBreakdownItem 按维度拆分的一行。

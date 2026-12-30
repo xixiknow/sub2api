@@ -206,7 +206,22 @@ func APIKeyAuthWithSubscriptionGoogle(apiKeyService *service.APIKeyService, subs
 
 			c.Set(string(ContextKeySubscription), subscription)
 		} else {
-			if apiKeyBalanceBelowAuthThreshold(apiKey.User.Balance, cfg) {
+			if gw := apiKeyService.GiftWalletService(); gw != nil {
+				snap, gwErr := gw.EvaluatePreflight(c.Request.Context(), apiKey.User.ID, apiKey.User.Balance, 0, apiKey.Group, false)
+				if gwErr != nil {
+					msg := "Insufficient account balance"
+					if errors.Is(gwErr, service.ErrGiftWalletOverdraftLimitExceeded) ||
+						errors.Is(gwErr, service.ErrGiftWalletGroupNotEligible) ||
+						errors.Is(gwErr, service.ErrGiftWalletResidualInsufficient) {
+						msg = gwErr.Error()
+					}
+					abortWithGoogleError(c, 403, msg)
+					return
+				}
+				if snap != nil {
+					c.Request = c.Request.WithContext(service.WithGiftBillingSnapshot(c.Request.Context(), snap))
+				}
+			} else if apiKeyBalanceBelowAuthThreshold(apiKey.User.Balance, cfg) {
 				abortWithGoogleError(c, 403, "Insufficient account balance")
 				return
 			}

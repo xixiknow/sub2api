@@ -87,6 +87,7 @@ export interface User {
   role: 'admin' | 'user' // User role for authorization
   balance: number // User balance for API usage
   frozen_balance?: number // Balance currently held by async batch jobs
+  gift_balance?: number // Available gift wallet balance (separated from recharge balance)
   concurrency: number // Allowed concurrent requests
   rpm_limit?: number // User-level RPM cap (0 = unlimited); effective as fallback when group has no rpm_limit
   status: 'active' | 'disabled' // Account status
@@ -143,6 +144,8 @@ export interface RegisterRequest {
   promo_code?: string
   invitation_code?: string
   aff_code?: string
+  flow_id?: string
+  browser_fp_hash?: string
 }
 
 export interface AffiliateInvitee {
@@ -269,6 +272,8 @@ export interface SendVerifyCodeRequest {
   tencent_captcha_randstr?: string
   pending_auth_token?: string
   pending_oauth_token?: string
+  flow_id?: string
+  browser_fp_hash?: string
 }
 
 export interface SendVerifyCodeResponse {
@@ -382,6 +387,7 @@ export interface PublicSettings {
   service_quota_enabled: boolean
   affiliate_enabled: boolean
   checkin_enabled: boolean
+  gift_wallet_enabled?: boolean
   image_workbench_enabled: boolean
   contact_page_enabled: boolean
   allow_user_view_error_requests?: boolean
@@ -2010,6 +2016,21 @@ export interface UsageLog {
 
   // 计费模式
   billing_mode?: string | null
+
+  // 双钱包拆分字段（Phase 1）
+  gift_wallet_split_recorded?: boolean
+  gift_multiplier?: number | null
+  gift_deducted?: number
+  gift_offset_cost?: number
+  balance_deducted?: number
+  standard_payable_cost?: number | null
+  gift_lot_allocations?: Array<{
+    lot_id: number
+    source_type: string
+    campaign_id?: number | null
+    gift_deducted: number
+    gift_offset_cost: number
+  }>
 
   created_at: string
 

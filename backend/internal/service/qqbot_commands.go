@@ -18,13 +18,23 @@ import (
 
 const qqbotHelpText = `可用指令：
 /签到 —— 每日签到抽奖（需先绑定）
+/激活 激活码 —— 在官方活动群激活新人活动资格
 /绑定 绑定码 —— 绑定站内账号（绑定码在网站个人资料页生成）
 /解绑 —— 解除 QQ 绑定
 /状态 —— 渠道监控状态
 /分组 —— 公开分组与倍率
 /邀请 —— 生成专属邀请海报
+/活动 —— 查看当前可分享的活动
+/邀请 活动别名 —— 生成指定活动的海报
+/邀请 常规 —— 生成无活动文案的海报
 /帮助 —— 查看本帮助
-群聊中请 @我 后发送指令（已开通全量消息时可直接发 /指令）；建议私聊完成绑定`
+群聊中请 @我 后发送指令（已开通全量消息时可直接发 /指令）`
+
+const qqbotActivateUsage = "请登录网站在新人活动卡片中获取激活码，然后在官方活动群内发送：/激活 激活码"
+
+func isActivateCommand(cmd string) bool {
+	return cmd == "激活" || cmd == "activate"
+}
 
 const qqbotBindUsage = "请先登录网站，在「个人资料 → QQ 机器人」生成绑定码，然后私聊我发送：/绑定 绑定码\n例如：/绑定 ABCD2345"
 const qqbotNeedBind = "你还没有绑定账号。请登录网站，在「个人资料 → QQ 机器人」生成绑定码，然后发送：/绑定 绑定码"
@@ -50,6 +60,8 @@ func (s *QQBotService) HandleCommand(ctx context.Context, cfg QQBotConfig, m *qq
 		return botReply{Text: qqbotHelpText}
 	case "签到", "checkin":
 		return botReply{Text: s.cmdCheckin(ctx, cfg, m)}
+	case "激活", "activate":
+		return botReply{Text: s.cmdActivate(ctx, cfg, m, arg)}
 	case "绑定", "bind":
 		return botReply{Text: s.cmdBind(ctx, cfg, m, arg)}
 	case "解绑", "unbind":
@@ -58,6 +70,8 @@ func (s *QQBotService) HandleCommand(ctx context.Context, cfg QQBotConfig, m *qq
 		return s.cmdStatus(ctx)
 	case "分组", "groups":
 		return s.cmdGroups(ctx)
+	case "活动", "events":
+		return botReply{Text: s.posterActivities(ctx, cfg, m, arg)}
 	default:
 		if !m.Addressed {
 			return botReply{} // "/xxx" not meant for us in full-message mode: stay quiet
@@ -112,7 +126,7 @@ func (s *QQBotService) cmdBind(ctx context.Context, cfg QQBotConfig, m *qqbot.Me
 	} else if !errors.Is(err, ErrQQBotBindingMissing) {
 		return s.internalError("bind lookup", err)
 	}
-	uid, err := s.consumeBindCode(ctx, cfg, code, m.UserOpenID, m.Scene)
+	uid, err := s.consumeBindCode(ctx, cfg, code, m.UserOpenID, m.UnionOpenID, m.GroupOpenID, m.Scene)
 	switch {
 	case errors.Is(err, errQQBotBindCodeInvalid):
 		return "绑定码无效或已过期，请在网站「个人资料 → QQ 机器人」重新生成"
@@ -139,7 +153,58 @@ func (s *QQBotService) cmdUnbind(ctx context.Context, cfg QQBotConfig, m *qqbot.
 	if n, _ := res.RowsAffected(); n == 0 {
 		return "当前 QQ 没有绑定账号"
 	}
+	// Preserve permanent binding history (stamp unbound_at, never delete).
+	_, _ = s.db.ExecContext(ctx, `UPDATE qqbot_binding_history SET unbound_at=$3 WHERE app_id=$1 AND qq_openid=$2 AND unbound_at IS NULL`, cfg.AppID, m.UserOpenID, s.now())
 	return "已解除绑定"
+}
+
+func (s *QQBotService) cmdActivate(ctx context.Context, cfg QQBotConfig, m *qqbot.Message, arg string) string {
+	if s.giftActivation == nil {
+		return "新人活动暂未开启"
+	}
+	if strings.TrimSpace(arg) == "" {
+		return qqbotActivateUsage
+	}
+	rec, err := s.giftActivation.RedeemQQGroupActivation(ctx, cfg.AppID, m.Scene, m.GroupOpenID, m.UserOpenID, m.UnionOpenID, arg)
+	if err != nil {
+		switch {
+		case errors.Is(err, ErrGiftActivationDisabled):
+			return "新人活动暂未开启"
+		case errors.Is(err, ErrGiftActivationGroupOnly):
+			return "活动激活仅限在官方指定 QQ 群内发送，请进群后发送：/激活 激活码"
+		case errors.Is(err, ErrGiftActivationGroupNotWhitelisted):
+			return "当前群不在官方活动群白名单内，请加入官方活动群后再发送 /激活"
+		case errors.Is(err, ErrGiftActivationCodeInvalid):
+			return "激活码无效或已过期，请返回网站重新获取后再发送：/激活 激活码"
+		case errors.Is(err, ErrGiftActivationLegacyUser):
+			return "该账号早于活动开始时间，不参与本次新人激活"
+		case errors.Is(err, ErrGiftActivationOldQQBlocked):
+			return "当前 QQ 曾绑定过活动开始前的老账号，不可用于激活新人礼"
+		case errors.Is(err, ErrGiftActivationQQAlreadyUsed):
+			return "当前 QQ 已参与过新人激活，每个 QQ 终身仅限 1 次"
+		case errors.Is(err, ErrGiftActivationDifferentBoundQQ):
+			return "该站内账号已绑定其他 QQ，请使用已绑定的 QQ 完成激活"
+		case errors.Is(err, ErrGiftActivationDuplicateIdentity):
+			return "该邮箱或第三方身份已参与过新人激活，不可重复领取"
+		case errors.Is(err, ErrGiftActivationWindowExpired):
+			return "激活窗口已超时，无法完成激活"
+		case errors.Is(err, ErrGiftActivationInvalidState):
+			return "该账号已完成激活或当前状态无需重复激活"
+		case errors.Is(err, ErrQQBotTooFrequent):
+			return "操作太频繁，请稍后再试"
+		default:
+			return s.internalError("activate", err)
+		}
+	}
+	// Neutral group replies: never echo email or bonus amounts; remind that /激活 is decoupled from /绑定.
+	switch rec.Status {
+	case GiftActivationStatusPendingCaptcha:
+		return "群内激活已收到！请返回网站完成人机验证以继续发放（如需 /签到 或 /邀请 请先在群内发送 /绑定）"
+	case GiftActivationStatusPendingReview:
+		return "群内激活已收到，已进入人工审核，请返回网站查看进度（如需 /签到 或 /邀请 请先在群内发送 /绑定）"
+	default:
+		return "激活成功！请返回网站查看状态（如需 /签到 或 /邀请 请先在群内发送 /绑定）"
+	}
 }
 
 func (s *QQBotService) internalError(op string, err error) string {

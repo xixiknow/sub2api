@@ -16,6 +16,7 @@ type User struct {
 	Role          string     `json:"role"`
 	Balance       float64    `json:"balance"`
 	FrozenBalance float64    `json:"frozen_balance"`
+	GiftBalance   float64    `json:"gift_balance"`
 	Concurrency   int        `json:"concurrency"`
 	Status        string     `json:"status"`
 	AllowedGroups []int64    `json:"allowed_groups"`
@@ -680,6 +681,15 @@ type UsageLog struct {
 
 	// BillingMode 计费模式：token/image
 	BillingMode *string `json:"billing_mode,omitempty"`
+
+	// 双钱包拆分字段（Phase 1）
+	GiftWalletSplitRecorded bool                        `json:"gift_wallet_split_recorded"`
+	GiftMultiplier          *float64                    `json:"gift_multiplier,omitempty"`
+	GiftDeducted            float64                     `json:"gift_deducted"`
+	GiftOffsetCost          float64                     `json:"gift_offset_cost"`
+	BalanceDeducted         float64                     `json:"balance_deducted"`
+	StandardPayableCost     *float64                    `json:"standard_payable_cost,omitempty"`
+	GiftLotAllocations      []service.GiftLotAllocation `json:"gift_lot_allocations,omitempty"`
 
 	CreatedAt time.Time `json:"created_at"`
 

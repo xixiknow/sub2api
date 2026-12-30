@@ -630,7 +630,7 @@ const handleBulkQueryUpstreamBalance = async () => {
   }
   try {
     const results = await adminAPI.accountInsights.batchRefreshAccountBalance(accountIDs)
-    const failed = results.filter(result => result.error || result.result?.status === 'failed').length
+    const failed = results.filter(result => result.error || result.result?.status !== 'ok').length
     if (failed > 0) {
       appStore.showError(t('admin.upstreamBalance.bulkPartial', { success: results.length - failed, failed }))
     } else {

@@ -85,6 +85,7 @@ type UpstreamWalletMember struct {
 
 // UpstreamWallet 是一份上游余额，各倍率账号保留各自的费用及调度状态。
 type UpstreamWallet struct {
+	WalletInventory
 	Key              string `json:"key"`
 	PrimaryAccountID int64  `json:"primary_account_id"`
 	Site             string `json:"site"`
@@ -135,6 +136,7 @@ type UpstreamBalanceOverviewSummary struct {
 
 // UpstreamBalanceOverview 是上游余额维护页的数据。
 type UpstreamBalanceOverview struct {
+	FundsOverview
 	Summary     UpstreamBalanceOverviewSummary `json:"summary"`
 	Wallets     []UpstreamWallet               `json:"wallets"`
 	Thresholds  UpstreamBalanceThresholds      `json:"thresholds"`
@@ -156,6 +158,12 @@ func buildUpstreamWallets(in upstreamForecastInput) []UpstreamWallet {
 	byKey := make(map[string]*UpstreamWallet)
 	order := make([]string, 0, len(in.Accounts))
 	snaps := make(map[string]*UpstreamBalanceResult)
+	hasActive := map[string]bool{}
+	for _, a := range in.Accounts {
+		if balanceActive(a, in.Now) {
+			hasActive[upstreamWalletKey(a)] = true
+		}
+	}
 	for _, account := range in.Accounts {
 		snap := DecodeUpstreamBalanceSnapshot(account.Extra)
 		site := upstreamBalanceSite(account.GetCredential("base_url"))
@@ -166,12 +174,13 @@ func buildUpstreamWallets(in upstreamForecastInput) []UpstreamWallet {
 			byKey[key] = wallet
 			order = append(order, key)
 		}
-		if wallet.PrimaryAccountID == 0 || account.ID < wallet.PrimaryAccountID {
+		eligible := !hasActive[key] || balanceActive(account, in.Now)
+		if eligible && (wallet.PrimaryAccountID == 0 || account.ID < wallet.PrimaryAccountID) {
 			wallet.PrimaryAccountID = account.ID
 			wallet.Site = site
 		}
 		// 旧快照可能没有钱包标识。已知属于其他钱包的结果不可用于当前钱包。
-		if snap != nil && (snap.WalletKey == "" || snap.WalletKey == key) && newerUpstreamSnapshot(snap, snaps[key]) {
+		if eligible && snap != nil && (snap.WalletKey == "" || snap.WalletKey == key) && newerUpstreamSnapshot(snap, snaps[key]) {
 			snaps[key] = snap
 		}
 		wallet.Members = append(wallet.Members, UpstreamWalletMember{
@@ -181,7 +190,7 @@ func buildUpstreamWallets(in upstreamForecastInput) []UpstreamWallet {
 			RateMultiplier: account.BillingRateMultiplier(),
 			Site:           site,
 			GroupIDs:       account.GroupIDs,
-			Schedulable:    account.IsSchedulable(),
+			Schedulable:    balanceActive(account, in.Now) && account.IsSchedulable(),
 			PausedByUs:     upstreamBalancePausedByUs(account, in.Now),
 			Cost24h:        in.Cost24h[account.ID],
 			Cost7d:         in.Cost7d[account.ID],
@@ -202,7 +211,9 @@ func buildUpstreamWallets(in upstreamForecastInput) []UpstreamWallet {
 		// 与历史图一致，只使用主账号记录的余额曲线；本地成本则按所有成员累加。
 		history := in.Snapshots[wallet.PrimaryAccountID]
 		wallet.snapshotBurn24h = upstreamBurnFromPoints(history, in.Now.Add(-24*time.Hour))
-		wallet.snapshotBurn7d = upstreamBurnFromPoints(history, in.Now.Add(-7*24*time.Hour))
+		if len(history) > 1 && history[len(history)-1].At.Sub(history[0].At) >= 6*24*time.Hour {
+			wallet.snapshotBurn7d = upstreamBurnFromPoints(history, in.Now.Add(-7*24*time.Hour))
+		}
 		finalizeUpstreamWallet(wallet, snaps[key], in, total7d)
 		wallets = append(wallets, *wallet)
 	}
@@ -213,10 +224,6 @@ func buildUpstreamWallets(in upstreamForecastInput) []UpstreamWallet {
 func newerUpstreamSnapshot(next, prev *UpstreamBalanceResult) bool {
 	if prev == nil {
 		return true
-	}
-	ok, prevOK := next.Status == UpstreamBalanceStatusOK, prev.Status == UpstreamBalanceStatusOK
-	if ok != prevOK {
-		return ok
 	}
 	return next.FetchedAt.After(prev.FetchedAt)
 }
@@ -256,13 +263,17 @@ func finalizeUpstreamWallet(w *UpstreamWallet, snap *UpstreamBalanceResult, in u
 	}
 	w.Balance, w.Used, w.Limit, w.Unlimited, w.Currency = snap.Balance, snap.Used, snap.Limit, snap.Unlimited, snap.Currency
 
-	if w.snapshotBurn24h != nil {
+	if w.Currency != "USD" {
+		usage24h = 0
+		usage7d = 0
+	}
+	if w.snapshotBurn24h != nil && (*w.snapshotBurn24h > 0 || usage24h == 0) {
 		w.DailyBurn, w.DailyBurnSource = w.snapshotBurn24h, UpstreamBurnSourceSnapshot
 	} else {
 		v := roundUpstreamBalance(usage24h)
 		w.DailyBurn, w.DailyBurnSource = &v, UpstreamBurnSourceUsage
 	}
-	if w.snapshotBurn7d != nil {
+	if w.snapshotBurn7d != nil && (*w.snapshotBurn7d > 0 || usage7d == 0) {
 		w.Burn7d, w.Burn7dSource = w.snapshotBurn7d, UpstreamBurnSourceSnapshot
 	} else {
 		v := roundUpstreamBalance(usage7d / 7)
@@ -279,6 +290,9 @@ func finalizeUpstreamWallet(w *UpstreamWallet, snap *UpstreamBalanceResult, in u
 	}
 	balance := *snap.Balance
 	burn := *w.DailyBurn
+	if burn <= 0 && w.Burn7d != nil && *w.Burn7d > 0 {
+		burn = *w.Burn7d
+	}
 	w.Idle = burn <= 0 && (w.Burn7d == nil || *w.Burn7d <= 0)
 	if balance <= 0 && burn <= 0 {
 		zero := 0.0
@@ -376,7 +390,7 @@ func summarizeUpstreamWallets(wallets []UpstreamWallet) UpstreamBalanceOverviewS
 		case UpstreamWalletStatusUnlimited:
 			summary.Unlimited++
 		}
-		if w.Unlimited || w.Balance == nil {
+		if w.Unlimited || w.Balance == nil || w.Stale || w.Category == "verify" || w.Reason == "quota" {
 			continue
 		}
 		summary.TotalBalance += maxFloat(*w.Balance, 0)
@@ -472,18 +486,13 @@ func upstreamWalletIndependent(account *Account) bool {
 	return independent
 }
 
-// 手动标签可以跨站点共享。自动归并只认相同的上游地址，不再用余额差推测归属。
+// A URL alone is not proof of a shared wallet. Preserve explicit legacy labels.
 func upstreamWalletKey(account *Account) string {
-	if account.Status != StatusActive {
-		return "inactive:" + strconv.FormatInt(account.ID, 10)
+	if key, _ := account.Extra["upstream_wallet_id"].(string); key != "" {
+		return key
 	}
 	if label := UpstreamWalletLabel(account.Extra); label != "" {
 		return "label:" + strings.ToLower(label)
-	}
-	if !upstreamWalletIndependent(account) {
-		if site := upstreamBalanceSite(account.GetCredential("base_url")); site != "" {
-			return "site:" + site
-		}
 	}
 	return "account:" + strconv.FormatInt(account.ID, 10)
 }

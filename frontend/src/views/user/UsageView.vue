@@ -728,6 +728,19 @@ const exportToCSV = async () => {
       appStore.showWarning(t('usage.noDataToExport'))
       return
     }
+    const getPaymentSourceExportText = (log: UsageLog): string => {
+      if (log.billing_type === 1) return t('giftWallet.paymentSource.subscription')
+      if (!log.gift_wallet_split_recorded) return t('giftWallet.usageDetail.legacyUnsplit')
+      const hasGift = (log.gift_offset_cost ?? 0) > 0 || (log.gift_deducted ?? 0) > 0
+      const hasRecharge = (log.balance_deducted ?? 0) > 0
+      if (hasGift && hasRecharge) return t('giftWallet.paymentSource.mixed')
+      if (hasGift) return t('giftWallet.paymentSource.gift')
+      return t('giftWallet.paymentSource.recharge')
+    }
+    const formatLotAllocationsExport = (log: UsageLog): string => {
+      if (!log.gift_lot_allocations?.length) return ''
+      return log.gift_lot_allocations.map((a) => `#${a.lot_id}:${a.gift_deducted.toFixed(8)}`).join('; ')
+    }
     const headers = [
       'Time',
       'API Key Name',
@@ -744,6 +757,12 @@ const exportToCSV = async () => {
       'Rate Multiplier',
       'Billed Cost',
       'Original Cost',
+      'Payment Source',
+      'Gift Multiplier',
+      'Gift Deducted',
+      'Gift Offset',
+      'Recharge Deducted',
+      'Gift Lot Allocations',
       'First Token (ms)',
       'Duration (ms)',
     ]
@@ -763,6 +782,12 @@ const exportToCSV = async () => {
       log.rate_multiplier,
       log.actual_cost.toFixed(8),
       log.total_cost.toFixed(8),
+      getPaymentSourceExportText(log),
+      log.gift_wallet_split_recorded && (log.gift_deducted ?? 0) > 0 ? (log.gift_multiplier ?? '') : '',
+      log.gift_wallet_split_recorded ? (log.gift_deducted ?? 0).toFixed(8) : '',
+      log.gift_wallet_split_recorded ? (log.gift_offset_cost ?? 0).toFixed(8) : '',
+      log.gift_wallet_split_recorded ? (log.balance_deducted ?? 0).toFixed(8) : '',
+      formatLotAllocationsExport(log),
       log.first_token_ms ?? '',
       log.duration_ms ?? '',
     ].map(escapeCSVValue))

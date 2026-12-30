@@ -206,6 +206,7 @@ import {
   loadAffiliateReferralCode,
   oauthAffiliatePayload
 } from '@/utils/oauthAffiliate'
+import { sendRegTelemetryEvent } from '@/utils/registrationTelemetry'
 
 const { t, locale } = useI18n()
 
@@ -386,6 +387,10 @@ onMounted(async () => {
 
   // Auto-send verification code if we have valid data
   if (hasRegisterData.value) {
+    sendRegTelemetryEvent('verify_enter', {
+      entryType: isPendingOAuthFlow() ? pendingProvider.value : 'email',
+      inviteCode: invitationCode.value || affCode.value
+    })
     await sendCode()
   }
 })
@@ -674,6 +679,10 @@ async function handleVerify(): Promise<void> {
   }
 
   isLoading.value = true
+  sendRegTelemetryEvent('submit_click', {
+    entryType: isPendingOAuthFlow() ? pendingProvider.value : 'email',
+    inviteCode: invitationCode.value || affCode.value
+  })
 
   try {
     if (isPendingOAuthFlow()) {

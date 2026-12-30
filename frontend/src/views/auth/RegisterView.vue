@@ -11,6 +11,50 @@
         </p>
       </div>
 
+      <!-- Active Newcomer / Invite Campaign Banner -->
+      <div
+        v-if="activeCampaign?.active"
+        data-testid="register-campaign-banner"
+        class="rounded-xl border border-amber-200 bg-gradient-to-br from-amber-50/80 via-white to-emerald-50/40 p-4 text-xs dark:border-amber-800/50 dark:from-amber-950/30 dark:via-dark-800 dark:to-emerald-950/20"
+      >
+        <div class="font-semibold text-amber-900 dark:text-amber-200">
+          {{ activeCampaign.name || t('giftWallet.registerBanner.title') }}
+        </div>
+        <ul class="mt-1.5 space-y-1 text-gray-700 dark:text-gray-300">
+          <li>
+            •
+            {{
+              t('giftWallet.registerBanner.normalOffer', {
+                base: formatCampaignMoney(activeCampaign.register_bonus_usd ?? 50)
+              })
+            }}
+          </li>
+          <li v-if="activeCampaign.invite_reward_enabled">
+            •
+            {{
+              t('giftWallet.registerBanner.invitedOffer', {
+                total: formatCampaignMoney((activeCampaign.register_bonus_usd ?? 50) + (activeCampaign.invitee_bonus_usd ?? 50)),
+                base: formatCampaignMoney(activeCampaign.register_bonus_usd ?? 50),
+                invitee: formatCampaignMoney(activeCampaign.invitee_bonus_usd ?? 50),
+                inviter: formatCampaignMoney(activeCampaign.inviter_bonus_usd ?? 100)
+              })
+            }}
+          </li>
+        </ul>
+        <p class="mt-1.5 text-[11px] text-gray-500 dark:text-dark-400">
+          {{
+            (activeCampaign.validity_days ?? 0) > 0
+              ? t('giftWallet.registerBanner.rulesHint', {
+                  multiplier: activeCampaign.default_multiplier || 5,
+                  days: activeCampaign.validity_days
+                })
+              : t('giftWallet.registerBanner.rulesHintNoExpiry', {
+                  multiplier: activeCampaign.default_multiplier || 5
+                })
+          }}
+        </p>
+      </div>
+
       <!-- Registration Disabled Message -->
       <div
         v-if="!registrationEnabled && settingsLoaded"
@@ -179,7 +223,7 @@
         </div>
 
         <!-- Affiliate Invitation Code Input (Optional) -->
-        <div v-else-if="affiliateEnabled" data-testid="affiliate-invitation-field">
+        <div v-else-if="affiliateEnabled || activeCampaign?.invite_reward_enabled" data-testid="affiliate-invitation-field">
           <label for="affiliate_code" class="input-label">
             {{ t('auth.invitationCodeLabel') }}
             <span class="ml-1 text-xs font-normal text-gray-400 dark:text-dark-500">({{ t('common.optional') }})</span>
@@ -410,6 +454,7 @@ import {
   loadAffiliateReferralCode,
   resolveAffiliateReferralCode
 } from '@/utils/oauthAffiliate'
+import { sendRegTelemetryEvent } from '@/utils/registrationTelemetry'
 import type { LoginAgreementDocument } from '@/types'
 
 const { t, locale } = useI18n()
@@ -577,6 +622,10 @@ function syncAffiliateReferralCode(): string {
 
 onMounted(async () => {
   syncAffiliateReferralCode()
+  sendRegTelemetryEvent('page_ready', {
+    entryType: 'email',
+    inviteCode: formData.invitation_code.trim() || formData.aff_code.trim()
+  })
 
   try {
     const settings = await getPublicSettings()
@@ -627,7 +676,37 @@ onMounted(async () => {
   } finally {
     settingsLoaded.value = true
   }
+  void loadPublicActiveCampaign()
 })
+
+const activeCampaign = ref<{
+  active: boolean
+  name?: string
+  register_bonus_usd?: number
+  invitee_bonus_usd?: number
+  inviter_bonus_usd?: number
+  invite_reward_enabled?: boolean
+  validity_days?: number
+  default_multiplier?: number
+} | null>(null)
+
+function formatCampaignMoney(v: number): string {
+  return Number.isFinite(v) ? v.toFixed(2).replace(/\.00$/, '') : '0'
+}
+
+async function loadPublicActiveCampaign(): Promise<void> {
+  if (typeof fetch !== 'function') return
+  try {
+    const resp = await fetch('/api/v1/auth/active-campaign', { method: 'GET' })
+    if (!resp || !resp.ok) return
+    const json = (await resp.json()) as { data?: { active?: boolean } }
+    if (json?.data?.active) {
+      activeCampaign.value = json.data as typeof activeCampaign.value
+    }
+  } catch {
+    // Fail-open: never affect registration flow or unit tests
+  }
+}
 
 watch(
   () => [route.query.aff, route.query.aff_code],
@@ -898,8 +977,59 @@ async function acquireActionProof(): Promise<boolean> {
 async function handleOAuthStart(request: OAuthLoginStart): Promise<void> {
   if (registrationActionDisabled.value) return
 
+  errorMessage.value = ''
+  const affCode = formData.aff_code.trim() || loadAffiliateReferralCode()
+  if (affCode) {
+    formData.aff_code = affCode
+    if (invitationCodeEnabled.value && !formData.invitation_code.trim()) {
+      formData.invitation_code = affCode
+    }
+  }
+
+  const mergedParams: Record<string, string> = { ...request.params }
+  if (invitationCodeEnabled.value) {
+    const invitationCode = formData.invitation_code.trim()
+    if (!invitationCode) {
+      const msg = t('auth.invitationCodeRequired')
+      if (errors.invitation_code === msg) {
+        appStore.showError(msg)
+      } else {
+        errors.invitation_code = msg
+      }
+      return
+    }
+    if (invitationValidating.value) {
+      errorMessage.value = t('auth.invitationCodeValidating')
+      appStore.showError(errorMessage.value)
+      return
+    }
+    if (invitationValidation.invalid) {
+      errorMessage.value = invitationValidation.message || t('auth.invitationCodeInvalidCannotRegister')
+      appStore.showError(errorMessage.value)
+      return
+    }
+    if (!invitationValidation.valid) {
+      if (invitationValidateTimeout) {
+        clearTimeout(invitationValidateTimeout)
+        invitationValidateTimeout = null
+      }
+      await validateInvitationCodeDebounced(invitationCode)
+      if (!invitationValidation.valid) {
+        errorMessage.value = invitationValidation.message || t('auth.invitationCodeInvalidCannotRegister')
+        return
+      }
+    }
+    mergedParams.invitation_code = invitationCode
+  }
+
+  const finalRequest: OAuthLoginStart = { ...request, params: mergedParams }
+  sendRegTelemetryEvent('submit_click', {
+    entryType: request.provider,
+    inviteCode: mergedParams.invitation_code || affCode
+  })
+
   if (!actionCaptchaEnabled.value) {
-    window.location.href = buildOAuthLoginStartURL(request)
+    window.location.href = buildOAuthLoginStartURL(finalRequest)
     return
   }
 
@@ -909,7 +1039,7 @@ async function handleOAuthStart(request: OAuthLoginStart): Promise<void> {
     if (!proof) return
 
     const result = await startOAuthLogin(
-      request,
+      finalRequest,
       tencentCaptchaEnabled.value
         ? {
             tencent_captcha_ticket: proof.token,
@@ -1088,6 +1218,10 @@ async function handleRegister(): Promise<void> {
 
   try {
     const registrationCode = formData.invitation_code.trim() || (invitationCodeEnabled.value ? affCode : '')
+    sendRegTelemetryEvent('submit_click', {
+      entryType: 'email',
+      inviteCode: registrationCode || affCode
+    })
 
     // If email verification is enabled, redirect to verification page
     if (emailVerifyEnabled.value) {

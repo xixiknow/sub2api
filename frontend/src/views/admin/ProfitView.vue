@@ -12,17 +12,23 @@
             <input v-model="includeSubscription" type="checkbox" class="rounded" @change="loadAll" />
             {{ t('admin.profit.includeSubscription') }}
           </label>
+          <label class="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-300">
+            <input v-model="excludeGift" type="checkbox" class="rounded" @change="loadAll" />
+            {{ t('giftWallet.profit.excludeGift') }}
+          </label>
           <div class="ml-auto flex gap-2">
             <button class="btn btn-secondary" :disabled="loading" @click="loadAll">
               <Icon name="refresh" size="md" :class="loading ? 'animate-spin' : ''" />
             </button>
           </div>
         </div>
-        <p class="mt-2 text-xs text-gray-400 dark:text-dark-500">{{ t('admin.profit.formulaHint') }}</p>
+        <p class="mt-2 text-xs text-gray-400 dark:text-dark-500">
+          {{ t('admin.profit.formulaHint') }} {{ t('giftWallet.profit.formulaHintWithGift') }}
+        </p>
       </div>
 
       <!-- KPI -->
-      <div class="grid grid-cols-2 gap-4 lg:grid-cols-5">
+      <div class="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-6">
         <div v-for="kpi in kpis" :key="kpi.key" class="card p-4">
           <p class="text-xs text-gray-500 dark:text-dark-400">{{ kpi.label }}</p>
           <p class="mt-1 text-xl font-semibold" :class="kpi.class">{{ kpi.value }}</p>
@@ -100,6 +106,7 @@
                 <td class="px-3 py-2 text-right">{{ formatTokensK(row.total_tokens) }}</td>
                 <td class="px-3 py-2 text-right">${{ money(row.revenue) }}</td>
                 <td class="px-3 py-2 text-right">${{ money(row.cost) }}</td>
+                <td class="px-3 py-2 text-right text-amber-600 dark:text-amber-400">${{ money(row.gift_subsidy_cost ?? 0) }}</td>
                 <td class="px-3 py-2 text-right font-medium" :class="profitClass(row.profit)">${{ money(row.profit) }}</td>
                 <td class="px-3 py-2 text-right" :class="profitClass(row.profit)">{{ percent(row.margin) }}</td>
               </tr>
@@ -152,6 +159,7 @@ const startDate = ref(formatLocalDate(new Date(today.getTime() - 6 * 86400000)))
 const endDate = ref(formatLocalDate(today))
 const granularity = ref<'day' | 'hour'>('day')
 const includeSubscription = ref(false)
+const excludeGift = ref(false)
 const groupFilter = ref<string>('')
 const platformFilter = ref<string>('')
 
@@ -167,7 +175,7 @@ const trendLoading = ref(false)
 const breakdownLoading = ref(false)
 const loading = computed(() => summaryLoading.value || trendLoading.value || breakdownLoading.value)
 
-type SortKey = 'requests' | 'total_tokens' | 'revenue' | 'cost' | 'profit' | 'margin'
+type SortKey = 'requests' | 'total_tokens' | 'revenue' | 'cost' | 'gift_subsidy_cost' | 'profit' | 'margin'
 const sortKey = ref<SortKey>('revenue')
 const sortDesc = ref(true)
 
@@ -189,6 +197,7 @@ const metricColumns = computed<{ key: SortKey; label: string }[]>(() => [
   { key: 'total_tokens', label: t('admin.profit.columns.tokens') },
   { key: 'revenue', label: t('admin.profit.columns.revenue') },
   { key: 'cost', label: t('admin.profit.columns.cost') },
+  { key: 'gift_subsidy_cost', label: t('giftWallet.profit.giftSubsidy') },
   { key: 'profit', label: t('admin.profit.columns.profit') },
   { key: 'margin', label: t('admin.profit.columns.margin') }
 ])
@@ -207,7 +216,8 @@ function query(): ProfitQuery {
     end_date: endDate.value,
     group_id: groupFilter.value ? Number(groupFilter.value) : undefined,
     platform: platformFilter.value || undefined,
-    include_subscription: includeSubscription.value || undefined
+    include_subscription: includeSubscription.value || undefined,
+    exclude_gift: excludeGift.value || undefined
   }
 }
 
@@ -268,7 +278,7 @@ function toggleSort(key: SortKey) {
 const sortedBreakdown = computed(() => {
   const rows = [...breakdown.value]
   const dir = sortDesc.value ? -1 : 1
-  rows.sort((a, b) => (a[sortKey.value] - b[sortKey.value]) * dir)
+  rows.sort((a, b) => ((a[sortKey.value] ?? 0) - (b[sortKey.value] ?? 0)) * dir)
   return rows
 })
 
@@ -309,6 +319,18 @@ const kpis = computed(() => {
       value: s ? `$${money(s.subscription_consumption)}` : '-',
       class: 'text-gray-900 dark:text-white',
       sub: s ? t('admin.profit.kpi.subscriptionCost', { value: `$${money(s.subscription_cost)}` }) : ''
+    },
+    {
+      key: 'gift_subsidy',
+      label: t('giftWallet.profit.giftSubsidy'),
+      value: s ? `$${money(s.gift_subsidy_cost ?? 0)}` : '-',
+      class: (s?.gift_subsidy_cost ?? 0) > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-gray-900 dark:text-white',
+      sub: s
+        ? t('giftWallet.profit.giftOffsetSub', {
+            offset: `$${money(s.gift_offset_cost ?? 0)}`,
+            requests: formatNumber(s.gift_requests ?? 0)
+          })
+        : ''
     }
   ]
 })
@@ -346,11 +368,31 @@ const chartOptions = computed(() => ({
 }))
 
 function exportCSV() {
-  const header = [t(`admin.profit.dimensions.${dimension.value}`), 'requests', 'tokens', 'revenue', 'cost', 'profit', 'margin']
+  const header = [
+    t(`admin.profit.dimensions.${dimension.value}`),
+    'requests',
+    'tokens',
+    'revenue',
+    'cost',
+    'gift_subsidy_cost',
+    'gift_offset_cost',
+    'profit',
+    'margin'
+  ]
   const lines = [header.join(',')]
   for (const row of sortedBreakdown.value) {
     const name = `"${rowName(row).replace(/"/g, '""')}"`
-    lines.push([name, row.requests, row.total_tokens, row.revenue.toFixed(6), row.cost.toFixed(6), row.profit.toFixed(6), row.margin.toFixed(4)].join(','))
+    lines.push([
+      name,
+      row.requests,
+      row.total_tokens,
+      row.revenue.toFixed(6),
+      row.cost.toFixed(6),
+      (row.gift_subsidy_cost ?? 0).toFixed(6),
+      (row.gift_offset_cost ?? 0).toFixed(6),
+      row.profit.toFixed(6),
+      row.margin.toFixed(4)
+    ].join(','))
   }
   const blob = new Blob(['﻿' + lines.join('\n')], { type: 'text/csv;charset=utf-8' })
   const url = URL.createObjectURL(blob)

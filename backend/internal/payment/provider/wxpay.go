@@ -441,6 +441,15 @@ func (w *Wxpay) VerifyNotification(ctx context.Context, rawBody string, headers 
 	if nr.EventType != wxpayEventTransactionSuccess {
 		return nil, nil
 	}
+	if expectedMchID := strings.TrimSpace(w.config["mchId"]); expectedMchID != "" {
+		actualMchID := strings.TrimSpace(wxSV(tx.Mchid))
+		if actualMchID == "" || !strings.EqualFold(actualMchID, expectedMchID) {
+			return nil, fmt.Errorf("wxpay notify mchid mismatch: expected %s, got %s", expectedMchID, actualMchID)
+		}
+	}
+	if !w.matchesConfiguredAppID(wxSV(tx.Appid)) {
+		return nil, fmt.Errorf("wxpay notify appid mismatch: got %s", strings.TrimSpace(wxSV(tx.Appid)))
+	}
 	var amt float64
 	if tx.Amount != nil && tx.Amount.Total != nil {
 		amt = payment.FenToYuan(*tx.Amount.Total)
@@ -453,6 +462,20 @@ func (w *Wxpay) VerifyNotification(ctx context.Context, rawBody string, headers 
 		TradeNo: wxSV(tx.TransactionId), OrderID: wxSV(tx.OutTradeNo),
 		Amount: amt, Status: st, RawData: rawBody, Metadata: buildWxpayTransactionMetadata(&tx),
 	}, nil
+}
+
+func (w *Wxpay) matchesConfiguredAppID(actualAppID string) bool {
+	appID := strings.TrimSpace(w.config["appId"])
+	mpAppID := strings.TrimSpace(w.config["mpAppId"])
+	if appID == "" && mpAppID == "" {
+		return true
+	}
+	actual := strings.TrimSpace(actualAppID)
+	if actual == "" {
+		return false
+	}
+	return (appID != "" && strings.EqualFold(actual, appID)) ||
+		(mpAppID != "" && strings.EqualFold(actual, mpAppID))
 }
 
 func (w *Wxpay) Refund(ctx context.Context, req payment.RefundRequest) (*payment.RefundResponse, error) {

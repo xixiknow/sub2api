@@ -272,8 +272,30 @@ func apiKeyAuthWithSubscription(apiKeyService *service.APIKeyService, subscripti
 					return
 				}
 			} else {
-				// 非订阅模式 或 订阅模式但 subscriptionService 未注入：回退到余额检查
-				if apiKeyBalanceBelowAuthThreshold(apiKey.User.Balance, cfg) {
+				// 非订阅模式 或 订阅模式但 subscriptionService 未注入：回退到余额检查（支持赠送钱包）
+				isBatchImageReq := isBatchImageGatewayRequest(c.Request.URL.Path)
+				if gw := apiKeyService.GiftWalletService(); gw != nil {
+					snap, gwErr := gw.EvaluatePreflight(c.Request.Context(), apiKey.User.ID, apiKey.User.Balance, 0, apiKey.Group, isBatchImageReq)
+					if gwErr != nil {
+						code := "INSUFFICIENT_BALANCE"
+						msg := "Insufficient account balance"
+						if errors.Is(gwErr, service.ErrGiftWalletOverdraftLimitExceeded) {
+							code = "GIFT_WALLET_RECHARGE_OVERDRAFT_LIMIT"
+							msg = gwErr.Error()
+						} else if errors.Is(gwErr, service.ErrGiftWalletGroupNotEligible) {
+							code = "GIFT_WALLET_GROUP_NOT_ELIGIBLE"
+							msg = gwErr.Error()
+						} else if errors.Is(gwErr, service.ErrGiftWalletResidualInsufficient) {
+							code = "GIFT_WALLET_RESIDUAL_INSUFFICIENT"
+							msg = gwErr.Error()
+						}
+						AbortWithError(c, 403, code, msg)
+						return
+					}
+					if snap != nil {
+						c.Request = c.Request.WithContext(service.WithGiftBillingSnapshot(c.Request.Context(), snap))
+					}
+				} else if apiKeyBalanceBelowAuthThreshold(apiKey.User.Balance, cfg) {
 					AbortWithError(c, 403, "INSUFFICIENT_BALANCE", "Insufficient account balance")
 					return
 				}
@@ -360,6 +382,12 @@ func isStagedFileDelete(method, path string) bool {
 		return false
 	}
 	return strings.HasPrefix(path, "/v1/files/") || strings.HasPrefix(path, "/files/")
+}
+
+func isBatchImageGatewayRequest(path string) bool {
+	return strings.HasPrefix(path, "/v1/images/batches") ||
+		strings.HasPrefix(path, "/api/v1/images/batches") ||
+		strings.HasPrefix(path, "/images/batches")
 }
 
 // GetAPIKeyFromContext 从上下文中获取API key

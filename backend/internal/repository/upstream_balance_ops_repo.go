@@ -80,9 +80,11 @@ func (r *upstreamBalanceOpsRepository) GetAccountUpstreamCost(ctx context.Contex
 		return out, nil
 	}
 	rows, err := r.db.QueryContext(ctx, `
-SELECT ul.account_id, COALESCE(SUM(`+profitCostExpr+`), 0)`+profitFrom+`
-WHERE ul.account_id = ANY($1) AND ul.created_at >= $2
-GROUP BY ul.account_id`, pq.Array(accountIDs), since)
+SELECT COALESCE(a.parent_account_id,ul.account_id), COALESCE(SUM(`+profitCostExpr+`), 0)`+profitFrom+`
+LEFT JOIN accounts parent ON parent.id=a.parent_account_id
+WHERE (ul.account_id = ANY($1) OR a.parent_account_id=ANY($1)) AND ul.created_at >= $2
+ AND ul.created_at>=COALESCE((COALESCE(parent.extra,a.extra)->>'upstream_wallet_since')::timestamptz,$2)
+GROUP BY 1`, pq.Array(accountIDs), since)
 	if err != nil {
 		return nil, err
 	}
@@ -107,7 +109,7 @@ func (r *upstreamBalanceOpsRepository) GetAccountDailyUpstreamCost(ctx context.C
 	rows, err := r.db.QueryContext(ctx, `
 SELECT TO_CHAR(DATE_TRUNC('day', ul.created_at AT TIME ZONE $3::text), 'YYYY-MM-DD') AS bucket,
 	COALESCE(SUM(`+profitCostExpr+`), 0)`+profitFrom+`
-WHERE ul.account_id = ANY($1) AND ul.created_at >= $2
+WHERE (ul.account_id = ANY($1) OR a.parent_account_id=ANY($1)) AND ul.created_at >= $2
 GROUP BY bucket
 ORDER BY bucket`, pq.Array(accountIDs), since, timezone)
 	if err != nil {
@@ -130,17 +132,21 @@ func (r *upstreamBalanceOpsRepository) InsertAlert(ctx context.Context, alert *s
 	if err != nil {
 		return fmt.Errorf("marshal account levels: %w", err)
 	}
+	delivery, err := json.Marshal(alert.Delivery)
+	if err != nil {
+		return err
+	}
 	return r.db.QueryRowContext(ctx, `
-INSERT INTO upstream_balance_alerts (level, account_levels, content, provider, phones, status, error)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
+INSERT INTO upstream_balance_alerts (level, account_levels, content, provider, phones, status, error, delivery)
+VALUES ($1, $2, $3, $4, $5, $6, $7,$8)
 RETURNING id, created_at`,
-		alert.Level, levels, alert.Content, alert.Provider, alert.Phones, alert.Status, alert.Error,
+		alert.Level, levels, alert.Content, alert.Provider, alert.Phones, alert.Status, alert.Error, delivery,
 	).Scan(&alert.ID, &alert.CreatedAt)
 }
 
 func (r *upstreamBalanceOpsRepository) ListAlerts(ctx context.Context, since time.Time, limit int) ([]service.UpstreamBalanceAlert, error) {
 	rows, err := r.db.QueryContext(ctx, `
-SELECT id, level, account_levels, content, provider, phones, status, error, created_at
+SELECT id, level, account_levels, content, provider, phones, status, error, created_at,delivery
 FROM upstream_balance_alerts
 WHERE created_at >= $1
 ORDER BY created_at DESC
@@ -152,11 +158,14 @@ LIMIT $2`, since, limit)
 	var out []service.UpstreamBalanceAlert
 	for rows.Next() {
 		var (
-			alert  service.UpstreamBalanceAlert
-			levels []byte
+			alert            service.UpstreamBalanceAlert
+			levels, delivery []byte
 		)
-		if err := rows.Scan(&alert.ID, &alert.Level, &levels, &alert.Content, &alert.Provider, &alert.Phones, &alert.Status, &alert.Error, &alert.CreatedAt); err != nil {
+		if err := rows.Scan(&alert.ID, &alert.Level, &levels, &alert.Content, &alert.Provider, &alert.Phones, &alert.Status, &alert.Error, &alert.CreatedAt, &delivery); err != nil {
 			return nil, err
+		}
+		if len(delivery) > 0 && json.Unmarshal(delivery, &alert.Delivery) == nil && alert.Delivery != nil {
+			alert.Receipts = alert.Delivery.Receipts
 		}
 		if len(levels) > 0 {
 			_ = json.Unmarshal(levels, &alert.AccountLevels)

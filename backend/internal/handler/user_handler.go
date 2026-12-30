@@ -22,6 +22,7 @@ type UserHandler struct {
 	emailCache            service.EmailCache
 	affiliateService      *service.AffiliateService
 	checkinService        *service.CheckinService
+	giftWalletService     *service.GiftWalletService
 	userPlatformQuotaRepo service.UserPlatformQuotaRepository
 }
 
@@ -563,7 +564,13 @@ func (h *UserHandler) buildUserProfileResponse(ctx context.Context, userID int64
 	if err != nil {
 		return userProfileResponse{}, err
 	}
-	return userProfileResponseFromService(user, identities), nil
+	resp := userProfileResponseFromService(user, identities)
+	if h.giftWalletService != nil && h.giftWalletService.IsEnabled(ctx) {
+		if bal, gErr := h.giftWalletService.GetAvailableBalance(ctx, userID); gErr == nil {
+			resp.GiftBalance = bal
+		}
+	}
+	return resp, nil
 }
 
 func userProfileResponseFromService(user *service.User, identities service.UserIdentitySummarySet) userProfileResponse {

@@ -707,3 +707,14 @@ func TestCreatePaymentMobileH5ReturnsNoAuthErrorWithoutNativeFallback(t *testing
 		t.Fatalf("error = %v, want NO_AUTH", err)
 	}
 }
+
+func TestWxpayMatchesConfiguredAppID(t *testing.T) {
+	t.Parallel()
+	w := &Wxpay{config: map[string]string{"appId": "wx-open", "mpAppId": "wx-mp"}}
+	if !w.matchesConfiguredAppID("wx-open") || !w.matchesConfiguredAppID("WX-MP") {
+		t.Fatal("expected configured appId and mpAppId to match")
+	}
+	if w.matchesConfiguredAppID("wx-other") || w.matchesConfiguredAppID("") {
+		t.Fatal("expected foreign or empty appId to be rejected")
+	}
+}

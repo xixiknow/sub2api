@@ -26,6 +26,8 @@ type AuthHandler struct {
 	redeemService        *service.RedeemService
 	totpService          *service.TotpService
 	userAttributeService *service.UserAttributeService
+	giftWalletService    *service.GiftWalletService
+	regTelemetryService  *service.RegistrationTelemetryService
 
 	dingTalkClientInstance *DingTalkClient
 	dingTalkClientMu       sync.Mutex
@@ -56,6 +58,8 @@ type RegisterRequest struct {
 	PromoCode             string `json:"promo_code"`      // 注册优惠码
 	InvitationCode        string `json:"invitation_code"` // 邀请码
 	AffCode               string `json:"aff_code"`        // 邀请返利码
+	FlowID                string `json:"flow_id"`         // 阶段一注册埋点流程编号
+	BrowserFPHash         string `json:"browser_fp_hash"` // 阶段一站点浏览器标识哈希
 }
 
 // SendVerifyCodeRequest 发送验证码请求
@@ -64,6 +68,8 @@ type SendVerifyCodeRequest struct {
 	TurnstileToken        string `json:"turnstile_token"`
 	TencentCaptchaTicket  string `json:"tencent_captcha_ticket"`
 	TencentCaptchaRandstr string `json:"tencent_captcha_randstr"`
+	FlowID                string `json:"flow_id"`
+	BrowserFPHash         string `json:"browser_fp_hash"`
 }
 
 // SendVerifyCodeResponse 发送验证码响应
@@ -182,9 +188,30 @@ func (h *AuthHandler) Register(c *gin.Context) {
 		return
 	}
 
+	flowID, browserFP := extractRegFlowAndFP(c)
+	if req.FlowID != "" {
+		flowID = req.FlowID
+	}
+	if req.BrowserFPHash != "" {
+		browserFP = req.BrowserFPHash
+	}
+	inviteCode := req.AffCode
+	if inviteCode == "" {
+		inviteCode = req.InvitationCode
+	}
+
 	// 验证当前启用的验证码（邮箱验证码注册场景避免重复校验一次性票据）
 	proof := captchaProof(req.TurnstileToken, req.TencentCaptchaTicket, req.TencentCaptchaRandstr)
 	if err := h.authService.VerifyCaptchaForRegister(c.Request.Context(), proof, ip.GetClientIP(c), req.VerifyCode); err != nil {
+		if h.regTelemetryService != nil {
+			f := false
+			h.regTelemetryService.RecordServerEvent(c.Request.Context(), service.RegistrationTelemetryServerInput{
+				FlowID: flowID, EventName: service.RegTelemetryEventRegisterAttempt, EntryType: "email",
+				Email: req.Email, InviteCode: inviteCode, BrowserFPHash: browserFP,
+				ClientIP: ip.GetClientIP(c), UserAgent: c.GetHeader("User-Agent"),
+				CaptchaVerified: &f, Outcome: "rejected", Reason: "captcha_failed",
+			})
+		}
 		response.ErrorFrom(c, err)
 		return
 	}
@@ -199,8 +226,29 @@ func (h *AuthHandler) Register(c *gin.Context) {
 		req.AffCode,
 	)
 	if err != nil {
+		if h.regTelemetryService != nil {
+			tVal := true
+			h.regTelemetryService.RecordServerEvent(c.Request.Context(), service.RegistrationTelemetryServerInput{
+				FlowID: flowID, EventName: service.RegTelemetryEventRegisterAttempt, EntryType: "email",
+				Email: req.Email, InviteCode: inviteCode, BrowserFPHash: browserFP,
+				ClientIP: ip.GetClientIP(c), UserAgent: c.GetHeader("User-Agent"),
+				CaptchaVerified: &tVal, Outcome: "rejected", Reason: err.Error(),
+			})
+		}
 		response.ErrorFrom(c, err)
 		return
+	}
+
+	if h.regTelemetryService != nil {
+		tVal := true
+		emailVerified := req.VerifyCode != ""
+		uid := user.ID
+		h.regTelemetryService.RecordServerEvent(c.Request.Context(), service.RegistrationTelemetryServerInput{
+			FlowID: flowID, EventName: service.RegTelemetryEventRegisterSuccess, EntryType: "email",
+			UserID: &uid, Email: req.Email, InviteCode: inviteCode, BrowserFPHash: browserFP,
+			ClientIP: ip.GetClientIP(c), UserAgent: c.GetHeader("User-Agent"),
+			CaptchaVerified: &tVal, EmailVerified: &emailVerified, Outcome: "ok",
+		})
 	}
 
 	h.respondWithTokenPair(c, user)
@@ -215,16 +263,50 @@ func (h *AuthHandler) SendVerifyCode(c *gin.Context) {
 		return
 	}
 
+	flowID, browserFP := extractRegFlowAndFP(c)
+	if req.FlowID != "" {
+		flowID = req.FlowID
+	}
+	if req.BrowserFPHash != "" {
+		browserFP = req.BrowserFPHash
+	}
+
 	proof := captchaProof(req.TurnstileToken, req.TencentCaptchaTicket, req.TencentCaptchaRandstr)
 	if err := h.authService.VerifyCaptcha(c.Request.Context(), proof, ip.GetClientIP(c)); err != nil {
+		if h.regTelemetryService != nil {
+			f := false
+			h.regTelemetryService.RecordServerEvent(c.Request.Context(), service.RegistrationTelemetryServerInput{
+				FlowID: flowID, EventName: service.RegTelemetryEventSendVerifyCode, EntryType: "email",
+				Email: req.Email, BrowserFPHash: browserFP, ClientIP: ip.GetClientIP(c),
+				UserAgent: c.GetHeader("User-Agent"), CaptchaVerified: &f, Outcome: "rejected", Reason: "captcha_failed",
+			})
+		}
 		response.ErrorFrom(c, err)
 		return
 	}
 
 	result, err := h.authService.SendVerifyCodeAsync(c.Request.Context(), req.Email, c.GetHeader("Accept-Language"))
 	if err != nil {
+		if h.regTelemetryService != nil {
+			tVal := true
+			h.regTelemetryService.RecordServerEvent(c.Request.Context(), service.RegistrationTelemetryServerInput{
+				FlowID: flowID, EventName: service.RegTelemetryEventSendVerifyCode, EntryType: "email",
+				Email: req.Email, BrowserFPHash: browserFP, ClientIP: ip.GetClientIP(c),
+				UserAgent: c.GetHeader("User-Agent"), CaptchaVerified: &tVal, Outcome: "rejected", Reason: err.Error(),
+			})
+		}
 		response.ErrorFrom(c, err)
 		return
+	}
+
+	if h.regTelemetryService != nil {
+		tVal := true
+		emailVerified := false
+		h.regTelemetryService.RecordServerEvent(c.Request.Context(), service.RegistrationTelemetryServerInput{
+			FlowID: flowID, EventName: service.RegTelemetryEventSendVerifyCode, EntryType: "email",
+			Email: req.Email, BrowserFPHash: browserFP, ClientIP: ip.GetClientIP(c),
+			UserAgent: c.GetHeader("User-Agent"), CaptchaVerified: &tVal, EmailVerified: &emailVerified, Outcome: "ok",
+		})
 	}
 
 	response.Success(c, SendVerifyCodeResponse{
@@ -449,8 +531,15 @@ func (h *AuthHandler) GetCurrentUser(c *gin.Context) {
 		runMode = h.cfg.RunMode
 	}
 
+	profileResp := userProfileResponseFromService(user, identities)
+	if h.giftWalletService != nil && h.giftWalletService.IsEnabled(c.Request.Context()) {
+		if bal, gErr := h.giftWalletService.GetAvailableBalance(c.Request.Context(), subject.UserID); gErr == nil {
+			profileResp.GiftBalance = bal
+		}
+	}
+
 	response.Success(c, UserResponse{
-		userProfileResponse: userProfileResponseFromService(user, identities),
+		userProfileResponse: profileResp,
 		RunMode:             runMode,
 	})
 }

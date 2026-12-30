@@ -1,7 +1,16 @@
 <template>
   <AppLayout>
     <div class="grid grid-cols-1 gap-4">
-      <UserDashboardStats v-if="stats" overview :stats="stats" :balance="authStore.user?.balance" :is-simple="authStore.isSimpleMode" />
+      <UserDashboardStats
+        v-if="stats"
+        overview
+        :stats="stats"
+        :balance="authStore.user?.balance"
+        :gift-balance="authStore.user?.gift_balance"
+        :gift-wallet-enabled="giftWalletEnabled"
+        :is-simple="authStore.isSimpleMode"
+      />
+      <GiftActivationCard v-if="giftWalletEnabled" />
       <div v-else-if="!statsFailed" class="metric-grid" :class="{ 'metric-grid-compact': authStore.isSimpleMode }" role="status" :aria-label="t('common.loading')">
         <div v-for="n in (authStore.isSimpleMode ? 3 : 4)" :key="n" class="metric h-28 motion-safe:animate-pulse" />
       </div>
@@ -73,11 +82,14 @@ import UserDashboardQuickActions from '@/components/user/dashboard/UserDashboard
 import UserDashboardStats from '@/components/user/dashboard/UserDashboardStats.vue'
 import UserDashboardCharts from '@/components/user/dashboard/UserDashboardCharts.vue'
 import UserDashboardRecentUsage from '@/components/user/dashboard/UserDashboardRecentUsage.vue'
+import GiftActivationCard from '@/components/user/gift/GiftActivationCard.vue'
 import type { UsageLog, TrendDataPoint, ModelStat } from '@/types'
 import { formatDateLocalInput } from '@/utils/format'
+import { FeatureFlags, isFeatureFlagEnabled } from '@/utils/featureFlags'
 
 const { t } = useI18n()
 const authStore = useAuthStore()
+const giftWalletEnabled = computed(() => !authStore.isSimpleMode && isFeatureFlagEnabled(FeatureFlags.giftWallet))
 const stats = ref<UserStatsType | null>(null)
 const loading = ref(false)
 const loadingUsage = ref(false)

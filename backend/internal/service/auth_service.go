@@ -87,6 +87,20 @@ type AuthService struct {
 	defaultSubAssigner    DefaultSubscriptionAssigner
 	userPlatformQuotaRepo UserPlatformQuotaRepository
 	mcpGrantRevoker       MCPGrantRevoker
+	giftSignupHook        GiftSignupHook
+}
+
+// GiftSignupHook lets Phase 3 register/invite campaigns capture signup-time inviter
+// and campaign qualification independently of legacy consumption-rebate switches.
+type GiftSignupHook interface {
+	ShouldAllowSignupAffiliateBind(ctx context.Context) bool
+	OnNewUserSignedUp(ctx context.Context, user *User)
+}
+
+func (s *AuthService) SetGiftSignupHook(hook GiftSignupHook) {
+	if s != nil {
+		s.giftSignupHook = hook
+	}
 }
 
 type CaptchaProof struct {
@@ -303,11 +317,20 @@ func (s *AuthService) RegisterWithVerification(ctx context.Context, email, passw
 			logger.LegacyPrintf("service.auth", "[Auth] Failed to initialize affiliate profile for user %d: %v", user.ID, err)
 		}
 		if code := strings.TrimSpace(affiliateCode); code != "" && (registrationInvite == nil || registrationInvite.CodeType != RegistrationCodeTypeAffiliate) {
-			if err := s.affiliateService.BindInviterByCode(ctx, user.ID, code); err != nil {
+			var bindErr error
+			if s.giftSignupHook != nil && s.giftSignupHook.ShouldAllowSignupAffiliateBind(ctx) {
+				bindErr = s.affiliateService.BindRegistrationInviterByCode(ctx, user.ID, code)
+			} else {
+				bindErr = s.affiliateService.BindInviterByCode(ctx, user.ID, code)
+			}
+			if bindErr != nil {
 				// 邀请返利码绑定失败不影响注册，只记录日志
-				logger.LegacyPrintf("service.auth", "[Auth] Failed to bind affiliate inviter for user %d: %v", user.ID, err)
+				logger.LegacyPrintf("service.auth", "[Auth] Failed to bind affiliate inviter for user %d: %v", user.ID, bindErr)
 			}
 		}
+	}
+	if s.giftSignupHook != nil {
+		s.giftSignupHook.OnNewUserSignedUp(ctx, user)
 	}
 	// 兑换码邀请占用已由 createUserAndClaimInvitation 在“用户创建 + 邀请码占用”的
 	// 同一个数据库事务内原子完成（一次性约束，见函数注释）。
@@ -835,6 +858,9 @@ func (s *AuthService) loginOrRegisterOAuthWithTokenPair(ctx context.Context, ema
 					if registrationInvite.CodeType != RegistrationCodeTypeAffiliate {
 						s.bindOAuthAffiliate(ctx, user.ID, affiliateCode)
 					}
+					if s.giftSignupHook != nil {
+						s.giftSignupHook.OnNewUserSignedUp(ctx, user)
+					}
 				}
 			} else {
 				if err := s.userRepo.Create(ctx, newUser); err != nil {
@@ -862,6 +888,9 @@ func (s *AuthService) loginOrRegisterOAuthWithTokenPair(ctx context.Context, ema
 					_ = s.snapshotPlatformQuotaDefaults(ctx, user.ID, &grantPlan)
 					if registrationInvite == nil || registrationInvite.CodeType != RegistrationCodeTypeAffiliate {
 						s.bindOAuthAffiliate(ctx, user.ID, affiliateCode)
+					}
+					if s.giftSignupHook != nil {
+						s.giftSignupHook.OnNewUserSignedUp(ctx, user)
 					}
 				}
 			}
@@ -1014,8 +1043,14 @@ func (s *AuthService) bindOAuthAffiliate(ctx context.Context, userID int64, affi
 		logger.LegacyPrintf("service.auth", "[Auth] Failed to initialize affiliate profile for user %d: %v", userID, err)
 	}
 	if code := strings.TrimSpace(affiliateCode); code != "" {
-		if err := s.affiliateService.BindInviterByCode(ctx, userID, code); err != nil {
-			logger.LegacyPrintf("service.auth", "[Auth] Failed to bind affiliate inviter for user %d: %v", userID, err)
+		var bindErr error
+		if s.giftSignupHook != nil && s.giftSignupHook.ShouldAllowSignupAffiliateBind(ctx) {
+			bindErr = s.affiliateService.BindRegistrationInviterByCode(ctx, userID, code)
+		} else {
+			bindErr = s.affiliateService.BindInviterByCode(ctx, userID, code)
+		}
+		if bindErr != nil {
+			logger.LegacyPrintf("service.auth", "[Auth] Failed to bind affiliate inviter for user %d: %v", userID, bindErr)
 		}
 	}
 }

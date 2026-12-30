@@ -596,11 +596,20 @@
                 :peak-start="(option as unknown as GroupOption).peakStart"
                 :peak-end="(option as unknown as GroupOption).peakEnd"
                 :peak-rate-multiplier="(option as unknown as GroupOption).peakRateMultiplier"
+                :gift-eligible="(option as unknown as GroupOption).giftEligible"
+                :gift-multiplier="(option as unknown as GroupOption).giftMultiplier"
                 :description="(option as unknown as GroupOption).description"
                 :selected="selected"
               />
             </template>
           </Select>
+          <div
+            v-if="showNonEligibleGiftWarning"
+            data-testid="gift-non-eligible-warning"
+            class="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/30 dark:text-amber-200"
+          >
+            {{ t('giftWallet.nonEligibleWarning') }}
+          </div>
         </div>
 
         <div v-if="showEditModal">
@@ -1206,6 +1215,8 @@
               :peak-start="option.peakStart"
               :peak-end="option.peakEnd"
               :peak-rate-multiplier="option.peakRateMultiplier"
+              :gift-eligible="option.giftEligible"
+              :gift-multiplier="option.giftMultiplier"
               :description="option.description"
               :selected="
                 selectedKeyForGroup?.group_id === option.value ||
@@ -1227,13 +1238,16 @@
 	import { ref, reactive, computed, watch, onMounted, onUnmounted, type ComponentPublicInstance } from 'vue'
 	import { useI18n } from 'vue-i18n'
 	import { useAppStore } from '@/stores/app'
+	import { useAuthStore } from '@/stores/auth'
 	import { useOnboardingStore } from '@/stores/onboarding'
 	import { useClipboard } from '@/composables/useClipboard'
 import { getPersistedPageSize } from '@/composables/usePersistedPageSize'
 
 const props = defineProps<{ createOnOpen?: boolean; initialGroup?: number; allowUsage?: boolean }>()
 const { t } = useI18n()
-import { keysAPI, authAPI, usageAPI, userGroupsAPI } from '@/api'
+import { keysAPI, authAPI, usageAPI, userGroupsAPI, giftWalletAPI } from '@/api'
+import type { GiftWalletSummary } from '@/api/giftWallet'
+import { FeatureFlags, isFeatureFlagEnabled } from '@/utils/featureFlags'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import TablePageLayout from '@/components/layout/TablePageLayout.vue'
 import BulkEditKeysModal from '@/components/keys/BulkEditKeysModal.vue'
@@ -1280,13 +1294,35 @@ interface GroupOption {
   peakStart: string
   peakEnd: string
   peakRateMultiplier: number
+  giftEligible: boolean
+  giftMultiplier: number | null
   subscriptionType: SubscriptionType
   platform: GroupPlatform
 }
 
 const appStore = useAppStore()
+const authStore = useAuthStore()
 const onboardingStore = useOnboardingStore()
 const { copyToClipboard: clipboardCopy } = useClipboard()
+const giftWalletEnabled = computed(() => !authStore.isSimpleMode && isFeatureFlagEnabled(FeatureFlags.giftWallet))
+const giftSummary = ref<GiftWalletSummary | null>(null)
+const giftEligibleMap = computed(() => {
+  const map = new Map<number, number>()
+  for (const item of giftSummary.value?.eligible_groups ?? []) {
+    map.set(item.group_id, item.gift_multiplier)
+  }
+  return map
+})
+const effectiveGiftBalance = computed(() =>
+  Number(giftSummary.value?.available_balance ?? authStore.user?.gift_balance ?? 0)
+)
+const showNonEligibleGiftWarning = computed(() => {
+  if (!giftWalletEnabled.value) return false
+  if (formData.value.group_id === null) return false
+  const rechargeBalance = Number(authStore.user?.balance ?? 0)
+  if (rechargeBalance > 0 || effectiveGiftBalance.value <= 0) return false
+  return !giftEligibleMap.value.has(formData.value.group_id)
+})
 
 const allColumns = computed<Column[]>(() => [
   { key: 'name', label: t('common.name'), sortable: true },
@@ -1559,20 +1595,32 @@ const onStatusFilterChange = (value: string | number | boolean | null) => {
 }
 
 // Convert groups to Select options format with rate multiplier and subscription type
+// Sort gift-eligible groups first while preserving original order among peers.
 const groupOptions = computed(() =>
-  groups.value.map((group) => ({
-    value: group.id,
-    label: group.name,
-    description: group.description,
-    rate: group.rate_multiplier,
-    userRate: userGroupRates.value[group.id] ?? null,
-    peakRateEnabled: group.peak_rate_enabled,
-    peakStart: group.peak_start,
-    peakEnd: group.peak_end,
-    peakRateMultiplier: group.peak_rate_multiplier,
-    subscriptionType: group.subscription_type,
-    platform: group.platform
-  }))
+  groups.value
+    .map((group, idx) => ({
+      idx,
+      option: {
+        value: group.id,
+        label: group.name,
+        description: group.description,
+        rate: group.rate_multiplier,
+        userRate: userGroupRates.value[group.id] ?? null,
+        peakRateEnabled: group.peak_rate_enabled,
+        peakStart: group.peak_start,
+        peakEnd: group.peak_end,
+        peakRateMultiplier: group.peak_rate_multiplier,
+        giftEligible: giftWalletEnabled.value && giftEligibleMap.value.has(group.id),
+        giftMultiplier: giftWalletEnabled.value ? (giftEligibleMap.value.get(group.id) ?? null) : null,
+        subscriptionType: group.subscription_type,
+        platform: group.platform
+      }
+    }))
+    .sort((a, b) => {
+      const diff = (b.option.giftEligible ? 1 : 0) - (a.option.giftEligible ? 1 : 0)
+      return diff !== 0 ? diff : a.idx - b.idx
+    })
+    .map((entry) => entry.option)
 )
 
 const createProvider = ref<KeyGroupProvider>('anthropic')
@@ -1595,7 +1643,7 @@ const selectCreateProvider = (provider: KeyGroupProvider) => {
 
 // Also handles groups arriving after the create dialog has already opened.
 let pendingGroup = props.createOnOpen ? props.initialGroup : undefined
-watch([showCreateModal, createProviderOptions], ([isOpen, providers], [wasOpen]) => {
+watch([showCreateModal, createProviderOptions, giftEligibleMap], ([isOpen, providers], [wasOpen]) => {
   if (!isOpen) return
   if (pendingGroup && groups.value.length) {
     const group = groups.value.find(item => item.id === pendingGroup)
@@ -1603,6 +1651,21 @@ watch([showCreateModal, createProviderOptions], ([isOpen, providers], [wasOpen])
     if (group) {
       selectCreateProvider(getKeyGroupProvider(group.platform))
       formData.value.group_id = group.id
+      return
+    }
+  }
+  // When opening create modal (or when gift summary finishes loading before any group is picked)
+  // for a gift-only user (recharge <= 0 && gift > 0), auto-select first gift-eligible group.
+  if (
+    (!wasOpen || formData.value.group_id === null) &&
+    giftWalletEnabled.value &&
+    Number(authStore.user?.balance ?? 0) <= 0 &&
+    effectiveGiftBalance.value > 0
+  ) {
+    const firstGiftGroup = groups.value.find((g) => giftEligibleMap.value.has(g.id))
+    if (firstGiftGroup) {
+      selectCreateProvider(getKeyGroupProvider(firstGiftGroup.platform))
+      formData.value.group_id = firstGiftGroup.id
       return
     }
   }
@@ -1727,6 +1790,15 @@ const loadPublicSettings = async () => {
     publicSettings.value = await authAPI.getPublicSettings()
   } catch (error) {
     console.error('Failed to load public settings:', error)
+  }
+}
+
+const loadGiftSummary = async () => {
+  if (!giftWalletEnabled.value) return
+  try {
+    giftSummary.value = await giftWalletAPI.getSummary()
+  } catch {
+    giftSummary.value = null
   }
 }
 
@@ -2153,6 +2225,7 @@ onMounted(() => {
   loadGroups()
   loadUserGroupRates()
   loadPublicSettings()
+  loadGiftSummary()
   document.addEventListener('click', closeGroupSelector)
   resetTimer = setInterval(() => { now.value = new Date() }, 60000)
 })

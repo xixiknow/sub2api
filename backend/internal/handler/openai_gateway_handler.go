@@ -279,6 +279,9 @@ func usageRecordContext(parent context.Context, base context.Context) context.Co
 	if requestID, _ := parent.Value(ctxkey.RequestID).(string); strings.TrimSpace(requestID) != "" {
 		base = context.WithValue(base, ctxkey.RequestID, strings.TrimSpace(requestID))
 	}
+	if snap := service.GiftBillingSnapshotFromContext(parent); snap != nil {
+		base = service.WithGiftBillingSnapshot(base, snap)
+	}
 	return base
 }
 
@@ -3458,7 +3461,11 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 	}
 	if err := h.billingCacheService.CheckBillingEligibility(ctx, apiKey.User, apiKey, apiKey.Group, subscription, service.QuotaPlatform(c.Request.Context(), apiKey)); err != nil {
 		reqLog.Info("openai.websocket_billing_eligibility_check_failed", zap.Error(err))
-		closeOpenAIClientWS(wsConn, coderws.StatusPolicyViolation, "billing check failed")
+		_, _, msg, _ := billingErrorDetails(err)
+		if msg == "" {
+			msg = "billing check failed"
+		}
+		closeOpenAIClientWS(wsConn, coderws.StatusPolicyViolation, msg)
 		return
 	}
 
@@ -3467,7 +3474,11 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 	inflightCtx, inflightDone, inflightErr := reserveInflightBalanceCtx(ctx, h.billingCacheService, h.gatewayService, apiKey, subscription, tokenInflightEstimate(reqModel, firstMessage))
 	if inflightErr != nil {
 		reqLog.Info("openai.websocket_inflight_reservation_rejected", zap.Error(inflightErr))
-		closeOpenAIClientWS(wsConn, coderws.StatusPolicyViolation, "billing check failed")
+		_, _, msg, _ := billingErrorDetails(inflightErr)
+		if msg == "" {
+			msg = "billing check failed"
+		}
+		closeOpenAIClientWS(wsConn, coderws.StatusPolicyViolation, msg)
 		return
 	}
 	defer inflightDone()

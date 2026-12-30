@@ -24,6 +24,13 @@ func TestParseSub2APIUsageBalance_QuotaLimited(t *testing.T) {
 	require.InDelta(t, 100, *result.Limit, 1e-9)
 }
 
+func TestParseSub2APIUsageBalance_SubscriptionIsNotCash(t *testing.T) {
+	result, err := parseSub2APIUsageBalance([]byte(`{"mode":"unrestricted","isValid":true,"remaining":100,"subscription":{"daily_limit_usd":100}}`))
+	require.NoError(t, err)
+	require.Nil(t, result.Balance)
+	require.Equal(t, UpstreamBalanceStatusUnsupported, result.Status)
+}
+
 func TestParseSub2APIUsageBalance_RejectsForeignPayload(t *testing.T) {
 	_, err := parseSub2APIUsageBalance([]byte(`{"object":"list","data":[]}`))
 	require.Error(t, err)
@@ -91,8 +98,16 @@ func TestSelectUpstreamBalanceRunnerAccounts(t *testing.T) {
 	disabled := relay(5, nil)
 	disabled.Status = StatusDisabled
 	accounts = append(accounts, disabled)
+	require.Equal(t, []int64{2, 4, 1}, selectUpstreamBalanceRunnerAccounts(indexUpstreamBalanceWallets(accounts), now, 10))
+	for i := range accounts[:4] {
+		if accounts[i].Extra == nil {
+			accounts[i].Extra = map[string]any{}
+		}
+		accounts[i].Extra[UpstreamWalletExtraKey] = "shared"
+	}
 	require.Equal(t, []int64{1}, selectUpstreamBalanceRunnerAccounts(indexUpstreamBalanceWallets(accounts), now, 10))
 	for i := range accounts[:4] {
+		delete(accounts[i].Extra, UpstreamWalletExtraKey)
 		accounts[i].Credentials["base_url"] = "https://relay.example.com/" + string(rune('a'+i))
 	}
 	wallets := indexUpstreamBalanceWallets(accounts)

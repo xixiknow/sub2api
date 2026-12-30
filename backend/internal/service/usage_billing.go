@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"time"
 
 	"github.com/shopspring/decimal"
 )
@@ -42,6 +43,12 @@ type UsageBillingCommand struct {
 	APIKeyQuotaCost     float64
 	APIKeyRateLimitCost float64
 	AccountQuotaCost    float64
+
+	// 双钱包（赠送钱包）结算参数（Phase 1）：仅在非订阅、非简易限速模式下且分组支持赠金时启用。
+	GiftEligible        bool
+	GiftMultiplier      float64
+	GiftLockedAt        time.Time
+	StandardPayableCost float64
 
 	// AccountQuotaHasDailyLimit / AccountQuotaHasWeeklyLimit 记录构造命令时账号是否设置了日/周上限，
 	// 只用于选择账号配额累加语句，不参与幂等指纹；实际累加哪些维度以数据库中的账号配置为准。
@@ -91,6 +98,7 @@ func (c *UsageBillingCommand) quantizeMonetaryFields() {
 	c.APIKeyQuotaCost = QuantizeUsageBillingAmount(c.APIKeyQuotaCost)
 	c.APIKeyRateLimitCost = QuantizeUsageBillingAmount(c.APIKeyRateLimitCost)
 	c.AccountQuotaCost = QuantizeUsageBillingAmount(c.AccountQuotaCost)
+	c.StandardPayableCost = QuantizeUsageBillingAmount(c.StandardPayableCost)
 }
 
 // QuantizeUsageBillingAmount 把金额舍入到 UsageBillingMonetaryScale 位小数，
@@ -167,12 +175,25 @@ type AccountQuotaState struct {
 	WeeklyLimit float64
 }
 
+// UsageBillingGiftResult captures the committed dual-wallet deduction split from Apply/ApplyBatch.
+type UsageBillingGiftResult struct {
+	SplitRecorded       bool
+	GiftMultiplier      *float64
+	GiftDeducted        float64
+	GiftOffsetCost      float64
+	BalanceDeducted     float64
+	StandardPayableCost *float64
+	FinalActualCost     float64
+	LotAllocations      []GiftLotAllocation
+}
+
 type UsageBillingApplyResult struct {
 	Applied              bool
 	APIKeyQuotaExhausted bool
-	NewBalance           *float64           // post-deduction balance (nil = no balance deduction)
-	BalanceOverdrafted   bool               // true when the sufficient-balance guard missed and debt was still recorded
-	QuotaState           *AccountQuotaState // post-increment quota state (nil = no quota increment)
+	NewBalance           *float64                // post-deduction recharge balance (nil = no recharge deduction)
+	BalanceOverdrafted   bool                    // true when the sufficient-balance guard missed and debt was still recorded
+	QuotaState           *AccountQuotaState      // post-increment quota state (nil = no quota increment)
+	Gift                 *UsageBillingGiftResult // committed dual-wallet split (nil = legacy/subscription/simple)
 }
 
 // BatchImageBalanceHoldCommand describes an idempotent balance hold operation.

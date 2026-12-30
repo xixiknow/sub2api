@@ -22,6 +22,7 @@ type ScheduledTestPlan struct {
 
 // ScheduledTestResult represents a single test execution result.
 type ScheduledTestResult struct {
+	TestedModel  string    `json:"-"`
 	ID           int64     `json:"id"`
 	PlanID       int64     `json:"plan_id"`
 	Status       string    `json:"status"`

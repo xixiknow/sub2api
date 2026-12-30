@@ -130,7 +130,7 @@ func TestEmailOAuthCallbackExistingEmailLogsInWhenInvitationEnabled(t *testing.T
 	_ = user
 }
 
-func TestEmailOAuthCallbackCreatesPasswordRegistrationSessionForNewEmail(t *testing.T) {
+func TestEmailOAuthCallbackAutoRegistersNewEmailWithoutPassword(t *testing.T) {
 	affiliateRepo := newOAuthEmailAffiliateRepoStub(map[string]int64{"AFF123": 1001})
 	handler, client := newOAuthPendingFlowTestHandlerWithDependencies(t, oauthPendingFlowTestHandlerOptions{
 		settingValues: map[string]string{
@@ -162,30 +162,161 @@ func TestEmailOAuthCallbackCreatesPasswordRegistrationSessionForNewEmail(t *test
 	})
 
 	require.Equal(t, http.StatusFound, recorder.Code)
-	require.NotContains(t, recorder.Header().Get("Location"), "access_token=")
-	userCount, err := client.User.Query().Where(dbuser.EmailEQ("aff-user@example.com")).Count(ctx)
-	require.NoError(t, err)
-	require.Zero(t, userCount)
-	require.Empty(t, affiliateRepo.ensureUserIDs)
-	require.Empty(t, affiliateRepo.bindCalls)
+	location := recorder.Header().Get("Location")
+	require.Contains(t, location, "access_token=")
+	require.Contains(t, location, "redirect=%252Fdashboard")
 
-	session, err := client.PendingAuthSession.Query().Only(ctx)
+	user, err := client.User.Query().Where(dbuser.EmailEQ("aff-user@example.com")).Only(ctx)
 	require.NoError(t, err)
-	require.Equal(t, "aff-user@example.com", session.ResolvedEmail)
-	require.Equal(t, "AFF123", pendingSessionStringValue(session.UpstreamIdentityClaims, "aff_code"))
+	require.NotEmpty(t, user.PasswordHash)
+	require.Equal(t, "github", user.SignupSource)
+	require.Equal(t, []oauthEmailAffiliateBindCall{{userID: user.ID, inviterID: 1001}}, affiliateRepo.bindCalls)
 
-	completion, ok := readCompletionResponse(session.LocalFlowState)
-	require.True(t, ok)
-	require.Equal(t, oauthPendingChoiceStep, completion["step"])
-	require.Equal(t, "registration_completion_required", completion["error"])
-	require.Equal(t, false, completion["invitation_required"])
-	require.Equal(t, true, completion["create_account_allowed"])
-	require.Equal(t, true, completion["force_email_on_signup"])
-	require.Equal(t, "aff-user@example.com", completion["resolved_email"])
+	sessionCount, err := client.PendingAuthSession.Query().Count(ctx)
+	require.NoError(t, err)
+	require.Zero(t, sessionCount)
+
+	identityCount, err := client.AuthIdentity.Query().Where(
+		authidentity.ProviderTypeEQ("github"),
+		authidentity.ProviderSubjectEQ("github-aff-user"),
+	).Count(ctx)
+	require.NoError(t, err)
+	require.Equal(t, 1, identityCount)
+}
+
+func TestEmailOAuthStartCapturesInvitationCodeAndAutoRegistersOnCallback(t *testing.T) {
+	handler, client := newOAuthPendingFlowTestHandlerWithDependencies(t, oauthPendingFlowTestHandlerOptions{
+		invitationEnabled: true,
+		settingValues: map[string]string{
+			service.SettingKeyGoogleOAuthEnabled:      "true",
+			service.SettingKeyGoogleOAuthClientID:     "google-client",
+			service.SettingKeyGoogleOAuthClientSecret: "google-secret",
+			service.SettingKeyGoogleOAuthRedirectURL:  "https://app.example/api/v1/auth/oauth/google/callback",
+		},
+	})
+	ctx := context.Background()
+
+	invitation, err := client.RedeemCode.Create().
+		SetCode("INVITE789").
+		SetType(service.RedeemTypeInvitation).
+		SetStatus(service.StatusUnused).
+		SetValue(0).
+		Save(ctx)
+	require.NoError(t, err)
+
+	startRecorder := httptest.NewRecorder()
+	startCtx, _ := gin.CreateTestContext(startRecorder)
+	startCtx.Request = httptest.NewRequest(http.MethodGet, "/api/v1/auth/oauth/google/start?invitation_code=INVITE789", nil)
+	handler.GoogleOAuthStart(startCtx)
+
+	require.Equal(t, http.StatusFound, startRecorder.Code)
+	invitationCookie := findCookie(startRecorder.Result().Cookies(), emailOAuthInvitationCookie)
+	require.NotNil(t, invitationCookie)
+	require.Equal(t, "INVITE789", decodeCookieValueForTest(t, invitationCookie.Value))
+
+	callbackRecorder := httptest.NewRecorder()
+	callbackCtx, _ := gin.CreateTestContext(callbackRecorder)
+	callbackReq := httptest.NewRequest(http.MethodGet, "/api/v1/auth/oauth/google/callback", nil)
+	callbackReq.AddCookie(invitationCookie)
+	callbackCtx.Request = callbackReq
+
+	handler.emailOAuthCallbackWithProfile(callbackCtx, "google", config.EmailOAuthProviderConfig{
+		FrontendRedirectURL: "/auth/oauth/callback",
+	}, "/auth/oauth/callback", "/dashboard", &emailOAuthProfile{
+		Subject:       "google-invited-user",
+		Email:         "invited-google@example.com",
+		EmailVerified: true,
+		Username:      "invited-google",
+	})
+
+	require.Equal(t, http.StatusFound, callbackRecorder.Code)
+	require.Contains(t, callbackRecorder.Header().Get("Location"), "access_token=")
+
+	user, err := client.User.Query().Where(dbuser.EmailEQ("invited-google@example.com")).Only(ctx)
+	require.NoError(t, err)
+	require.NotEmpty(t, user.PasswordHash)
+
+	storedInvitation, err := client.RedeemCode.Query().Where(redeemcode.IDEQ(invitation.ID)).Only(ctx)
+	require.NoError(t, err)
+	require.Equal(t, service.StatusUsed, storedInvitation.Status)
+	require.NotNil(t, storedInvitation.UsedBy)
+	require.Equal(t, user.ID, *storedInvitation.UsedBy)
+
+	sessionCount, err := client.PendingAuthSession.Query().Count(ctx)
+	require.NoError(t, err)
+	require.Zero(t, sessionCount)
+}
+
+func TestEmailOAuthCallbackRejectsGmailAliasCollision(t *testing.T) {
+	handler, client := newOAuthPendingFlowTestHandler(t, false)
+	ctx := context.Background()
+
+	_, err := client.User.Create().
+		SetEmail("alice@gmail.com").
+		SetUsername("alice").
+		SetPasswordHash("hash").
+		SetRole(service.RoleUser).
+		SetStatus(service.StatusActive).
+		Save(ctx)
+	require.NoError(t, err)
+
+	recorder := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(recorder)
+	c.Request = httptest.NewRequest(http.MethodGet, "/api/v1/auth/oauth/google/callback", nil)
+
+	handler.emailOAuthCallbackWithProfile(c, "google", config.EmailOAuthProviderConfig{
+		FrontendRedirectURL: "/auth/oauth/callback",
+	}, "/auth/oauth/callback", "/dashboard", &emailOAuthProfile{
+		Subject:       "google-alias-user",
+		Email:         "a.lice+bonus@gmail.com",
+		EmailVerified: true,
+		Username:      "alice-alias",
+	})
+
+	require.Equal(t, http.StatusFound, recorder.Code)
+	location := recorder.Header().Get("Location")
+	require.Contains(t, location, "error=EMAIL_EXISTS")
+	require.NotContains(t, location, "access_token=")
+
+	aliasCount, err := client.User.Query().Where(dbuser.EmailEQ("a.lice+bonus@gmail.com")).Count(ctx)
+	require.NoError(t, err)
+	require.Zero(t, aliasCount)
+}
+
+func TestEmailOAuthCallbackBlocksNewUserInBackendMode(t *testing.T) {
+	handler, client := newOAuthPendingFlowTestHandlerWithDependencies(t, oauthPendingFlowTestHandlerOptions{
+		settingValues: map[string]string{
+			service.SettingKeyBackendModeEnabled: "true",
+		},
+	})
+	ctx := context.Background()
+
+	recorder := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(recorder)
+	c.Request = httptest.NewRequest(http.MethodGet, "/api/v1/auth/oauth/google/callback", nil)
+
+	handler.emailOAuthCallbackWithProfile(c, "google", config.EmailOAuthProviderConfig{
+		FrontendRedirectURL: "/auth/oauth/callback",
+	}, "/auth/oauth/callback", "/dashboard", &emailOAuthProfile{
+		Subject:       "google-backend-blocked",
+		Email:         "blocked-backend@example.com",
+		EmailVerified: true,
+		Username:      "blocked-backend",
+	})
+
+	require.Equal(t, http.StatusFound, recorder.Code)
+	location := recorder.Header().Get("Location")
+	require.Contains(t, location, "error=login_blocked")
+	require.NotContains(t, location, "access_token=")
+
+	count, err := client.User.Query().Where(dbuser.EmailEQ("blocked-backend@example.com")).Count(ctx)
+	require.NoError(t, err)
+	require.Zero(t, count)
 }
 
 func TestEmailOAuthStartPreservesPromoCodeInPendingSession(t *testing.T) {
 	handler, client := newOAuthPendingFlowTestHandlerWithDependencies(t, oauthPendingFlowTestHandlerOptions{
+		invitationEnabled: true,
 		settingValues: map[string]string{
 			service.SettingKeyGitHubOAuthEnabled:      "true",
 			service.SettingKeyGitHubOAuthClientID:     "github-client",
@@ -275,7 +406,7 @@ func TestCompleteEmailOAuthRegistrationUsesAffiliateCodeFromPendingSession(t *te
 
 	recorder := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(recorder)
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/oauth/google/complete-registration", strings.NewReader(`{"password":"secret-123","invitation_code":"INVITE456","email":"tampered@example.com"}`))
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/oauth/google/complete-registration", strings.NewReader(`{"invitation_code":"INVITE456","email":"tampered@example.com"}`))
 	req.Header.Set("Content-Type", "application/json")
 	req.AddCookie(&http.Cookie{Name: oauthPendingSessionCookieName, Value: encodeCookieValue(session.SessionToken)})
 	req.AddCookie(&http.Cookie{Name: oauthPendingBrowserCookieName, Value: encodeCookieValue("browser-aff-key")})
@@ -287,7 +418,6 @@ func TestCompleteEmailOAuthRegistrationUsesAffiliateCodeFromPendingSession(t *te
 	user, err := client.User.Query().Where(dbuser.EmailEQ("pending-aff@example.com")).Only(ctx)
 	require.NoError(t, err)
 	require.NotEmpty(t, user.PasswordHash)
-	require.NotEqual(t, "secret-123", user.PasswordHash)
 	tamperedCount, err := client.User.Query().Where(dbuser.EmailEQ("tampered@example.com")).Count(ctx)
 	require.NoError(t, err)
 	require.Zero(t, tamperedCount)
@@ -298,26 +428,26 @@ func TestCompleteEmailOAuthRegistrationUsesAffiliateCodeFromPendingSession(t *te
 	require.Equal(t, user.ID, *storedInvitation.UsedBy)
 }
 
-func TestCompleteEmailOAuthRegistrationRequiresPassword(t *testing.T) {
+func TestCompleteEmailOAuthRegistrationGeneratesRandomPasswordWhenOmitted(t *testing.T) {
 	handler, client := newOAuthPendingFlowTestHandler(t, false)
 	ctx := context.Background()
 
 	session, err := client.PendingAuthSession.Create().
-		SetSessionToken("email-oauth-password-session-token").
+		SetSessionToken("email-oauth-passwordless-session-token").
 		SetIntent(oauthIntentLogin).
 		SetProviderType("github").
 		SetProviderKey("github").
-		SetProviderSubject("github-password-user").
-		SetResolvedEmail("password-required@example.com").
+		SetProviderSubject("github-passwordless-user").
+		SetResolvedEmail("passwordless@example.com").
 		SetRedirectTo("/dashboard").
-		SetBrowserSessionKey("browser-password-key").
+		SetBrowserSessionKey("browser-passwordless-key").
 		SetUpstreamIdentityClaims(map[string]any{
-			"email":            "password-required@example.com",
+			"email":            "passwordless@example.com",
 			"email_verified":   true,
-			"username":         "password-required",
+			"username":         "passwordless",
 			"provider":         "github",
 			"provider_key":     "github",
-			"provider_subject": "github-password-user",
+			"provider_subject": "github-passwordless-user",
 		}).
 		SetLocalFlowState(map[string]any{
 			"step":  oauthPendingChoiceStep,
@@ -332,13 +462,58 @@ func TestCompleteEmailOAuthRegistrationRequiresPassword(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/oauth/github/complete-registration", strings.NewReader(`{}`))
 	req.Header.Set("Content-Type", "application/json")
 	req.AddCookie(&http.Cookie{Name: oauthPendingSessionCookieName, Value: encodeCookieValue(session.SessionToken)})
-	req.AddCookie(&http.Cookie{Name: oauthPendingBrowserCookieName, Value: encodeCookieValue("browser-password-key")})
+	req.AddCookie(&http.Cookie{Name: oauthPendingBrowserCookieName, Value: encodeCookieValue("browser-passwordless-key")})
+	c.Request = req
+
+	handler.completeEmailOAuthRegistration(c, "github")
+
+	require.Equal(t, http.StatusOK, recorder.Code)
+	user, err := client.User.Query().Where(dbuser.EmailEQ("passwordless@example.com")).Only(ctx)
+	require.NoError(t, err)
+	require.NotEmpty(t, user.PasswordHash)
+}
+
+func TestCompleteEmailOAuthRegistrationRejectsShortExplicitPassword(t *testing.T) {
+	handler, client := newOAuthPendingFlowTestHandler(t, false)
+	ctx := context.Background()
+
+	session, err := client.PendingAuthSession.Create().
+		SetSessionToken("email-oauth-short-password-session-token").
+		SetIntent(oauthIntentLogin).
+		SetProviderType("github").
+		SetProviderKey("github").
+		SetProviderSubject("github-short-password-user").
+		SetResolvedEmail("short-password@example.com").
+		SetRedirectTo("/dashboard").
+		SetBrowserSessionKey("browser-short-password-key").
+		SetUpstreamIdentityClaims(map[string]any{
+			"email":            "short-password@example.com",
+			"email_verified":   true,
+			"username":         "short-password",
+			"provider":         "github",
+			"provider_key":     "github",
+			"provider_subject": "github-short-password-user",
+		}).
+		SetLocalFlowState(map[string]any{
+			"step":  oauthPendingChoiceStep,
+			"error": "registration_completion_required",
+		}).
+		SetExpiresAt(time.Now().UTC().Add(10 * time.Minute)).
+		Save(ctx)
+	require.NoError(t, err)
+
+	recorder := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(recorder)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/oauth/github/complete-registration", strings.NewReader(`{"password":"123"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.AddCookie(&http.Cookie{Name: oauthPendingSessionCookieName, Value: encodeCookieValue(session.SessionToken)})
+	req.AddCookie(&http.Cookie{Name: oauthPendingBrowserCookieName, Value: encodeCookieValue("browser-short-password-key")})
 	c.Request = req
 
 	handler.completeEmailOAuthRegistration(c, "github")
 
 	require.Equal(t, http.StatusBadRequest, recorder.Code)
-	userCount, err := client.User.Query().Where(dbuser.EmailEQ("password-required@example.com")).Count(ctx)
+	userCount, err := client.User.Query().Where(dbuser.EmailEQ("short-password@example.com")).Count(ctx)
 	require.NoError(t, err)
 	require.Zero(t, userCount)
 }

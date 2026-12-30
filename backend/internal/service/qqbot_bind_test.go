@@ -114,6 +114,7 @@ func TestQQBotCmdBindWithCode(t *testing.T) {
 		WithArgs("11111111", qqbotBindCodeHash("11111111", "ABCD2345"), now).
 		WillReturnRows(sqlmock.NewRows([]string{"user_id"}).AddRow(int64(7)))
 	mock.ExpectExec("INSERT INTO qqbot_bindings").WithArgs("11111111", "U1", int64(7), "group", now).WillReturnResult(sqlmock.NewResult(1, 1))
+	mock.ExpectExec("INSERT INTO qqbot_binding_history").WithArgs("11111111", "U1", "", "group", "G1", now, int64(7)).WillReturnResult(sqlmock.NewResult(1, 1))
 	mock.ExpectCommit()
 
 	r := s.HandleCommand(context.Background(), cfg, qqbotGroupMsg("/绑定 abcd-2345"))

@@ -65,8 +65,8 @@ func (r *affiliateRepository) GetConsumptionSettlementUpperBound(ctx context.Con
 }
 
 // SumInviteeBalanceConsumption 汇总 (afterID, upperID] 区间内、已绑定邀请人的用户
-// 的余额扣费（billing_type=0、actual_cost>0）。durationDays>0 时只计返利有效期内
-// （user_affiliates.created_at + durationDays 之前）的消费。
+// 的充值钱包实扣消费（billing_type=0，严格剔除赠金抵扣部分；未拆分旧日志回退 actual_cost）。
+// durationDays>0 时只计返利有效期内（user_affiliates.created_at + durationDays 之前）的消费。
 func (r *affiliateRepository) SumInviteeBalanceConsumption(ctx context.Context, afterID, upperID int64, durationDays int) ([]service.AffiliateInviteeConsumption, error) {
 	if upperID <= afterID {
 		return nil, nil
@@ -74,13 +74,13 @@ func (r *affiliateRepository) SumInviteeBalanceConsumption(ctx context.Context, 
 	client := clientFromContext(ctx, r.client)
 	rows, err := client.QueryContext(ctx, `
 SELECT ul.user_id,
-       SUM(ul.actual_cost)::double precision
+       SUM(CASE WHEN ul.gift_wallet_split_recorded THEN ul.balance_deducted ELSE ul.actual_cost END)::double precision
 FROM usage_logs ul
 JOIN user_affiliates ua ON ua.user_id = ul.user_id
 WHERE ul.id > $1
   AND ul.id <= $2
   AND ul.billing_type = $3
-  AND ul.actual_cost > 0
+  AND (CASE WHEN ul.gift_wallet_split_recorded THEN ul.balance_deducted ELSE ul.actual_cost END) > 0
   AND ua.inviter_id IS NOT NULL
   AND ($4 <= 0 OR ul.created_at <= ua.created_at + make_interval(days => $4))
 GROUP BY ul.user_id

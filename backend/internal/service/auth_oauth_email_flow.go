@@ -11,7 +11,6 @@ import (
 
 	dbent "github.com/Wei-Shaw/sub2api/ent"
 	"github.com/Wei-Shaw/sub2api/ent/redeemcode"
-	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 )
 
 func normalizeOAuthSignupSource(signupSource string) string {
@@ -215,9 +214,13 @@ func (s *AuthService) RegisterVerifiedOAuthEmailAccount(
 		return nil, nil, ErrEmailReserved
 	}
 	if strings.TrimSpace(password) == "" {
-		return nil, nil, infraerrors.BadRequest("PASSWORD_REQUIRED", "password is required")
+		randomPassword, err := randomHexString(32)
+		if err != nil {
+			return nil, nil, ErrServiceUnavailable
+		}
+		password = randomPassword
 	}
-	if _, err := s.validateOAuthRegistrationInvitation(ctx, invitationCode); err != nil {
+	if _, err := s.resolveRegistrationInvitation(ctx, invitationCode, "", ErrInvitationCodeRequired); err != nil {
 		return nil, nil, err
 	}
 

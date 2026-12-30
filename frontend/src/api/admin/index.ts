@@ -41,6 +41,7 @@ import accountInsightsAPI from './accountInsights'
 import profitAPI from './profit'
 import upstreamBalanceAPI from './upstreamBalance'
 import emailCampaignsAPI from './emailCampaigns'
+import adminGiftWalletAPI from './giftWallet'
 
 /**
  * Unified admin API object for convenient access
@@ -83,7 +84,8 @@ export const adminAPI = {
   accountInsights: accountInsightsAPI,
   profit: profitAPI,
   upstreamBalance: upstreamBalanceAPI,
-  emailCampaigns: emailCampaignsAPI
+  emailCampaigns: emailCampaignsAPI,
+  giftWallet: adminGiftWalletAPI
 }
 
 export {

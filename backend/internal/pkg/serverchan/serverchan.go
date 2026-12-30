@@ -1,6 +1,7 @@
 // Package serverchan sends push notifications through Server酱 (ServerChan).
 //
-// Two key formats are supported:
+// Supported SendKeys (case sensitive):
+//   - Max (scx-<uid>-...): POST https://<uid>.max.ft07.com/<key>.send
 //   - Turbo  (SendKey "SCT..."):       POST https://sctapi.ftqq.com/<key>.send
 //   - Server酱³ (SendKey "sctp<uid>t..."): POST https://<uid>.push.ft07.com/send/<key>.send
 package serverchan
@@ -25,17 +26,19 @@ const (
 )
 
 var (
+	maxKeyRe   = regexp.MustCompile(`^scx-([1-9][0-9]{0,19})-[A-Za-z0-9_.~-]+$`)
 	sc3KeyRe   = regexp.MustCompile(`^sctp(\d+)t[A-Za-z0-9_-]+$`)
 	turboKeyRe = regexp.MustCompile(`^SCT[A-Za-z0-9_-]+$`)
 
-	// ErrInvalidKey is returned for keys that match neither format.
+	// ErrInvalidKey is returned for keys that match no supported format.
 	ErrInvalidKey = errors.New("serverchan: invalid SendKey")
 )
 
-// ValidKey reports whether key looks like a Turbo or Server酱³ SendKey.
+// ValidKey reports whether key looks like a supported SendKey.
 func ValidKey(key string) bool {
 	key = strings.TrimSpace(key)
-	return len(key) <= 128 && (turboKeyRe.MatchString(key) || sc3KeyRe.MatchString(key))
+	_, err := EndpointURL(key)
+	return err == nil
 }
 
 // MaskKey hides the middle of a key for display and logs.
@@ -61,6 +64,12 @@ func New() *Client {
 // EndpointURL returns the send endpoint for key.
 func EndpointURL(key string) (string, error) {
 	key = strings.TrimSpace(key)
+	if m := maxKeyRe.FindStringSubmatch(key); m != nil {
+		return fmt.Sprintf("https://%s.max.ft07.com/%s.send", m[1], key), nil
+	}
+	if len(key) > 128 {
+		return "", ErrInvalidKey
+	}
 	if m := sc3KeyRe.FindStringSubmatch(key); m != nil {
 		return fmt.Sprintf("https://%s.push.ft07.com/send/%s.send", m[1], key), nil
 	}
@@ -97,12 +106,17 @@ func (c *Client) Send(ctx context.Context, key, title, desp string) error {
 		Code    *int   `json:"code"`
 		Message string `json:"message"`
 		Info    string `json:"info"`
+		Error   string `json:"error"`
 	}
 	_ = json.Unmarshal(raw, &out)
 	msg := strings.TrimSpace(out.Message)
 	if msg == "" {
 		msg = strings.TrimSpace(out.Info)
 	}
+	if msg == "" {
+		msg = out.Error
+	}
+	msg = strings.ReplaceAll(msg, key, "***")
 	if resp.StatusCode/100 != 2 {
 		if msg == "" {
 			msg = http.StatusText(resp.StatusCode)

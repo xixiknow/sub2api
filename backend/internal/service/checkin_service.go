@@ -24,7 +24,7 @@ var checkinZone = time.FixedZone("Asia/Shanghai", 8*60*60)
 type CheckinPrize struct {
 	MinCents    int     `json:"min_cents"`
 	MaxCents    int     `json:"max_cents"`
-	Probability float64 `json:"probability"` // percentage, all prizes sum to 100
+	Probability float64 `json:"probability"`     // percentage, all prizes sum to 100
 	Cents       int     `json:"cents,omitempty"` // fixed amount of version 1 snapshots, read only
 }
 
@@ -244,7 +244,8 @@ func readCheckinStatus(ctx context.Context, db checkinDB, userID int64, now time
 	var active int
 	var spend float64
 	var recharge bool
-	err = db.QueryRowContext(ctx, `SELECT COUNT(DISTINCT (created_at AT TIME ZONE 'Asia/Shanghai')::date), COALESCE(SUM(CASE WHEN billing_type=0 THEN actual_cost ELSE 0 END),0) FROM usage_logs WHERE user_id=$1 AND created_at >= $2 AND created_at <= $3 AND actual_cost>0`, userID, start, now).Scan(&active, &spend)
+	// 赠金调用计入 7 日调用活跃日（actual_cost > 0），但消费评分仅计充值钱包实扣金额。
+	err = db.QueryRowContext(ctx, `SELECT COUNT(DISTINCT (created_at AT TIME ZONE 'Asia/Shanghai')::date), COALESCE(SUM(CASE WHEN billing_type=0 THEN (CASE WHEN gift_wallet_split_recorded THEN balance_deducted ELSE actual_cost END) ELSE 0 END),0) FROM usage_logs WHERE user_id=$1 AND created_at >= $2 AND created_at <= $3 AND actual_cost>0`, userID, start, now).Scan(&active, &spend)
 	if err != nil {
 		return nil, err
 	}

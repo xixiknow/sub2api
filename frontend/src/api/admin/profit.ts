@@ -14,6 +14,7 @@ export interface ProfitQuery {
   account_id?: number
   platform?: string
   include_subscription?: boolean
+  exclude_gift?: boolean
 }
 
 export interface ProfitTotals {
@@ -24,12 +25,16 @@ export interface ProfitTotals {
   cost: number
   profit: number
   margin: number
+  gift_offset_cost?: number
+  gift_subsidy_cost?: number
 }
 
 export interface ProfitSummary extends ProfitTotals {
   subscription_consumption: number
   subscription_cost: number
   subscription_requests: number
+  gift_requests?: number
+  gift_deducted?: number
 }
 
 export interface ProfitBreakdownItem extends ProfitTotals {
