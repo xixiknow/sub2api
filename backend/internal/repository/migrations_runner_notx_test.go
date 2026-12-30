@@ -3,10 +3,13 @@ package repository
 import (
 	"context"
 	"database/sql"
+	"io/fs"
+	"strings"
 	"testing"
 	"testing/fstest"
 
 	sqlmock "github.com/DATA-DOG/go-sqlmock"
+	"github.com/Wei-Shaw/sub2api/migrations"
 	"github.com/stretchr/testify/require"
 )
 
@@ -15,6 +18,29 @@ func TestValidateMigrationExecutionMode(t *testing.T) {
 		nonTx, err := validateMigrationExecutionMode("001_add_idx.sql", "CREATE INDEX CONCURRENTLY idx_a ON t(a);")
 		require.False(t, nonTx)
 		require.Error(t, err)
+	})
+
+	t.Run("事务迁移仅在注释中提及concurrently不应误报", func(t *testing.T) {
+		nonTx, err := validateMigrationExecutionMode("001_comment_only.sql", "-- campaigns may run concurrently\nCREATE TABLE IF NOT EXISTS t(id BIGSERIAL PRIMARY KEY);")
+		require.False(t, nonTx)
+		require.NoError(t, err)
+	})
+
+	t.Run("所有内置SQL迁移均通过执行模式校验", func(t *testing.T) {
+		entries, err := fs.ReadDir(migrations.FS, ".")
+		require.NoError(t, err)
+		checked := 0
+		for _, entry := range entries {
+			if entry.IsDir() || !strings.HasSuffix(strings.ToLower(entry.Name()), ".sql") {
+				continue
+			}
+			raw, err := fs.ReadFile(migrations.FS, entry.Name())
+			require.NoError(t, err)
+			_, err = validateMigrationExecutionMode(entry.Name(), string(raw))
+			require.NoError(t, err, "migration %s failed execution mode validation", entry.Name())
+			checked++
+		}
+		require.Greater(t, checked, 0)
 	})
 
 	t.Run("notx迁移要求CREATE使用IF NOT EXISTS", func(t *testing.T) {

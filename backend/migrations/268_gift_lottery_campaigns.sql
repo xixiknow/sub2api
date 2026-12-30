@@ -1,7 +1,7 @@
 -- Phase 4: Occasional Lottery Campaigns (No-Threshold & Task-Threshold),
 -- Anti-Snipe Finite Prize Pool Stock, Reserved Task Chances, Captcha-Protected Idempotent Draws.
 
--- 1. Lottery campaigns (multiple no_threshold / task_threshold campaigns may run concurrently).
+-- 1. Lottery campaigns (multiple no_threshold / task_threshold campaigns may run in parallel).
 CREATE TABLE IF NOT EXISTS gift_lottery_campaigns (
     id BIGSERIAL PRIMARY KEY,
     campaign_key VARCHAR(64) NOT NULL UNIQUE,

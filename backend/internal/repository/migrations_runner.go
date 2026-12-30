@@ -507,7 +507,7 @@ func validateMigrationExecutionMode(name, content string) (bool, error) {
 	nonTx := strings.HasSuffix(normalizedName, nonTransactionalMigrationSuffix)
 
 	if !nonTx {
-		if strings.Contains(upperContent, "CONCURRENTLY") {
+		if strings.Contains(strings.ToUpper(stripSQLLineComment(content)), "CONCURRENTLY") {
 			return false, errors.New("CONCURRENTLY statements must be placed in *_notx.sql migrations")
 		}
 		return false, nil
