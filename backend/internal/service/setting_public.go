@@ -516,6 +516,7 @@ func (s *SettingService) GetPublicSettings(ctx context.Context) (*PublicSettings
 
 		RiskControlEnabled: settings[SettingKeyRiskControlEnabled] == "true",
 		GiftWalletEnabled:  parseGiftWalletEnabledSetting(settings[SettingKeyGiftWalletConfig], s.cfg),
+		HasActiveLottery:   parseGiftWalletEnabledSetting(settings[SettingKeyGiftWalletConfig], s.cfg) && s.hasActiveLottery(ctx),
 
 		AllowUserViewErrorRequests: settings[SettingKeyAllowUserViewErrorRequests] == "true",
 	}, nil
@@ -802,6 +803,7 @@ type PublicSettingsInjectionPayload struct {
 	AffiliateEnabled                bool `json:"affiliate_enabled"`
 	CheckinEnabled                  bool `json:"checkin_enabled"`
 	GiftWalletEnabled               bool `json:"gift_wallet_enabled"`
+	HasActiveLottery                bool `json:"has_active_lottery"`
 	ImageWorkbenchEnabled           bool `json:"image_workbench_enabled"`
 	ContactPageEnabled              bool `json:"contact_page_enabled"`
 	RiskControlEnabled              bool `json:"risk_control_enabled"`
@@ -895,6 +897,7 @@ func (s *SettingService) GetPublicSettingsForInjection(ctx context.Context) (any
 		AffiliateEnabled:                     settings.AffiliateEnabled,
 		CheckinEnabled:                       settings.CheckinEnabled,
 		GiftWalletEnabled:                    settings.GiftWalletEnabled,
+		HasActiveLottery:                     settings.HasActiveLottery,
 		ImageWorkbenchEnabled:                settings.ImageWorkbenchEnabled,
 		ContactPageEnabled:                   settings.ContactPageEnabled,
 		RiskControlEnabled:                   settings.RiskControlEnabled,

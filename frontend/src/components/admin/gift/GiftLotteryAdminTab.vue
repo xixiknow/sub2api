@@ -485,6 +485,7 @@ async function saveLottery() {
     appStore.showSuccess(t('giftWallet.lottery.saved'))
     modalOpen.value = false
     await loadLotteries(page.value)
+    void appStore.fetchPublicSettings(true)
   } catch (err) {
     appStore.showError(extractApiErrorMessage(err, t('common.unknownError')))
   } finally {
@@ -497,6 +498,7 @@ async function changeStatus(id: number, status: string) {
     await adminAPI.giftWallet.setLotteryStatus(id, status)
     appStore.showSuccess(t('giftWallet.lottery.statusUpdated'))
     await loadLotteries(page.value)
+    void appStore.fetchPublicSettings(true)
   } catch (err) {
     appStore.showError(extractApiErrorMessage(err, t('common.unknownError')))
   }

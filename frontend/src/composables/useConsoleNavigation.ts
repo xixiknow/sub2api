@@ -52,11 +52,13 @@ export function useConsoleNavigation() {
       ] },
       { id: 'billing', label: t('userConsole.billing'), pages: [
         { path: '/purchase', label: t('userConsole.wallet'), visible: full },
+        { path: '/gift-wallet', label: t('giftWallet.title'), visible: full && enabled(FeatureFlags.giftWallet) },
         { path: '/subscriptions', label: t('nav.mySubscriptions'), visible: full && enabled(FeatureFlags.subscription) },
         { path: '/purchase/activity', label: t('userConsole.records'), visible: full },
       ] },
       { id: 'benefits', label: t('userConsole.benefits'), pages: [
         { path: '/checkin', label: t('checkin.title'), visible: full && enabled(FeatureFlags.checkin) },
+        { path: '/lottery', label: t('nav.lottery'), visible: full && enabled(FeatureFlags.giftWallet) && enabled(FeatureFlags.activeLottery) },
         { path: '/affiliate', label: t('nav.affiliate'), visible: full && enabled(FeatureFlags.affiliate) },
         { path: '/rewards/history', label: t('userConsole.rewardsHistory'), visible: full && (enabled(FeatureFlags.checkin) || enabled(FeatureFlags.affiliate)) },
       ] },

@@ -250,3 +250,35 @@ func TestGiftWalletService_PreflightAndOverdraftAndSimpleMode(t *testing.T) {
 	_, err = simpleSvc.EvaluatePreflight(ctx, 1, 0, 0, eligibleGroup, false)
 	require.ErrorIs(t, err, ErrInsufficientBalance)
 }
+
+func TestGiftWalletService_UpdateConfigNotifiesHook(t *testing.T) {
+	ctx := context.Background()
+	settingRepo := &stubGiftSettingRepo{}
+	svc := NewGiftWalletService(&stubGiftWalletRepo{}, settingRepo, nil, nil, nil, &config.Config{RunMode: config.RunModeStandard})
+
+	called := 0
+	svc.SetOnConfigUpdated(func() {
+		called++
+	})
+
+	// Invalid config must NOT trigger onConfigUpdated
+	_, err := svc.UpdateConfig(ctx, GiftWalletConfig{
+		Enabled:           true,
+		DefaultMultiplier: -1,
+	})
+	require.ErrorIs(t, err, ErrGiftWalletInvalidConfig)
+	require.Equal(t, 0, called)
+
+	// Valid config persists and triggers onConfigUpdated (e.g. HTMLCache invalidation)
+	resp, err := svc.UpdateConfig(ctx, GiftWalletConfig{
+		Enabled:           true,
+		GrantEnabled:      true,
+		ConsumeEnabled:    true,
+		DefaultMultiplier: 2,
+		MaxOverdraftUSD:   2,
+	})
+	require.NoError(t, err)
+	require.True(t, resp.Config.Enabled)
+	require.Equal(t, 1, called)
+	require.True(t, svc.IsEnabled(ctx))
+}

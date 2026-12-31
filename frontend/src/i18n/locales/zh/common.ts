@@ -189,6 +189,7 @@ export default {
     profit: '盈利运营',
     giftWallet: '赠送钱包',
     giftCampaigns: '活动管理',
+    marketingCampaigns: '营销活动',
     campaignRisk: '活动风控',
     lottery: '活动抽奖',
     upstreamBalance: '上游余额',

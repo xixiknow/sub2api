@@ -338,6 +338,23 @@ func TestGiftActivationService_OldUserCutoffAndWhitelist(t *testing.T) {
 	rec, err := svc.RedeemQQGroupActivation(context.Background(), "11111111", qqbot.SceneGroup, "OFFICIAL_G1", "U1", "UNION1", code.Code)
 	require.NoError(t, err)
 	require.Equal(t, GiftActivationStatusApproved, rec.Status)
+
+	// 6. Private-bot mode (empty WhitelistedGroups): UpdateConfig succeeds without
+	// whitelist entries, accepts any group chat, and still rejects private DMs.
+	savedCfg, err := svc.UpdateConfig(context.Background(), CampaignActivationConfig{
+		Enabled:                  true,
+		CampaignStartAt:          &startAt,
+		RequireQQGroupActivation: true,
+		WhitelistedGroups:        nil,
+		ActivationWindowHours:    72,
+	})
+	require.NoError(t, err)
+	require.Empty(t, savedCfg.WhitelistedGroups)
+	_, err = svc.RedeemQQGroupActivation(context.Background(), "11111111", qqbot.SceneC2C, "", "U2", "", code.Code)
+	require.ErrorIs(t, err, ErrGiftActivationGroupOnly)
+	rec2, err := svc.RedeemQQGroupActivation(context.Background(), "11111111", qqbot.SceneGroup, "ANY_OWNER_GROUP", "U2", "UNION2", code.Code)
+	require.NoError(t, err)
+	require.Equal(t, GiftActivationStatusApproved, rec2.Status)
 }
 
 func TestQQBotService_AppIDChangeGuardAndCmdActivate(t *testing.T) {

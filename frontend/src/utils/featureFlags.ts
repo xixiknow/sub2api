@@ -124,6 +124,11 @@ export const FeatureFlags = {
     mode: 'opt-in',
     label: 'Gift Wallet',
   }),
+  activeLottery: defineFlag({
+    key: 'has_active_lottery',
+    mode: 'opt-in',
+    label: 'Active Lottery',
+  }),
   payment: defineFlag({
     key: 'payment_enabled',
     mode: 'opt-out',

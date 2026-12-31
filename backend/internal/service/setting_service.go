@@ -165,6 +165,7 @@ type SettingService struct {
 
 	channelMonitorRuntimeListenersMu sync.Mutex
 	channelMonitorRuntimeListeners   []func()
+	activeLotteryChecker             func(ctx context.Context) bool
 }
 
 // DefaultPlatformQuotaSetting 单 platform 三档限额（nil = 沿用上层；0 = 显式禁用；>0 = 上限）
@@ -392,6 +393,30 @@ func (s *SettingService) GetAllSettings(ctx context.Context) (*SystemSettings, e
 // This is used for cache invalidation (e.g., HTML cache in frontend server)
 func (s *SettingService) SetOnUpdateCallback(callback func()) {
 	s.onUpdate = callback
+}
+
+// NotifySettingsUpdated triggers the registered onUpdate callback (for example,
+// invalidating the embedded HTMLCache when another service updates a key exposed
+// in PublicSettings / PublicSettingsInjectionPayload).
+func (s *SettingService) NotifySettingsUpdated() {
+	if s != nil && s.onUpdate != nil {
+		s.onUpdate()
+	}
+}
+
+// SetActiveLotteryChecker registers a lightweight check used by GetPublicSettings
+// to report whether at least one lottery campaign is currently active.
+func (s *SettingService) SetActiveLotteryChecker(fn func(ctx context.Context) bool) {
+	if s != nil {
+		s.activeLotteryChecker = fn
+	}
+}
+
+func (s *SettingService) hasActiveLottery(ctx context.Context) bool {
+	if s == nil || s.activeLotteryChecker == nil {
+		return false
+	}
+	return s.activeLotteryChecker(ctx)
 }
 
 // SubscribeChannelMonitorRuntime registers a listener that is invoked after

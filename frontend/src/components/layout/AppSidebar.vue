@@ -812,6 +812,8 @@ const purchaseNavLabel = computed(() => {
 const flagAffiliate = makeSidebarFlag(FeatureFlags.affiliate)
 const flagCheckin = makeSidebarFlag(FeatureFlags.checkin)
 const flagGiftWallet = makeSidebarFlag(FeatureFlags.giftWallet)
+const flagActiveLottery = makeSidebarFlag(FeatureFlags.activeLottery)
+const flagLotteryVisible = () => flagGiftWallet() && flagActiveLottery()
 const flagImageWorkbench = makeSidebarFlag(FeatureFlags.imageWorkbench)
 const flagContactPage = makeSidebarFlag(FeatureFlags.contactPage)
 const flagRiskControl = makeSidebarFlag(FeatureFlags.riskControl)
@@ -838,8 +840,9 @@ function buildPersonalNavItems(): NavItem[] {
     ...channelNavItems(),
     { path: '/subscriptions', label: t('nav.mySubscriptions'), icon: CreditCardIcon, hideInSimpleMode: true, featureFlag: flagSubscription },
     { path: '/purchase', label: purchaseNavLabel.value, icon: RechargeSubscriptionIcon, hideInSimpleMode: true },
+    { path: '/gift-wallet', label: t('giftWallet.title'), icon: GiftIcon, hideInSimpleMode: true, featureFlag: flagGiftWallet },
     { path: '/checkin', label: t('checkin.title'), icon: GiftIcon, hideInSimpleMode: true, featureFlag: flagCheckin },
-    { path: '/lottery', label: t('nav.lottery'), icon: GiftIcon, hideInSimpleMode: true, featureFlag: flagGiftWallet },
+    { path: '/lottery', label: t('nav.lottery'), icon: GiftIcon, hideInSimpleMode: true, featureFlag: flagLotteryVisible },
     { path: '/affiliate', label: t('nav.affiliate'), icon: UsersIcon, hideInSimpleMode: true, featureFlag: flagAffiliate },
     { path: '/profile', label: t('nav.profile'), icon: UserIcon },
     { path: '/contact', label: t('contact.title'), icon: ChatIcon, featureFlag: flagContactPage },
@@ -951,11 +954,9 @@ const adminNavItems = computed((): NavItem[] => {
     },
     { path: '/admin/redeem', label: t('nav.redeemCodes'), icon: TicketIcon, section: 'commerce', hideInSimpleMode: true },
     { path: '/admin/promo-codes', label: t('nav.promoCodes'), icon: GiftIcon, section: 'commerce', hideInSimpleMode: true },
-    { path: '/admin/gift-wallet', label: t('nav.giftWallet'), icon: GiftIcon, section: 'commerce', hideInSimpleMode: true },
 
     // 4. 运营与增长
-    { path: '/admin/gift-campaigns', label: t('nav.giftCampaigns'), icon: GiftIcon, section: 'growth', hideInSimpleMode: true },
-    { path: '/admin/campaign-risk', label: t('nav.campaignRisk'), icon: ShieldIcon, section: 'growth', hideInSimpleMode: true },
+    { path: '/admin/gift-campaigns', label: t('nav.marketingCampaigns'), icon: GiftIcon, section: 'growth', hideInSimpleMode: true, featureFlag: flagGiftWallet },
     {
       path: '/admin/affiliates',
       label: t('nav.affiliateManagement'),

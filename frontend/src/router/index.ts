@@ -373,6 +373,12 @@ const routes: RouteRecordRaw[] = [
     meta: { requiresAuth: true, requiresAdmin: false, title: 'Account activity', titleKey: 'userConsole.records' }
   },
   {
+    path: '/gift-wallet',
+    name: 'GiftWallet',
+    component: () => import('@/views/user/GiftWalletView.vue'),
+    meta: { requiresAuth: true, requiresAdmin: false, title: 'Gift Wallet', titleKey: 'giftWallet.title' }
+  },
+  {
     path: '/recharge-card',
     name: 'RechargeCard',
     redirect: { path: '/purchase', query: { tab: 'card' } },
@@ -724,14 +730,7 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/admin/gift-wallet',
     name: 'AdminGiftWallet',
-    component: () => import('@/views/admin/GiftWalletView.vue'),
-    meta: {
-      requiresAuth: true,
-      requiresAdmin: true,
-      title: 'Gift Wallet Management',
-      titleKey: 'giftWallet.adminTitle',
-      descriptionKey: 'giftWallet.adminDescription'
-    }
+    redirect: { path: '/admin/settings', query: { tab: 'features' } }
   },
   {
     path: '/admin/gift-campaigns',
@@ -740,22 +739,15 @@ const routes: RouteRecordRaw[] = [
     meta: {
       requiresAuth: true,
       requiresAdmin: true,
-      title: 'Gift Campaigns & Analytics',
-      titleKey: 'giftWallet.campaigns.title',
-      descriptionKey: 'giftWallet.campaigns.description'
+      title: 'Marketing Campaigns',
+      titleKey: 'giftWallet.workspace.title',
+      descriptionKey: 'giftWallet.workspace.description'
     }
   },
   {
     path: '/admin/campaign-risk',
     name: 'AdminCampaignRisk',
-    component: () => import('@/views/admin/CampaignRiskView.vue'),
-    meta: {
-      requiresAuth: true,
-      requiresAdmin: true,
-      title: 'Campaign Risk & QQ Activation',
-      titleKey: 'giftWallet.campaignRisk.title',
-      descriptionKey: 'giftWallet.campaignRisk.description'
-    }
+    redirect: { path: '/admin/gift-campaigns', query: { tab: 'pending' } }
   },
   {
     path: '/admin/settings',
@@ -1153,6 +1145,7 @@ router.beforeEach(async (to, _from, next) => {
       '/admin/campaign-risk',
       '/checkin',
       '/lottery',
+      '/gift-wallet',
       '/rewards/history',
       '/subscriptions',
       '/purchase',

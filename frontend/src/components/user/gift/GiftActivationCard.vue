@@ -66,9 +66,9 @@
           <p class="text-xs font-semibold text-gray-900 dark:text-white">
             {{ t('giftWallet.activation.step1Title') }}
           </p>
-          <div class="mt-2 space-y-1.5">
+          <div v-if="status?.whitelisted_groups?.length" class="mt-2 space-y-1.5">
             <div
-              v-for="group in status!.whitelisted_groups"
+              v-for="group in status.whitelisted_groups"
               :key="group.group_number + group.name"
               class="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-gray-50 px-2.5 py-1.5 text-xs dark:bg-dark-800"
             >
@@ -89,6 +89,9 @@
               </a>
             </div>
           </div>
+          <p v-else class="mt-2 text-xs leading-5 text-gray-600 dark:text-dark-300">
+            {{ t('giftWallet.activation.step1FallbackHint') }}
+          </p>
         </div>
 
         <!-- Step 2 -->

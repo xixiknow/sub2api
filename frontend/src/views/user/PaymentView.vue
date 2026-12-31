@@ -23,6 +23,21 @@
                 ${{ user?.balance?.toFixed(2) || '0.00' }}
               </p>
             </div>
+            <div v-if="giftWalletEnabled" class="h-8 w-px bg-gray-200 dark:bg-dark-700 hidden sm:block" />
+            <router-link
+              v-if="giftWalletEnabled"
+              to="/gift-wallet"
+              data-testid="payment-gift-balance"
+              class="group block"
+            >
+              <p class="text-xs font-medium text-gray-400 dark:text-dark-400">
+                {{ t('giftWallet.balanceLabel') }}
+                <span class="ml-1 text-[11px] text-amber-600 dark:text-amber-400">({{ t('giftWallet.eligibleOnlyHint') }})</span>
+              </p>
+              <p class="mt-0.5 font-mono text-lg font-bold text-amber-600 group-hover:underline dark:text-amber-400">
+                ${{ Number(user?.gift_balance || 0).toFixed(2) }}
+              </p>
+            </router-link>
             <div v-if="user?.concurrency !== undefined" class="h-8 w-px bg-gray-200 dark:bg-dark-700 hidden sm:block" />
             <div v-if="user?.concurrency !== undefined">
               <p class="text-xs font-medium text-gray-400 dark:text-dark-400">{{ t('redeem.concurrency') }}</p>
@@ -645,6 +660,7 @@ const renderedBonusNotice = computed(() => {
 
 // 支付功能开关、充值卡网配置与订阅功能开关
 const paymentEnabled = computed(() => resolveFeatureFlag(appStore.cachedPublicSettings, FeatureFlags.payment))
+const giftWalletEnabled = computed(() => authStore.isSimpleMode !== true && resolveFeatureFlag(appStore.cachedPublicSettings, FeatureFlags.giftWallet))
 const rechargeCard = computed(() => resolveRechargeCard(appStore.cachedPublicSettings))
 const subscriptionEnabled = computed(() => resolveFeatureFlag(appStore.cachedPublicSettings, FeatureFlags.subscription))
 const hasRechargeTab = computed(() => paymentEnabled.value && !checkout.value.balance_disabled)

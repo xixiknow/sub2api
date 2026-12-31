@@ -189,6 +189,7 @@ export default {
     profit: 'Profit',
     giftWallet: 'Gift Wallet',
     giftCampaigns: 'Gift Campaigns',
+    marketingCampaigns: 'Campaigns',
     campaignRisk: 'Campaign Risk',
     lottery: 'Lucky Draw',
     upstreamBalance: 'Upstream Balance',

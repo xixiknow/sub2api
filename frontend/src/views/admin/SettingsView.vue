@@ -7710,6 +7710,8 @@
 
         <QQBotSettingsCard />
 
+        <GiftWalletSettingsCard v-if="activeTab === 'features'" />
+
         <!-- Affiliate (邀请返利) feature card -->
         <div class="card">
           <div class="border-b border-gray-100 px-6 py-4 dark:border-dark-700">
@@ -9304,6 +9306,7 @@ import GroupBadge from "@/components/common/GroupBadge.vue";
 import GroupOptionItem from "@/components/common/GroupOptionItem.vue";
 import Toggle from "@/components/common/Toggle.vue";
 import QQBotSettingsCard from "@/components/admin/settings/QQBotSettingsCard.vue";
+import GiftWalletSettingsCard from "@/components/admin/settings/GiftWalletSettingsCard.vue";
 import ProxySelector from "@/components/common/ProxySelector.vue";
 import ImageUpload from "@/components/common/ImageUpload.vue";
 import BackupSettings from "@/views/admin/BackupView.vue";
@@ -9379,7 +9382,25 @@ type SettingsTab =
   | "payment"
   | "email"
   | "backup";
-const activeTab = ref<SettingsTab>("general");
+const validSettingsTabs = new Set<SettingsTab>([
+  "general",
+  "agreement",
+  "features",
+  "security",
+  "users",
+  "gateway",
+  "payment",
+  "email",
+  "backup",
+]);
+function resolveInitialSettingsTab(): SettingsTab {
+  if (typeof window === "undefined") return "general";
+  const raw = new URLSearchParams(window.location.search).get("tab");
+  return raw && validSettingsTabs.has(raw as SettingsTab)
+    ? (raw as SettingsTab)
+    : "general";
+}
+const activeTab = ref<SettingsTab>(resolveInitialSettingsTab());
 const settingsTabs = [
   { key: "general" as SettingsTab, icon: "home" as const },
   { key: "agreement" as SettingsTab, icon: "document" as const },

@@ -388,6 +388,7 @@ export interface PublicSettings {
   affiliate_enabled: boolean
   checkin_enabled: boolean
   gift_wallet_enabled?: boolean
+  has_active_lottery?: boolean
   image_workbench_enabled: boolean
   contact_page_enabled: boolean
   allow_user_view_error_requests?: boolean

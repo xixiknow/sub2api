@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
-	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/pagination"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/qqbot"
@@ -178,9 +177,6 @@ func (s *GiftActivationService) UpdateConfig(ctx context.Context, input Campaign
 	if input.Enabled && input.CampaignStartAt == nil {
 		now := s.now().UTC()
 		input.CampaignStartAt = &now
-	}
-	if input.Enabled && input.RequireQQGroupActivation && len(input.ActiveWhitelistedGroups()) == 0 {
-		return nil, infraerrors.BadRequest("GIFT_ACTIVATION_INVALID_CONFIG", "启用 QQ 群激活前，请至少配置 1 个启用的官方活动群白名单")
 	}
 	raw, err := json.Marshal(input)
 	if err != nil {

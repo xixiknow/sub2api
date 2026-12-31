@@ -383,6 +383,8 @@ export const useAppStore = defineStore('app', () => {
         service_quota_enabled: false,
         affiliate_enabled: false,
         checkin_enabled: false,
+        gift_wallet_enabled: false,
+        has_active_lottery: false,
         image_workbench_enabled: false,
         contact_page_enabled: false,
         allow_user_view_error_requests: false,

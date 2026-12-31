@@ -1086,9 +1086,9 @@ var ProviderSet = wire.NewSet(
 	NewChannelMonitorRequestTemplateService,
 	ProvideUserPlatformQuotaUsageFlusher,
 	NewTGShopService,
-	NewGiftWalletService,
+	ProvideGiftWalletService,
 	NewGiftCampaignService,
-	NewGiftLotteryService,
+	ProvideGiftLotteryService,
 	ProvideGiftActivationService,
 	NewRegistrationTelemetryService,
 	NewUsageBillingLaneCombiner,
@@ -1098,6 +1098,42 @@ var ProviderSet = wire.NewSet(
 // ProvideUsageBillingRepository 以按用户合并结算的通道作为各服务使用的计费仓储。
 func ProvideUsageBillingRepository(lanes *UsageBillingLaneCombiner) UsageBillingRepository {
 	return lanes
+}
+
+// ProvideGiftWalletService wires GiftWalletService so config updates also invalidate
+// SettingService's public-settings HTML injection cache immediately.
+func ProvideGiftWalletService(
+	repo GiftWalletRepository,
+	settingRepo SettingRepository,
+	groupRepo GroupRepository,
+	userRepo UserRepository,
+	cache GiftWalletBalanceCache,
+	cfg *config.Config,
+	settingService *SettingService,
+) *GiftWalletService {
+	svc := NewGiftWalletService(repo, settingRepo, groupRepo, userRepo, cache, cfg)
+	if settingService != nil {
+		svc.SetOnConfigUpdated(settingService.NotifySettingsUpdated)
+	}
+	return svc
+}
+
+// ProvideGiftLotteryService wires GiftLotteryService with SettingService so
+// public settings dynamically report whether any lottery campaign is active
+// and invalidate HTMLCache immediately on lottery changes.
+func ProvideGiftLotteryService(
+	repo GiftLotteryRepository,
+	giftWalletService *GiftWalletService,
+	authService *AuthService,
+	cfg *config.Config,
+	settingService *SettingService,
+) *GiftLotteryService {
+	svc := NewGiftLotteryService(repo, giftWalletService, authService, cfg)
+	if settingService != nil {
+		settingService.SetActiveLotteryChecker(svc.HasActiveLottery)
+		svc.SetOnLotteryChanged(settingService.NotifySettingsUpdated)
+	}
+	return svc
 }
 
 // ProvideGiftActivationService wires Phase 2 activation with Phase 3 campaign settlement & signup hooks

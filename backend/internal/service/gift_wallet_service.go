@@ -110,10 +110,22 @@ type GiftWalletService struct {
 	cache       GiftWalletBalanceCache
 	cfg         *config.Config
 
-	mu          sync.RWMutex
-	cachedCfg   *GiftWalletConfig
-	cachedUntil time.Time
-	now         func() time.Time
+	mu              sync.RWMutex
+	cachedCfg       *GiftWalletConfig
+	cachedUntil     time.Time
+	now             func() time.Time
+	onConfigUpdated func()
+}
+
+// SetOnConfigUpdated registers a hook called after gift_wallet_config is persisted
+// (e.g. to invalidate embedded HTMLCache / public settings injection).
+func (s *GiftWalletService) SetOnConfigUpdated(fn func()) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	s.onConfigUpdated = fn
+	s.mu.Unlock()
 }
 
 func NewGiftWalletService(
@@ -278,6 +290,12 @@ func (s *GiftWalletService) UpdateConfig(ctx context.Context, in GiftWalletConfi
 		return nil, err
 	}
 	s.invalidateConfigCache()
+	s.mu.RLock()
+	onUpdated := s.onConfigUpdated
+	s.mu.RUnlock()
+	if onUpdated != nil {
+		onUpdated()
+	}
 	return s.GetAdminConfig(ctx)
 }
 

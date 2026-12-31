@@ -741,6 +741,16 @@
                 {{ t('admin.users.balanceHistory') }}
               </button>
 
+              <!-- Gift Wallet (only when enabled) -->
+              <button
+                v-if="giftWalletEnabled"
+                @click="handleGiftWallet(user); closeActionMenu()"
+                class="flex w-full items-center gap-2 px-4 py-2 text-sm text-amber-700 hover:bg-amber-50 dark:text-amber-300 dark:hover:bg-amber-950/30"
+              >
+                <Icon name="gift" size="sm" class="text-amber-500" :stroke-width="2" />
+                {{ t('giftWallet.title') }}
+              </button>
+
               <div class="my-1 border-t border-gray-100 dark:border-dark-700"></div>
 
               <!-- Delete (not for admin) -->
@@ -785,7 +795,14 @@
     <UserApiKeysModal :show="showApiKeysModal" :user="viewingUser" @close="closeApiKeysModal" />
     <UserAllowedGroupsModal :show="showAllowedGroupsModal" :user="allowedGroupsUser" @close="closeAllowedGroupsModal" @success="loadUsers" />
     <UserBalanceModal :show="showBalanceModal" :user="balanceUser" :operation="balanceOperation" @close="closeBalanceModal" @success="loadUsers" />
-    <UserBalanceHistoryModal :show="showBalanceHistoryModal" :user="balanceHistoryUser" @close="closeBalanceHistoryModal" @deposit="handleDepositFromHistory" @withdraw="handleWithdrawFromHistory" />
+    <UserBalanceHistoryModal
+      :show="showBalanceHistoryModal"
+      :user="balanceHistoryUser"
+      :initial-tab="balanceHistoryInitialTab"
+      @close="closeBalanceHistoryModal"
+      @deposit="handleDepositFromHistory"
+      @withdraw="handleWithdrawFromHistory"
+    />
     <GroupReplaceModal :show="showGroupReplaceModal" :user="groupReplaceUser" :old-group="groupReplaceOldGroup" :all-groups="allGroups" @close="closeGroupReplaceModal" @success="loadUsers" />
     <UserAttributesConfigModal :show="showAttributesModal" @close="handleAttributesModalClose" />
   </AppLayout>
@@ -830,6 +847,7 @@ import UserAllowedGroupsModal from '@/components/admin/user/UserAllowedGroupsMod
 import UserBalanceModal from '@/components/admin/user/UserBalanceModal.vue'
 import UserBalanceHistoryModal from '@/components/admin/user/UserBalanceHistoryModal.vue'
 import GroupReplaceModal from '@/components/admin/user/GroupReplaceModal.vue'
+import { FeatureFlags, resolveFeatureFlag } from '@/utils/featureFlags'
 
 const appStore = useAppStore()
 
@@ -1522,6 +1540,8 @@ const balanceOperation = ref<'add' | 'subtract'>('add')
 // Balance History modal state
 const showBalanceHistoryModal = ref(false)
 const balanceHistoryUser = ref<AdminUser | null>(null)
+const balanceHistoryInitialTab = ref<'balance' | 'gift'>('balance')
+const giftWalletEnabled = computed(() => resolveFeatureFlag(appStore.cachedPublicSettings, FeatureFlags.giftWallet))
 
 // 计算剩余天数
 const getDaysRemaining = (expiresAt: string): number => {
@@ -1824,6 +1844,13 @@ const closeBalanceModal = () => {
 }
 
 const handleBalanceHistory = (user: AdminUser) => {
+  balanceHistoryInitialTab.value = 'balance'
+  balanceHistoryUser.value = user
+  showBalanceHistoryModal.value = true
+}
+
+const handleGiftWallet = (user: AdminUser) => {
+  balanceHistoryInitialTab.value = 'gift'
   balanceHistoryUser.value = user
   showBalanceHistoryModal.value = true
 }

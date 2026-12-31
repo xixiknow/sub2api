@@ -47,6 +47,38 @@
         </div>
       </div>
 
+      <!-- Recharge Wallet / Gift Wallet tab switcher (only when gift wallet is enabled) -->
+      <div
+        v-if="giftWalletEnabled"
+        class="inline-flex rounded-lg bg-gray-100 p-1 dark:bg-dark-800"
+      >
+        <button
+          type="button"
+          class="rounded-md px-3 py-1.5 text-xs font-medium transition-colors"
+          :class="activeWalletTab === 'balance' ? 'bg-white text-gray-900 shadow-sm dark:bg-dark-700 dark:text-white' : 'text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white'"
+          @click="activeWalletTab = 'balance'"
+        >
+          {{ t('giftWallet.paymentSource.recharge') }}
+        </button>
+        <button
+          type="button"
+          class="rounded-md px-3 py-1.5 text-xs font-medium transition-colors"
+          :class="activeWalletTab === 'gift' ? 'bg-white text-amber-700 shadow-sm dark:bg-dark-700 dark:text-amber-300' : 'text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white'"
+          @click="activeWalletTab = 'gift'"
+        >
+          {{ t('giftWallet.title') }}
+        </button>
+      </div>
+
+      <!-- Gift Wallet Tab -->
+      <UserGiftWalletSection
+        v-if="giftWalletEnabled && activeWalletTab === 'gift'"
+        :user="user"
+        :hide-actions="hideActions"
+      />
+
+      <!-- Recharge Balance Tab -->
+      <template v-else>
       <!-- Type filter + Action buttons -->
       <div class="flex items-center gap-3">
         <Select
@@ -167,6 +199,7 @@
           {{ t('pagination.next') }}
         </button>
       </div>
+      </template>
     </div>
   </BaseDialog>
 </template>
@@ -177,13 +210,19 @@ import { useI18n } from 'vue-i18n'
 import { adminAPI, type BalanceHistoryItem } from '@/api/admin'
 import { formatDateTime } from '@/utils/format'
 import type { AdminUser } from '@/types'
+import { useAppStore } from '@/stores/app'
+import { FeatureFlags, resolveFeatureFlag } from '@/utils/featureFlags'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import Select from '@/components/common/Select.vue'
 import Icon from '@/components/icons/Icon.vue'
+import UserGiftWalletSection from './UserGiftWalletSection.vue'
 
-const props = defineProps<{ show: boolean; user: AdminUser | null; hideActions?: boolean }>()
+const props = defineProps<{ show: boolean; user: AdminUser | null; hideActions?: boolean; initialTab?: 'balance' | 'gift' }>()
 const emit = defineEmits(['close', 'deposit', 'withdraw'])
 const { t } = useI18n()
+const appStore = useAppStore()
+const giftWalletEnabled = computed(() => resolveFeatureFlag(appStore.cachedPublicSettings, FeatureFlags.giftWallet))
+const activeWalletTab = ref<'balance' | 'gift'>('balance')
 
 const history = ref<BalanceHistoryItem[]>([])
 const loading = ref(false)
@@ -214,6 +253,7 @@ const typeOptions = computed(() => [
 watch(() => props.show, (v) => {
   requestVersion++
   if (v && props.user) {
+    activeWalletTab.value = props.initialTab === 'gift' && giftWalletEnabled.value ? 'gift' : 'balance'
     typeFilter.value = ''
     loadHistory(1)
   }

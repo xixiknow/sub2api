@@ -28,6 +28,7 @@ type GiftLotteryRepository interface {
 	ListDraws(ctx context.Context, lotteryID *int64, userID *int64, params pagination.PaginationParams) ([]GiftLotteryDrawRecord, *pagination.PaginationResult, error)
 
 	// User-facing lottery views, task evaluation, chance reservation, and atomic draw:
+	HasActiveLottery(ctx context.Context, now time.Time) (bool, error)
 	ListVisibleLotteriesForUser(ctx context.Context, userID int64, now time.Time) ([]GiftLotteryCampaign, error)
 	GetUserLotteryCounters(ctx context.Context, lottery *GiftLotteryCampaign, userID int64, now time.Time) (drawsUsedInPeriod, availChances, claimedTotal int, err error)
 	EvaluateTaskProgress(ctx context.Context, lottery *GiftLotteryCampaign, userID int64, now time.Time) (currentValue float64, err error)
@@ -44,6 +45,38 @@ type GiftLotteryService struct {
 	cfg               *config.Config
 	now               func() time.Time
 	randInt           func(n int64) (int64, error)
+	onLotteryChanged  func()
+}
+
+// SetOnLotteryChanged registers a callback invoked after any lottery campaign
+// creation, update, or status transition (e.g. to invalidate HTMLCache so the
+// user-facing "active lottery" flag reflects changes immediately).
+func (s *GiftLotteryService) SetOnLotteryChanged(fn func()) {
+	if s != nil {
+		s.onLotteryChanged = fn
+	}
+}
+
+func (s *GiftLotteryService) notifyLotteryChanged() {
+	if s != nil && s.onLotteryChanged != nil {
+		s.onLotteryChanged()
+	}
+}
+
+// HasActiveLottery reports whether at least one lottery campaign is currently
+// active within its [starts_at, ends_at) window.
+func (s *GiftLotteryService) HasActiveLottery(ctx context.Context) bool {
+	if s == nil || s.isSimpleMode() || s.repo == nil {
+		return false
+	}
+	if s.giftWalletService != nil && !s.giftWalletService.IsEnabled(ctx) {
+		return false
+	}
+	ok, err := s.repo.HasActiveLottery(ctx, s.now().UTC())
+	if err != nil {
+		return false
+	}
+	return ok
 }
 
 func NewGiftLotteryService(
@@ -159,7 +192,12 @@ func (s *GiftLotteryService) CreateLottery(ctx context.Context, operatorID int64
 	if err := c.Validate(true); err != nil {
 		return nil, err
 	}
-	return s.repo.CreateLottery(ctx, c, operatorID, s.now().UTC())
+	created, err := s.repo.CreateLottery(ctx, c, operatorID, s.now().UTC())
+	if err != nil {
+		return nil, err
+	}
+	s.notifyLotteryChanged()
+	return created, nil
 }
 
 func (s *GiftLotteryService) UpdateLottery(ctx context.Context, id, operatorID int64, in GiftLotteryUpsertInput) (*GiftLotteryCampaign, error) {
@@ -228,7 +266,12 @@ func (s *GiftLotteryService) UpdateLottery(ctx context.Context, id, operatorID i
 	if err := updated.Validate(replacePrizes); err != nil {
 		return nil, err
 	}
-	return s.repo.UpdateLottery(ctx, &updated, replacePrizes, operatorID, now)
+	saved, err := s.repo.UpdateLottery(ctx, &updated, replacePrizes, operatorID, now)
+	if err != nil {
+		return nil, err
+	}
+	s.notifyLotteryChanged()
+	return saved, nil
 }
 
 func (s *GiftLotteryService) SetLotteryStatus(ctx context.Context, id, operatorID int64, status string) (*GiftLotteryCampaign, error) {
@@ -244,7 +287,12 @@ func (s *GiftLotteryService) SetLotteryStatus(ctx context.Context, id, operatorI
 	default:
 		return nil, ErrGiftLotteryInvalidConfig.WithMetadata(map[string]string{"field": "status"})
 	}
-	return s.repo.SetLotteryStatus(ctx, id, status, operatorID, s.now().UTC())
+	updated, err := s.repo.SetLotteryStatus(ctx, id, status, operatorID, s.now().UTC())
+	if err != nil {
+		return nil, err
+	}
+	s.notifyLotteryChanged()
+	return updated, nil
 }
 
 func (s *GiftLotteryService) ListAdminDraws(ctx context.Context, lotteryID *int64, userID *int64, params pagination.PaginationParams) ([]GiftLotteryDrawRecord, *pagination.PaginationResult, error) {

@@ -58,7 +58,7 @@ var (
 	ErrGiftActivationNotFound            = infraerrors.NotFound("GIFT_ACTIVATION_NOT_FOUND", "激活记录不存在")
 	ErrGiftActivationNoteRequired        = infraerrors.BadRequest("GIFT_ACTIVATION_NOTE_REQUIRED", "请填写操作理由")
 	ErrGiftActivationInvalidConfig       = infraerrors.BadRequest("GIFT_ACTIVATION_INVALID_CONFIG", "活动风控与激活配置无效")
-	ErrQQBotAppIDChangeRequiresPause     = infraerrors.Conflict("QQBOT_APPID_CHANGE_REQUIRES_PAUSE", "更换 QQ 机器人 AppID 会导致历史 QQ 去重失效，请先在「活动风控」暂停新人活动后再修改 AppID")
+	ErrQQBotAppIDChangeRequiresPause     = infraerrors.Conflict("QQBOT_APPID_CHANGE_REQUIRES_PAUSE", "更换 QQ 机器人 AppID 会导致历史 QQ 去重失效，请先在「营销活动」暂停新人活动后再修改 AppID")
 )
 
 type QQWhitelistGroup struct {
@@ -175,6 +175,12 @@ func (c CampaignActivationConfig) IsGroupWhitelisted(groupOpenID string) bool {
 	target := strings.TrimSpace(groupOpenID)
 	if target == "" {
 		return false
+	}
+	// Private-bot default: when no explicit whitelist is configured, any group
+	// receiving bot events is treated as an official owner-controlled group
+	// (DMs / non-group scenes are still rejected upstream).
+	if len(c.WhitelistedGroups) == 0 {
+		return true
 	}
 	for _, g := range c.WhitelistedGroups {
 		if g.Active && strings.TrimSpace(g.GroupOpenID) == target {

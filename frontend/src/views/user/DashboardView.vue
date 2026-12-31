@@ -10,7 +10,6 @@
         :gift-wallet-enabled="giftWalletEnabled"
         :is-simple="authStore.isSimpleMode"
       />
-      <GiftActivationCard v-if="giftWalletEnabled" />
       <div v-else-if="!statsFailed" class="metric-grid" :class="{ 'metric-grid-compact': authStore.isSimpleMode }" role="status" :aria-label="t('common.loading')">
         <div v-for="n in (authStore.isSimpleMode ? 3 : 4)" :key="n" class="metric h-28 motion-safe:animate-pulse" />
       </div>
@@ -18,6 +17,8 @@
         {{ t('userConsole.loadError') }}
         <button type="button" class="btn btn-secondary" :disabled="loading" @click="loadStats">{{ t('common.refresh') }}</button>
       </div>
+
+      <GiftActivationCard v-if="giftWalletEnabled" />
 
       <UserDashboardCharts
         v-model:startDate="startDate"

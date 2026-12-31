@@ -42,6 +42,9 @@ func (r *stubGiftLotteryRepo) SetLotteryStatus(_ context.Context, _ int64, _ str
 func (r *stubGiftLotteryRepo) ListDraws(_ context.Context, _ *int64, _ *int64, _ pagination.PaginationParams) ([]GiftLotteryDrawRecord, *pagination.PaginationResult, error) {
 	return nil, &pagination.PaginationResult{}, nil
 }
+func (r *stubGiftLotteryRepo) HasActiveLottery(_ context.Context, _ time.Time) (bool, error) {
+	return len(r.visible) > 0, nil
+}
 func (r *stubGiftLotteryRepo) ListVisibleLotteriesForUser(_ context.Context, _ int64, _ time.Time) ([]GiftLotteryCampaign, error) {
 	return r.visible, nil
 }

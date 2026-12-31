@@ -1,5 +1,5 @@
 <template>
-  <div v-if="overview" class="metric-grid" :class="{ 'metric-grid-compact': isSimple }">
+  <div v-if="overview" class="metric-grid" :class="{ 'metric-grid-compact': isSimple, 'metric-grid-5': !isSimple && giftWalletEnabled }">
     <!-- Balance -->
     <router-link
       v-if="!isSimple"
@@ -26,7 +26,7 @@
     <router-link
       v-if="!isSimple && giftWalletEnabled"
       data-testid="dashboard-gift-wallet-card"
-      to="/purchase/activity"
+      to="/gift-wallet"
       class="metric outline-none transition-shadow focus-visible:ring-2 focus-visible:ring-amber-300 dark:focus-visible:ring-amber-800"
     >
       <div class="flex items-center gap-3">

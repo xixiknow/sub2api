@@ -1,31 +1,84 @@
 <template>
   <AppLayout>
-    <div class="space-y-6">
-      <!-- Tabs -->
-      <div class="flex flex-wrap items-center gap-2 border-b border-gray-200 pb-3 dark:border-dark-700">
-        <button
-          v-for="tab in tabs"
-          :key="tab.key"
-          type="button"
-          class="rounded-lg px-4 py-2 text-sm font-medium transition-colors"
-          :class="
-            activeTab === tab.key
-              ? 'bg-primary-600 text-white'
-              : 'bg-white text-gray-600 hover:bg-gray-100 dark:bg-dark-800 dark:text-gray-300 dark:hover:bg-dark-700'
-          "
-          @click="switchTab(tab.key)"
-        >
-          {{ tab.label }}
-        </button>
+    <div class="space-y-5">
+      <!-- Top Bar: 3 Focused Tabs + Compact Utility Controls -->
+      <div class="flex flex-wrap items-center justify-between gap-3 border-b border-gray-200 pb-3 dark:border-dark-700">
+        <div class="flex flex-wrap items-center gap-2">
+          <button
+            v-for="tab in tabs"
+            :key="tab.key"
+            type="button"
+            class="inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-sm font-medium transition-colors"
+            :class="
+              activeTab === tab.key
+                ? 'bg-primary-600 text-white'
+                : 'bg-white text-gray-600 hover:bg-gray-100 dark:bg-dark-800 dark:text-gray-300 dark:hover:bg-dark-700'
+            "
+            @click="switchTab(tab.key)"
+          >
+            <span>{{ tab.label }}</span>
+            <span
+              v-if="tab.key === 'pending' && pendingBadgeCount > 0"
+              class="rounded-full px-1.5 py-0.5 text-[11px] font-semibold"
+              :class="activeTab === 'pending' ? 'bg-white/20 text-white' : 'bg-amber-100 text-amber-800 dark:bg-amber-900/50 dark:text-amber-200'"
+            >
+              {{ pendingBadgeCount }}
+            </span>
+          </button>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            class="btn btn-secondary btn-sm inline-flex items-center gap-1.5"
+            @click="activationRulesOpen = true"
+          >
+            <span
+              class="h-2 w-2 rounded-full"
+              :class="activationEnabled ? 'bg-emerald-500' : 'bg-gray-400'"
+            />
+            {{ t('giftWallet.workspace.activationRulesBtn') }}
+          </button>
+          <button
+            type="button"
+            class="btn btn-secondary btn-sm"
+            @click="globalReviewOpen = true"
+          >
+            {{ t('giftWallet.workspace.globalReviewBtn') }}
+          </button>
+          <router-link
+            to="/admin/settings?tab=features"
+            class="btn btn-secondary btn-sm inline-flex items-center gap-1"
+          >
+            {{ t('giftWallet.workspace.walletSettingsLink') }}
+            <span aria-hidden="true">→</span>
+          </router-link>
+        </div>
       </div>
 
-      <!-- Tab 1: Campaign Management -->
-      <div v-if="activeTab === 'manage'" class="space-y-4">
+      <!-- Tab 1: Campaigns (Register/Invite + Occasional Lotteries) -->
+      <div v-if="activeTab === 'campaigns'" class="space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-3">
-          <p class="text-xs text-gray-500 dark:text-dark-400">
-            {{ t('giftWallet.campaigns.messages.singleActiveHint') }}
-          </p>
-          <div class="flex items-center gap-2">
+          <div class="inline-flex rounded-lg bg-gray-100 p-1 dark:bg-dark-800">
+            <button
+              type="button"
+              class="rounded-md px-3 py-1.5 text-xs font-medium transition-colors"
+              :class="campaignSubTab === 'main' ? 'bg-white text-gray-900 shadow-sm dark:bg-dark-700 dark:text-white' : 'text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white'"
+              @click="campaignSubTab = 'main'"
+            >
+              {{ t('giftWallet.workspace.subRegisterInvite') }}
+            </button>
+            <button
+              type="button"
+              class="rounded-md px-3 py-1.5 text-xs font-medium transition-colors"
+              :class="campaignSubTab === 'lotteries' ? 'bg-white text-gray-900 shadow-sm dark:bg-dark-700 dark:text-white' : 'text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white'"
+              @click="campaignSubTab = 'lotteries'"
+            >
+              {{ t('giftWallet.workspace.subLotteries') }}
+            </button>
+          </div>
+
+          <div v-if="campaignSubTab === 'main'" class="flex items-center gap-2">
             <select v-model="statusFilter" class="input w-36 text-sm" @change="loadCampaigns(1)">
               <option value="">{{ t('common.all') }}</option>
               <option value="active">{{ t('giftWallet.campaigns.status.active') }}</option>
@@ -39,342 +92,306 @@
           </div>
         </div>
 
-        <div class="card p-5">
-          <div class="overflow-x-auto">
-            <table class="min-w-full text-sm">
-              <thead>
-                <tr class="border-b border-gray-200 text-left text-xs text-gray-500 dark:border-dark-700 dark:text-dark-400">
-                  <th class="px-3 py-2">ID / Key</th>
-                  <th class="px-3 py-2">{{ t('giftWallet.campaigns.fields.name') }}</th>
-                  <th class="px-3 py-2">{{ t('giftWallet.admin.columns.status') }}</th>
-                  <th class="px-3 py-2">Bonus ($Base / +$Invitee / +$Inviter)</th>
-                  <th class="px-3 py-2">Budget / Daily Cap</th>
-                  <th class="px-3 py-2">Granted / Reserved</th>
-                  <th class="px-3 py-2 text-right">{{ t('giftWallet.admin.columns.actions') }}</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-if="campaignsLoading">
-                  <td colspan="7" class="py-8 text-center"><LoadingSpinner /></td>
-                </tr>
-                <tr v-else-if="!campaigns.length">
-                  <td colspan="7" class="py-8 text-center text-gray-500">{{ t('common.noData') }}</td>
-                </tr>
-                <tr
-                  v-for="c in campaigns"
-                  v-else
-                  :key="c.id"
-                  class="border-b border-gray-100 dark:border-dark-700"
-                >
-                  <td class="px-3 py-2 font-mono text-xs">
-                    <div>#{{ c.id }}</div>
-                    <div class="text-gray-400">{{ c.campaign_key }}</div>
-                  </td>
-                  <td class="px-3 py-2">
-                    <div class="font-medium text-gray-900 dark:text-white">{{ c.name }}</div>
-                    <div class="text-xs text-gray-400">
-                      {{ formatTime(c.starts_at) }} ~ {{ c.ends_at ? formatTime(c.ends_at) : t('giftWallet.campaigns.unlimited') }}
-                    </div>
-                  </td>
-                  <td class="px-3 py-2">
-                    <span class="rounded-full px-2.5 py-0.5 text-xs font-medium" :class="campaignStatusClass(c.status)">
-                      {{ formatCampaignStatus(c.status) }}
-                    </span>
-                  </td>
-                  <td class="px-3 py-2 font-mono text-xs">
-                    ${{ fmt(c.register_bonus_usd) }}
-                    <span v-if="c.invite_reward_enabled" class="text-emerald-600 dark:text-emerald-400">
-                      / +${{ fmt(c.invitee_bonus_usd) }} / +${{ fmt(c.inviter_bonus_usd) }}
-                    </span>
-                    <span v-else class="text-gray-400"> (invite off)</span>
-                    <div class="text-[11px] text-gray-400">{{ c.validity_days }}d</div>
-                  </td>
-                  <td class="px-3 py-2 font-mono text-xs text-gray-600 dark:text-gray-300">
-                    <div>Total: {{ c.total_budget_usd ? `$${fmt(c.total_budget_usd)}` : t('giftWallet.campaigns.unlimited') }}</div>
-                    <div>Daily: {{ c.daily_grant_cap_usd ? `$${fmt(c.daily_grant_cap_usd)}` : t('giftWallet.campaigns.unlimited') }}</div>
-                    <div>
-                      Inviter: {{ c.inviter_daily_cap || t('giftWallet.campaigns.unlimited') }} /
-                      {{ c.inviter_total_cap || t('giftWallet.campaigns.unlimited') }}
-                    </div>
-                  </td>
-                  <td class="px-3 py-2 font-mono text-xs">
-                    <div class="text-emerald-600 dark:text-emerald-400">${{ fmt(c.granted_total_usd) }}</div>
-                    <div class="text-amber-600 dark:text-amber-400">${{ fmt(c.reserved_total_usd) }}</div>
-                  </td>
-                  <td class="px-3 py-2 text-right">
-                    <div class="flex flex-wrap justify-end gap-1.5">
-                      <button
-                        v-if="c.status === 'draft' || c.status === 'paused'"
-                        type="button"
-                        class="btn btn-primary btn-sm text-xs"
-                        @click="openStatusModal(c, 'active')"
-                      >
-                        {{ t('giftWallet.campaigns.actions.activate') }}
-                      </button>
-                      <button
-                        v-if="c.status === 'active'"
-                        type="button"
-                        class="btn btn-secondary btn-sm text-xs"
-                        @click="openStatusModal(c, 'paused')"
-                      >
-                        {{ t('giftWallet.campaigns.actions.pause') }}
-                      </button>
-                      <button
-                        v-if="c.status === 'active' || c.status === 'paused'"
-                        type="button"
-                        class="btn btn-secondary btn-sm text-xs text-red-600 dark:text-red-400"
-                        @click="openStatusModal(c, 'ended')"
-                      >
-                        {{ t('giftWallet.campaigns.actions.end') }}
-                      </button>
-                      <button type="button" class="btn btn-secondary btn-sm text-xs" @click="openEditModal(c)">
-                        {{ t('common.edit') }}
-                      </button>
-                      <button type="button" class="btn btn-secondary btn-sm text-xs" @click="openAuditModal(c.id)">
-                        {{ t('giftWallet.campaigns.actions.audit') }}
-                      </button>
-                      <button type="button" class="btn btn-secondary btn-sm text-xs" @click="jumpToAnalytics(c.id)">
-                        {{ t('giftWallet.campaigns.actions.report') }}
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-          <Pagination
-            v-if="campaignsTotal > 0"
-            :total="campaignsTotal"
-            :page="campaignsPage"
-            :page-size="campaignsPageSize"
-            @update:page="loadCampaigns"
-            @update:page-size="(s) => { campaignsPageSize = s; loadCampaigns(1) }"
-          />
-        </div>
-      </div>
-
-      <!-- Tab 2: Core Campaign Analytics & Cost Monitoring -->
-      <div v-else-if="activeTab === 'analytics'" class="space-y-5">
-        <div class="card flex flex-wrap items-end gap-3 p-4">
-          <div class="min-w-[220px]">
-            <label class="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-300">
-              {{ t('giftWallet.campaigns.analytics.selectCampaign') }}
-            </label>
-            <select v-model.number="selectedCampaignId" class="input w-full text-sm" @change="loadReport">
-              <option v-for="c in campaigns" :key="c.id" :value="c.id">
-                #{{ c.id }} {{ c.name }} ({{ formatCampaignStatus(c.status) }})
-              </option>
-            </select>
-          </div>
-          <div>
-            <label class="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-300">
-              {{ t('giftWallet.campaigns.analytics.startDate') }}
-            </label>
-            <input v-model="reportStartDate" type="date" class="input text-sm" />
-          </div>
-          <div>
-            <label class="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-300">
-              {{ t('giftWallet.campaigns.analytics.endDate') }}
-            </label>
-            <input v-model="reportEndDate" type="date" class="input text-sm" />
-          </div>
-          <button type="button" class="btn btn-primary btn-sm" :disabled="reportLoading || !selectedCampaignId" @click="loadReport">
-            {{ t('common.refresh') }}
-          </button>
-        </div>
-
-        <div v-if="reportLoading" class="flex justify-center py-12"><LoadingSpinner /></div>
-        <template v-else-if="report">
-          <!-- Non-blocking Daily Alert Banners -->
-          <div
-            v-if="report.daily_grant_alert_triggered"
-            class="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200"
-          >
-            {{
-              t('giftWallet.campaigns.analytics.dailyGrantAlertBanner', {
-                today: fmt(report.today_granted_usd),
-                threshold: fmt(report.campaign.daily_grant_alert_usd ?? 0)
-              })
-            }}
-          </div>
-          <div
-            v-if="report.daily_consume_alert_triggered"
-            class="rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-xs font-medium text-red-900 dark:border-red-700 dark:bg-red-950/40 dark:text-red-200"
-          >
-            {{
-              t('giftWallet.campaigns.analytics.dailyConsumeAlertBanner', {
-                today: fmt(report.today_consumed_gift_usd),
-                threshold: fmt(report.campaign.daily_consume_alert_usd ?? 0)
-              })
-            }}
-          </div>
-
-          <!-- Lifecycle Identity Reconciliation -->
-          <div class="card space-y-4 p-5">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <h3 class="text-sm font-semibold text-gray-900 dark:text-white">
-                {{ t('giftWallet.campaigns.analytics.lifecycleTitle') }}
-              </h3>
-              <span
-                class="rounded-full px-2.5 py-0.5 text-xs font-semibold"
-                :class="
-                  report.identity_balanced
-                    ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300'
-                    : 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300'
-                "
-              >
-                {{
-                  report.identity_balanced
-                    ? t('giftWallet.campaigns.analytics.balanced')
-                    : t('giftWallet.campaigns.analytics.unbalanced', { diff: fmt(report.identity_diff_usd) })
-                }}
-              </span>
-            </div>
-            <div class="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
-              <div class="rounded-xl bg-gray-50 p-3 dark:bg-dark-900">
-                <div class="text-xs text-gray-500">{{ t('giftWallet.campaigns.analytics.granted') }}</div>
-                <div class="mt-1 font-mono text-lg font-bold text-gray-900 dark:text-white">${{ fmt(report.granted_usd) }}</div>
-                <div class="mt-0.5 text-[11px] text-gray-400">
-                  reg ${{ fmt(report.register_granted_usd) }} · inv ${{ fmt(report.invite_granted_usd) }}
-                </div>
-              </div>
-              <div class="rounded-xl bg-gray-50 p-3 dark:bg-dark-900">
-                <div class="text-xs text-gray-500">{{ t('giftWallet.campaigns.analytics.consumed') }}</div>
-                <div class="mt-1 font-mono text-lg font-bold text-primary-600 dark:text-primary-400">${{ fmt(report.consumed_usd) }}</div>
-              </div>
-              <div class="rounded-xl bg-gray-50 p-3 dark:bg-dark-900">
-                <div class="text-xs text-gray-500">{{ t('giftWallet.campaigns.analytics.expired') }}</div>
-                <div class="mt-1 font-mono text-lg font-bold text-gray-600 dark:text-gray-300">${{ fmt(report.expired_usd) }}</div>
-              </div>
-              <div class="rounded-xl bg-gray-50 p-3 dark:bg-dark-900">
-                <div class="text-xs text-gray-500">{{ t('giftWallet.campaigns.analytics.reversed') }}</div>
-                <div class="mt-1 font-mono text-lg font-bold text-red-600 dark:text-red-400">${{ fmt(report.reversed_usd) }}</div>
-              </div>
-              <div class="rounded-xl bg-gray-50 p-3 dark:bg-dark-900">
-                <div class="text-xs text-gray-500">{{ t('giftWallet.campaigns.analytics.activeRemaining') }}</div>
-                <div class="mt-1 font-mono text-lg font-bold text-emerald-600 dark:text-emerald-400">${{ fmt(report.active_remaining_usd) }}</div>
-              </div>
-              <div class="rounded-xl border border-amber-200 bg-amber-50/50 p-3 dark:border-amber-800/50 dark:bg-amber-950/20">
-                <div class="text-xs text-amber-800 dark:text-amber-300">{{ t('giftWallet.campaigns.analytics.reserved') }}</div>
-                <div class="mt-1 font-mono text-lg font-bold text-amber-700 dark:text-amber-300">${{ fmt(report.reserved_usd) }}</div>
-              </div>
-            </div>
-          </div>
-
-          <!-- Dual Time Perspective & Source-Isolated Manual Comparison -->
-          <div class="grid gap-4 lg:grid-cols-2">
-            <div class="card space-y-3 p-5">
-              <h4 class="text-sm font-semibold text-gray-900 dark:text-white">
-                {{ t('giftWallet.campaigns.analytics.grantDateCard') }}
-              </h4>
-              <div class="grid grid-cols-2 gap-3 text-sm">
-                <div class="rounded-lg bg-gray-50 p-3 dark:bg-dark-900">
-                  <div class="text-xs text-gray-500">{{ t('giftWallet.campaigns.analytics.grantWindowFace') }}</div>
-                  <div class="mt-1 font-mono text-base font-semibold">${{ fmt(report.grant_window_face_usd) }}</div>
-                </div>
-                <div class="rounded-lg bg-gray-50 p-3 dark:bg-dark-900">
-                  <div class="text-xs text-gray-500">{{ t('giftWallet.campaigns.analytics.todayGranted') }}</div>
-                  <div class="mt-1 font-mono text-base font-semibold">${{ fmt(report.today_granted_usd) }}</div>
-                </div>
-              </div>
-            </div>
-
-            <div class="card space-y-3 p-5">
-              <h4 class="text-sm font-semibold text-gray-900 dark:text-white">
-                {{ t('giftWallet.campaigns.analytics.consumeDateCard') }}
-              </h4>
-              <div class="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
-                <div class="rounded-lg bg-gray-50 p-3 dark:bg-dark-900">
-                  <div class="text-xs text-gray-500">{{ t('giftWallet.campaigns.analytics.consumeGiftDeducted') }}</div>
-                  <div class="mt-1 font-mono text-base font-semibold">${{ fmt(report.consume_window_gift_deducted_usd) }}</div>
-                </div>
-                <div class="rounded-lg bg-gray-50 p-3 dark:bg-dark-900">
-                  <div class="text-xs text-gray-500">{{ t('giftWallet.campaigns.analytics.consumeGiftOffset') }}</div>
-                  <div class="mt-1 font-mono text-base font-semibold">${{ fmt(report.consume_window_gift_offset_usd) }}</div>
-                </div>
-                <div class="rounded-lg bg-red-50/70 p-3 dark:bg-red-950/30">
-                  <div class="text-xs text-red-700 dark:text-red-300">{{ t('giftWallet.campaigns.analytics.consumeUpstreamCost') }}</div>
-                  <div class="mt-1 font-mono text-base font-semibold text-red-700 dark:text-red-300">
-                    ${{ fmt4(report.consume_window_upstream_cost_usd) }}
-                  </div>
-                </div>
-                <div class="rounded-lg bg-gray-50 p-3 dark:bg-dark-900">
-                  <div class="text-xs text-gray-500">{{ t('giftWallet.campaigns.analytics.consumeRequests') }}</div>
-                  <div class="mt-1 font-mono text-base font-semibold">{{ report.consume_window_requests }}</div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- Source Isolation: admin_manual -->
-          <div class="card space-y-3 border-dashed p-4">
-            <h4 class="text-xs font-semibold text-gray-600 dark:text-gray-300">
-              {{ t('giftWallet.campaigns.analytics.manualIsolationTitle') }}
-            </h4>
-            <div class="grid gap-3 sm:grid-cols-3 text-sm">
-              <div>
-                <span class="text-xs text-gray-500">{{ t('giftWallet.campaigns.analytics.manualGranted') }}:</span>
-                <span class="ml-2 font-mono font-semibold">${{ fmt(report.manual_granted_usd) }}</span>
-              </div>
-              <div>
-                <span class="text-xs text-gray-500">{{ t('giftWallet.campaigns.analytics.manualConsumed') }}:</span>
-                <span class="ml-2 font-mono font-semibold">${{ fmt(report.manual_consumed_usd) }}</span>
-              </div>
-              <div>
-                <span class="text-xs text-gray-500">{{ t('giftWallet.campaigns.analytics.manualRemaining') }}:</span>
-                <span class="ml-2 font-mono font-semibold">${{ fmt(report.manual_active_remaining_usd) }}</span>
-              </div>
-            </div>
-          </div>
-
-          <!-- Funnel & Conversion -->
-          <div class="card space-y-3 p-5">
-            <h4 class="text-sm font-semibold text-gray-900 dark:text-white">
-              {{ t('giftWallet.campaigns.analytics.funnelTitle') }}
-            </h4>
-            <div class="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
-              <div class="rounded-xl bg-gray-50 p-3 dark:bg-dark-900">
-                <div class="text-xs text-gray-500">{{ t('giftWallet.campaigns.analytics.qualified') }}</div>
-                <div class="mt-1 font-mono text-lg font-bold">{{ report.qualified_newcomers }}</div>
-              </div>
-              <div class="rounded-xl bg-gray-50 p-3 dark:bg-dark-900">
-                <div class="text-xs text-gray-500">{{ t('giftWallet.campaigns.analytics.activated') }}</div>
-                <div class="mt-1 font-mono text-lg font-bold">{{ report.activated_count }}</div>
-              </div>
-              <div class="rounded-xl bg-gray-50 p-3 dark:bg-dark-900">
-                <div class="text-xs text-gray-500">{{ t('giftWallet.campaigns.analytics.approved') }}</div>
-                <div class="mt-1 font-mono text-lg font-bold text-emerald-600 dark:text-emerald-400">{{ report.approved_count }}</div>
-              </div>
-              <div class="rounded-xl bg-gray-50 p-3 dark:bg-dark-900">
-                <div class="text-xs text-gray-500">{{ t('giftWallet.campaigns.analytics.invitedApproved') }}</div>
-                <div class="mt-1 font-mono text-lg font-bold">{{ report.invited_approved_count }}</div>
-              </div>
-              <div class="rounded-xl bg-gray-50 p-3 dark:bg-dark-900">
-                <div class="text-xs text-gray-500">{{ t('giftWallet.campaigns.analytics.firstCall') }}</div>
-                <div class="mt-1 font-mono text-lg font-bold">
-                  {{ report.first_call_users }}
-                  <span class="text-xs font-normal text-gray-400">({{ (report.first_call_rate * 100).toFixed(1) }}%)</span>
-                </div>
-              </div>
-              <div class="rounded-xl bg-gray-50 p-3 dark:bg-dark-900">
-                <div class="text-xs text-gray-500">{{ t('giftWallet.campaigns.analytics.paidConverted') }}</div>
-                <div class="mt-1 font-mono text-lg font-bold text-primary-600 dark:text-primary-400">
-                  {{ report.paid_converted_users }}
-                  <span class="text-xs font-normal text-gray-400">({{ (report.paid_conversion_rate * 100).toFixed(1) }}%)</span>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- Daily Trend Table -->
-          <div class="card space-y-3 p-5">
-            <h4 class="text-sm font-semibold text-gray-900 dark:text-white">
-              {{ t('giftWallet.campaigns.analytics.dailyTrendTitle') }}
-            </h4>
+        <!-- Register & Invite Campaigns -->
+        <div v-if="campaignSubTab === 'main'" class="space-y-3">
+          <p class="text-xs text-gray-500 dark:text-dark-400">
+            {{ t('giftWallet.campaigns.messages.singleActiveHint') }}
+          </p>
+          <div class="card p-5">
             <div class="overflow-x-auto">
               <table class="min-w-full text-sm">
                 <thead>
                   <tr class="border-b border-gray-200 text-left text-xs text-gray-500 dark:border-dark-700 dark:text-dark-400">
+                    <th class="px-3 py-2">ID / Key</th>
+                    <th class="px-3 py-2">{{ t('giftWallet.campaigns.fields.name') }}</th>
+                    <th class="px-3 py-2">{{ t('giftWallet.admin.columns.status') }}</th>
+                    <th class="px-3 py-2">Bonus ($Base / +$Invitee / +$Inviter)</th>
+                    <th class="px-3 py-2">Budget / Daily Cap</th>
+                    <th class="px-3 py-2">Granted / Reserved</th>
+                    <th class="px-3 py-2 text-right">{{ t('giftWallet.admin.columns.actions') }}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-if="campaignsLoading">
+                    <td colspan="7" class="py-8 text-center"><LoadingSpinner /></td>
+                  </tr>
+                  <tr v-else-if="!campaigns.length">
+                    <td colspan="7" class="py-8 text-center text-gray-500">{{ t('common.noData') }}</td>
+                  </tr>
+                  <tr
+                    v-for="c in campaigns"
+                    v-else
+                    :key="c.id"
+                    class="border-b border-gray-100 dark:border-dark-700"
+                  >
+                    <td class="px-3 py-2 font-mono text-xs">
+                      <div>#{{ c.id }}</div>
+                      <div class="text-gray-400">{{ c.campaign_key }}</div>
+                    </td>
+                    <td class="px-3 py-2">
+                      <div class="font-medium text-gray-900 dark:text-white">{{ c.name }}</div>
+                      <div class="text-xs text-gray-400">
+                        {{ formatTime(c.starts_at) }} ~ {{ c.ends_at ? formatTime(c.ends_at) : t('giftWallet.campaigns.unlimited') }}
+                      </div>
+                    </td>
+                    <td class="px-3 py-2">
+                      <span class="rounded-full px-2.5 py-0.5 text-xs font-medium" :class="campaignStatusClass(c.status)">
+                        {{ formatCampaignStatus(c.status) }}
+                      </span>
+                    </td>
+                    <td class="px-3 py-2 font-mono text-xs">
+                      ${{ fmt(c.register_bonus_usd) }}
+                      <span v-if="c.invite_reward_enabled" class="text-emerald-600 dark:text-emerald-400">
+                        / +${{ fmt(c.invitee_bonus_usd) }} / +${{ fmt(c.inviter_bonus_usd) }}
+                      </span>
+                      <span v-else class="text-gray-400"> (invite off)</span>
+                      <div class="text-[11px] text-gray-400">{{ c.validity_days }}d</div>
+                    </td>
+                    <td class="px-3 py-2 font-mono text-xs text-gray-600 dark:text-gray-300">
+                      <div>Total: {{ c.total_budget_usd ? `$${fmt(c.total_budget_usd)}` : t('giftWallet.campaigns.unlimited') }}</div>
+                      <div>Daily: {{ c.daily_grant_cap_usd ? `$${fmt(c.daily_grant_cap_usd)}` : t('giftWallet.campaigns.unlimited') }}</div>
+                      <div>
+                        Inviter: {{ c.inviter_daily_cap || t('giftWallet.campaigns.unlimited') }} /
+                        {{ c.inviter_total_cap || t('giftWallet.campaigns.unlimited') }}
+                      </div>
+                    </td>
+                    <td class="px-3 py-2 font-mono text-xs">
+                      <div class="text-emerald-600 dark:text-emerald-400">${{ fmt(c.granted_total_usd) }}</div>
+                      <div class="text-amber-600 dark:text-amber-400">${{ fmt(c.reserved_total_usd) }}</div>
+                    </td>
+                    <td class="px-3 py-2 text-right">
+                      <div class="flex flex-wrap justify-end gap-1.5">
+                        <button
+                          v-if="c.status === 'draft' || c.status === 'paused'"
+                          type="button"
+                          class="btn btn-primary btn-sm text-xs"
+                          @click="openStatusModal(c, 'active')"
+                        >
+                          {{ t('giftWallet.campaigns.actions.activate') }}
+                        </button>
+                        <button
+                          v-if="c.status === 'active'"
+                          type="button"
+                          class="btn btn-secondary btn-sm text-xs"
+                          @click="openStatusModal(c, 'paused')"
+                        >
+                          {{ t('giftWallet.campaigns.actions.pause') }}
+                        </button>
+                        <button
+                          v-if="c.status === 'active' || c.status === 'paused'"
+                          type="button"
+                          class="btn btn-secondary btn-sm text-xs text-red-600 dark:text-red-400"
+                          @click="openStatusModal(c, 'ended')"
+                        >
+                          {{ t('giftWallet.campaigns.actions.end') }}
+                        </button>
+                        <button type="button" class="btn btn-secondary btn-sm text-xs" @click="openEditModal(c)">
+                          {{ t('common.edit') }}
+                        </button>
+                        <button type="button" class="btn btn-secondary btn-sm text-xs" @click="openReviewModal(c)">
+                          {{ t('giftWallet.campaigns.actions.report') }}
+                        </button>
+                        <button type="button" class="btn btn-secondary btn-sm text-xs" @click="openAuditModal(c.id)">
+                          {{ t('giftWallet.campaigns.actions.audit') }}
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <Pagination
+              v-if="campaignsTotal > 0"
+              :total="campaignsTotal"
+              :page="campaignsPage"
+              :page-size="campaignsPageSize"
+              @update:page="loadCampaigns"
+              @update:page-size="(s) => { campaignsPageSize = s; loadCampaigns(1) }"
+            />
+          </div>
+        </div>
+
+        <!-- Occasional Lotteries -->
+        <GiftLotteryAdminTab v-else />
+      </div>
+
+      <!-- Tab 2: Pending Inbox (Activation Reviews + Abuse Alerts) -->
+      <GiftPendingInboxTab
+        v-else-if="activeTab === 'pending'"
+        @update:pending-count="pendingBadgeCount = $event"
+      />
+
+      <!-- Tab 3: Global Gift Ledger (Lots + Ledger + QQ Binding Lookup) -->
+      <GiftLedgerHubTab v-else />
+
+      <!-- Activation & Anti-Abuse Rules Modal -->
+      <GiftActivationRulesDialog
+        :show="activationRulesOpen"
+        @close="activationRulesOpen = false"
+        @saved="(cfg) => { activationEnabled = cfg.enabled }"
+      />
+
+      <!-- Global Operations Review Modal -->
+      <BaseDialog
+        :show="globalReviewOpen"
+        :title="t('giftWallet.reviewReport.title')"
+        width="extra-wide"
+        @close="globalReviewOpen = false"
+      >
+        <GiftOperationsReviewTab v-if="globalReviewOpen" />
+      </BaseDialog>
+
+      <!-- Single Campaign Review Modal -->
+      <BaseDialog
+        :show="reviewModalOpen"
+        :title="reviewCampaign ? `${t('giftWallet.workspace.campaignReviewTitle')} · #${reviewCampaign.id} ${reviewCampaign.name}` : t('giftWallet.workspace.campaignReviewTitle')"
+        width="extra-wide"
+        @close="reviewModalOpen = false"
+      >
+        <div class="space-y-4">
+          <div class="flex flex-wrap items-end gap-3">
+            <div>
+              <label class="mb-1 block text-xs text-gray-500">{{ t('giftWallet.campaigns.analytics.startDate') }}</label>
+              <input v-model="reportStartDate" type="date" class="input text-sm" />
+            </div>
+            <div>
+              <label class="mb-1 block text-xs text-gray-500">{{ t('giftWallet.campaigns.analytics.endDate') }}</label>
+              <input v-model="reportEndDate" type="date" class="input text-sm" />
+            </div>
+            <button type="button" class="btn btn-primary btn-sm" :disabled="reportLoading" @click="loadReport">
+              {{ t('common.refresh') }}
+            </button>
+          </div>
+
+          <div v-if="reportLoading" class="flex justify-center py-10"><LoadingSpinner /></div>
+          <template v-else-if="report">
+            <div
+              v-if="report.daily_grant_alert_triggered"
+              class="rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs font-medium text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200"
+            >
+              {{
+                t('giftWallet.campaigns.analytics.dailyGrantAlertBanner', {
+                  today: fmt(report.today_granted_usd),
+                  threshold: fmt(report.campaign.daily_grant_alert_usd ?? 0)
+                })
+              }}
+            </div>
+            <div
+              v-if="report.daily_consume_alert_triggered"
+              class="rounded-xl border border-red-300 bg-red-50 px-4 py-2.5 text-xs font-medium text-red-900 dark:border-red-700 dark:bg-red-950/40 dark:text-red-200"
+            >
+              {{
+                t('giftWallet.campaigns.analytics.dailyConsumeAlertBanner', {
+                  today: fmt(report.today_consumed_gift_usd),
+                  threshold: fmt(report.campaign.daily_consume_alert_usd ?? 0)
+                })
+              }}
+            </div>
+
+            <!-- Lifecycle Identity -->
+            <div class="space-y-3 rounded-xl border border-gray-200 p-4 dark:border-dark-700">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <h4 class="text-xs font-semibold text-gray-900 dark:text-white">
+                  {{ t('giftWallet.campaigns.analytics.lifecycleTitle') }}
+                </h4>
+                <span
+                  class="rounded-full px-2 py-0.5 text-xs font-semibold"
+                  :class="report.identity_balanced ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300' : 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300'"
+                >
+                  {{
+                    report.identity_balanced
+                      ? t('giftWallet.campaigns.analytics.balanced')
+                      : t('giftWallet.campaigns.analytics.unbalanced', { diff: fmt(report.identity_diff_usd) })
+                  }}
+                </span>
+              </div>
+              <div class="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
+                <div class="rounded-lg bg-gray-50 p-3 dark:bg-dark-900">
+                  <div class="text-xs text-gray-500">{{ t('giftWallet.campaigns.analytics.granted') }}</div>
+                  <div class="mt-1 font-mono text-base font-bold">${{ fmt(report.granted_usd) }}</div>
+                  <div class="mt-0.5 text-[11px] text-gray-400">
+                    reg ${{ fmt(report.register_granted_usd) }} · inv ${{ fmt(report.invite_granted_usd) }}
+                  </div>
+                </div>
+                <div class="rounded-lg bg-gray-50 p-3 dark:bg-dark-900">
+                  <div class="text-xs text-gray-500">{{ t('giftWallet.campaigns.analytics.consumed') }}</div>
+                  <div class="mt-1 font-mono text-base font-bold text-primary-600 dark:text-primary-400">${{ fmt(report.consumed_usd) }}</div>
+                </div>
+                <div class="rounded-lg bg-gray-50 p-3 dark:bg-dark-900">
+                  <div class="text-xs text-gray-500">{{ t('giftWallet.campaigns.analytics.expired') }}</div>
+                  <div class="mt-1 font-mono text-base font-bold text-gray-600 dark:text-gray-300">${{ fmt(report.expired_usd) }}</div>
+                </div>
+                <div class="rounded-lg bg-gray-50 p-3 dark:bg-dark-900">
+                  <div class="text-xs text-gray-500">{{ t('giftWallet.campaigns.analytics.reversed') }}</div>
+                  <div class="mt-1 font-mono text-base font-bold text-red-600 dark:text-red-400">${{ fmt(report.reversed_usd) }}</div>
+                </div>
+                <div class="rounded-lg bg-gray-50 p-3 dark:bg-dark-900">
+                  <div class="text-xs text-gray-500">{{ t('giftWallet.campaigns.analytics.activeRemaining') }}</div>
+                  <div class="mt-1 font-mono text-base font-bold text-emerald-600 dark:text-emerald-400">${{ fmt(report.active_remaining_usd) }}</div>
+                </div>
+                <div class="rounded-lg border border-amber-200 bg-amber-50/50 p-3 dark:border-amber-800/50 dark:bg-amber-950/20">
+                  <div class="text-xs text-amber-800 dark:text-amber-300">{{ t('giftWallet.campaigns.analytics.reserved') }}</div>
+                  <div class="mt-1 font-mono text-base font-bold text-amber-700 dark:text-amber-300">${{ fmt(report.reserved_usd) }}</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Dual Date Perspective & Funnel -->
+            <div class="grid gap-4 lg:grid-cols-2">
+              <div class="rounded-xl border border-gray-200 p-4 space-y-2.5 dark:border-dark-700">
+                <h4 class="text-xs font-semibold text-gray-900 dark:text-white">
+                  {{ t('giftWallet.campaigns.analytics.consumeDateCard') }}
+                </h4>
+                <div class="grid grid-cols-2 gap-2.5 text-xs sm:grid-cols-4">
+                  <div class="rounded-lg bg-gray-50 p-2.5 dark:bg-dark-900">
+                    <div class="text-gray-500">{{ t('giftWallet.campaigns.analytics.consumeGiftDeducted') }}</div>
+                    <div class="mt-1 font-mono text-sm font-semibold">${{ fmt(report.consume_window_gift_deducted_usd) }}</div>
+                  </div>
+                  <div class="rounded-lg bg-gray-50 p-2.5 dark:bg-dark-900">
+                    <div class="text-gray-500">{{ t('giftWallet.campaigns.analytics.consumeGiftOffset') }}</div>
+                    <div class="mt-1 font-mono text-sm font-semibold">${{ fmt(report.consume_window_gift_offset_usd) }}</div>
+                  </div>
+                  <div class="rounded-lg bg-red-50/70 p-2.5 dark:bg-red-950/30">
+                    <div class="text-red-700 dark:text-red-300">{{ t('giftWallet.campaigns.analytics.consumeUpstreamCost') }}</div>
+                    <div class="mt-1 font-mono text-sm font-semibold text-red-700 dark:text-red-300">${{ fmt4(report.consume_window_upstream_cost_usd) }}</div>
+                  </div>
+                  <div class="rounded-lg bg-gray-50 p-2.5 dark:bg-dark-900">
+                    <div class="text-gray-500">{{ t('giftWallet.campaigns.analytics.consumeRequests') }}</div>
+                    <div class="mt-1 font-mono text-sm font-semibold">{{ report.consume_window_requests }}</div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="rounded-xl border border-gray-200 p-4 space-y-2.5 dark:border-dark-700">
+                <h4 class="text-xs font-semibold text-gray-900 dark:text-white">
+                  {{ t('giftWallet.campaigns.analytics.funnelTitle') }}
+                </h4>
+                <div class="grid grid-cols-3 gap-2.5 text-xs">
+                  <div class="rounded-lg bg-gray-50 p-2.5 dark:bg-dark-900">
+                    <div class="text-gray-500">{{ t('giftWallet.campaigns.analytics.qualified') }} / {{ t('giftWallet.campaigns.analytics.approved') }}</div>
+                    <div class="mt-1 font-mono text-sm font-semibold">{{ report.qualified_newcomers }} / {{ report.approved_count }}</div>
+                  </div>
+                  <div class="rounded-lg bg-gray-50 p-2.5 dark:bg-dark-900">
+                    <div class="text-gray-500">{{ t('giftWallet.campaigns.analytics.firstCall') }}</div>
+                    <div class="mt-1 font-mono text-sm font-semibold">
+                      {{ report.first_call_users }} ({{ (report.first_call_rate * 100).toFixed(1) }}%)
+                    </div>
+                  </div>
+                  <div class="rounded-lg bg-gray-50 p-2.5 dark:bg-dark-900">
+                    <div class="text-gray-500">{{ t('giftWallet.campaigns.analytics.paidConverted') }}</div>
+                    <div class="mt-1 font-mono text-sm font-semibold text-primary-600 dark:text-primary-400">
+                      {{ report.paid_converted_users }} ({{ (report.paid_conversion_rate * 100).toFixed(1) }}%)
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Daily Trend -->
+            <div class="max-h-60 overflow-auto rounded-xl border border-gray-200 dark:border-dark-700">
+              <table class="min-w-full text-xs">
+                <thead>
+                  <tr class="border-b border-gray-200 bg-gray-50 text-left text-gray-500 dark:border-dark-700 dark:bg-dark-900">
                     <th class="px-3 py-2">Date (UTC)</th>
                     <th class="px-3 py-2 text-right">{{ t('giftWallet.campaigns.analytics.granted') }}</th>
                     <th class="px-3 py-2 text-right">{{ t('giftWallet.campaigns.analytics.consumeGiftDeducted') }}</th>
@@ -387,132 +404,20 @@
                   <tr v-if="!report.daily_series.length">
                     <td colspan="6" class="py-6 text-center text-gray-500">{{ t('common.noData') }}</td>
                   </tr>
-                  <tr
-                    v-for="pt in report.daily_series"
-                    v-else
-                    :key="pt.date"
-                    class="border-b border-gray-100 dark:border-dark-700"
-                  >
-                    <td class="px-3 py-2 font-mono text-xs">{{ pt.date }}</td>
-                    <td class="px-3 py-2 text-right font-mono text-xs">${{ fmt(pt.granted_usd) }}</td>
-                    <td class="px-3 py-2 text-right font-mono text-xs">${{ fmt(pt.consumed_gift_usd) }}</td>
-                    <td class="px-3 py-2 text-right font-mono text-xs">${{ fmt(pt.gift_offset_usd) }}</td>
-                    <td class="px-3 py-2 text-right font-mono text-xs text-red-600 dark:text-red-400">${{ fmt4(pt.upstream_cost_usd) }}</td>
-                    <td class="px-3 py-2 text-right font-mono text-xs">{{ pt.requests }}</td>
+                  <tr v-for="pt in report.daily_series" v-else :key="pt.date" class="border-b border-gray-100 dark:border-dark-700">
+                    <td class="px-3 py-2 font-mono">{{ pt.date }}</td>
+                    <td class="px-3 py-2 text-right font-mono">${{ fmt(pt.granted_usd) }}</td>
+                    <td class="px-3 py-2 text-right font-mono">${{ fmt(pt.consumed_gift_usd) }}</td>
+                    <td class="px-3 py-2 text-right font-mono">${{ fmt(pt.gift_offset_usd) }}</td>
+                    <td class="px-3 py-2 text-right font-mono text-red-600 dark:text-red-400">${{ fmt4(pt.upstream_cost_usd) }}</td>
+                    <td class="px-3 py-2 text-right font-mono">{{ pt.requests }}</td>
                   </tr>
                 </tbody>
               </table>
             </div>
-          </div>
-        </template>
-      </div>
-
-      <!-- Tab 3: Consumption-Side Abuse Alerts -->
-      <div v-else-if="activeTab === 'abuse'" class="space-y-4">
-        <div class="rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3 text-xs text-amber-900 dark:border-amber-800/60 dark:bg-amber-950/30 dark:text-amber-200">
-          {{ t('giftWallet.campaigns.abuse.hint') }}
+          </template>
         </div>
-        <div class="card p-5 space-y-4">
-          <div class="flex flex-wrap items-end gap-3">
-            <div>
-              <label class="mb-1 block text-xs text-gray-500">{{ t('giftWallet.campaigns.abuse.lookbackHours') }}</label>
-              <select v-model.number="abuseLookbackHours" class="input w-32 text-sm">
-                <option :value="6">6h</option>
-                <option :value="24">24h</option>
-                <option :value="72">72h</option>
-                <option :value="168">7d (168h)</option>
-              </select>
-            </div>
-            <div>
-              <label class="mb-1 block text-xs text-gray-500">{{ t('giftWallet.campaigns.abuse.minUsers') }}</label>
-              <input v-model.number="abuseMinUsers" type="number" min="2" class="input w-28 text-sm" />
-            </div>
-            <button type="button" class="btn btn-primary btn-sm" :disabled="abuseLoading" @click="loadAbuseAlerts">
-              {{ t('common.refresh') }}
-            </button>
-          </div>
-
-          <div class="overflow-x-auto">
-            <table class="min-w-full text-sm">
-              <thead>
-                <tr class="border-b border-gray-200 text-left text-xs text-gray-500 dark:border-dark-700 dark:text-dark-400">
-                  <th class="px-3 py-2">{{ t('giftWallet.campaigns.abuse.cluster') }}</th>
-                  <th class="px-3 py-2">{{ t('giftWallet.campaigns.abuse.users') }}</th>
-                  <th class="px-3 py-2 text-right">{{ t('giftWallet.campaigns.abuse.consumed') }}</th>
-                  <th class="px-3 py-2 text-right">{{ t('giftWallet.campaigns.abuse.unused') }}</th>
-                  <th class="px-3 py-2">Users / Sample UA</th>
-                  <th class="px-3 py-2 text-right">{{ t('giftWallet.admin.columns.actions') }}</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-if="abuseLoading">
-                  <td colspan="6" class="py-8 text-center"><LoadingSpinner /></td>
-                </tr>
-                <tr v-else-if="!abuseAlerts.length">
-                  <td colspan="6" class="py-8 text-center text-gray-500">{{ t('giftWallet.campaigns.abuse.noAlerts') }}</td>
-                </tr>
-                <tr
-                  v-for="a in abuseAlerts"
-                  :key="a.alert_type + ':' + a.cluster_key"
-                  class="border-b border-gray-100 dark:border-dark-700"
-                >
-                  <td class="px-3 py-2">
-                    <span
-                      class="rounded-full px-2 py-0.5 text-[11px] font-medium"
-                      :class="
-                        a.alert_type === 'shared_ip_cluster'
-                          ? 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300'
-                          : 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200'
-                      "
-                    >
-                      {{
-                        a.alert_type === 'shared_ip_cluster'
-                          ? t('giftWallet.campaigns.abuse.sharedIP')
-                          : t('giftWallet.campaigns.abuse.inviterTree')
-                      }}
-                    </span>
-                    <div class="mt-1 font-mono text-xs font-semibold text-gray-900 dark:text-white">{{ a.cluster_key }}</div>
-                    <div v-if="a.inviter_email" class="text-[11px] text-gray-400">{{ a.inviter_email }}</div>
-                  </td>
-                  <td class="px-3 py-2 font-mono text-xs">
-                    <div>{{ a.user_count }} users</div>
-                    <div class="text-gray-400">{{ a.distinct_ip_count }} IP(s) · {{ a.request_count }} reqs</div>
-                  </td>
-                  <td class="px-3 py-2 text-right font-mono text-xs">
-                    <div>${{ fmt(a.total_gift_consumed_usd) }}</div>
-                    <div class="text-gray-400">offset ${{ fmt(a.total_gift_offset_usd) }}</div>
-                  </td>
-                  <td class="px-3 py-2 text-right font-mono text-xs font-semibold text-amber-700 dark:text-amber-300">
-                    ${{ fmt(a.total_unused_gift_usd) }}
-                  </td>
-                  <td class="px-3 py-2 text-xs text-gray-500 max-w-xs">
-                    <div class="truncate font-mono">{{ a.user_ids.map((id) => `#${id}`).join(', ') }}</div>
-                    <div v-if="a.sample_user_agents?.length" class="truncate text-[11px] text-gray-400">
-                      {{ a.sample_user_agents[0] }}
-                    </div>
-                  </td>
-                  <td class="px-3 py-2 text-right">
-                    <button
-                      type="button"
-                      class="btn btn-secondary btn-sm text-xs text-red-600 dark:text-red-400"
-                      :disabled="a.total_unused_gift_usd <= 0"
-                      @click="openReverseModal(a)"
-                    >
-                      {{ t('giftWallet.campaigns.abuse.reverseBtn') }}
-                    </button>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </div>
-
-      <!-- Tab 4: Occasional Lotteries -->
-      <GiftLotteryAdminTab v-else-if="activeTab === 'lotteries'" />
-
-      <!-- Tab 5: Complete Operations Review Report -->
-      <GiftOperationsReviewTab v-else-if="activeTab === 'review'" />
+      </BaseDialog>
 
       <!-- Create / Edit Campaign Dialog -->
       <BaseDialog
@@ -700,51 +605,16 @@
           </div>
         </div>
       </BaseDialog>
-
-      <!-- Reverse Unused Gift Abuse Dialog -->
-      <BaseDialog
-        :show="Boolean(reverseTarget)"
-        :title="t('giftWallet.campaigns.abuse.reverseModalTitle')"
-        @close="reverseTarget = null"
-      >
-        <div v-if="reverseTarget" class="space-y-4">
-          <div class="rounded-xl border border-red-200 bg-red-50/70 p-3 text-xs text-red-900 dark:border-red-800/60 dark:bg-red-950/30 dark:text-red-200">
-            {{
-              t('giftWallet.campaigns.abuse.reverseWarning', {
-                count: reverseTarget.user_ids.length,
-                unused: fmt(reverseTarget.total_unused_gift_usd)
-              })
-            }}
-          </div>
-          <div>
-            <label class="mb-1 block text-xs font-medium text-gray-700 dark:text-gray-300">
-              {{ t('giftWallet.campaigns.abuse.reverseReason') }}
-            </label>
-            <input v-model.trim="reverseReason" type="text" class="input w-full text-sm" />
-          </div>
-          <div class="flex justify-end gap-2">
-            <button type="button" class="btn btn-secondary btn-sm" @click="reverseTarget = null">{{ t('common.cancel') }}</button>
-            <button
-              type="button"
-              class="btn btn-primary btn-sm bg-red-600 hover:bg-red-700"
-              :disabled="reversing || !reverseReason"
-              @click="confirmReverseUnused"
-            >
-              {{ t('giftWallet.campaigns.abuse.reverseBtn') }}
-            </button>
-          </div>
-        </div>
-      </BaseDialog>
     </div>
   </AppLayout>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRoute } from 'vue-router'
 import { adminAPI } from '@/api/admin'
 import type {
-  ConsumptionAbuseAlert,
   GiftCampaign,
   GiftCampaignConfigAudit,
   GiftCampaignReport,
@@ -759,20 +629,36 @@ import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 import Pagination from '@/components/common/Pagination.vue'
 import GiftLotteryAdminTab from '@/components/admin/gift/GiftLotteryAdminTab.vue'
 import GiftOperationsReviewTab from '@/components/admin/gift/GiftOperationsReviewTab.vue'
+import GiftActivationRulesDialog from '@/components/admin/gift/GiftActivationRulesDialog.vue'
+import GiftPendingInboxTab from '@/components/admin/gift/GiftPendingInboxTab.vue'
+import GiftLedgerHubTab from '@/components/admin/gift/GiftLedgerHubTab.vue'
 
-type TabKey = 'manage' | 'analytics' | 'abuse' | 'lotteries' | 'review'
+type TabKey = 'campaigns' | 'pending' | 'ledger'
 
 const { t } = useI18n()
+const route = useRoute()
 const appStore = useAppStore()
 
-const activeTab = ref<TabKey>('manage')
+const activeTab = ref<TabKey>('campaigns')
+const campaignSubTab = ref<'main' | 'lotteries'>('main')
+const pendingBadgeCount = ref(0)
+const activationEnabled = ref(false)
+const activationRulesOpen = ref(false)
+const globalReviewOpen = ref(false)
+
 const tabs = computed<{ key: TabKey; label: string }[]>(() => [
-  { key: 'manage', label: t('giftWallet.campaigns.tabManage') },
-  { key: 'analytics', label: t('giftWallet.campaigns.tabAnalytics') },
-  { key: 'abuse', label: t('giftWallet.campaigns.tabAbuse') },
-  { key: 'lotteries', label: t('giftWallet.campaigns.tabLotteries') },
-  { key: 'review', label: t('giftWallet.campaigns.tabReview') }
+  { key: 'campaigns', label: t('giftWallet.workspace.tabCampaigns') },
+  { key: 'pending', label: t('giftWallet.workspace.tabPending') },
+  { key: 'ledger', label: t('giftWallet.workspace.tabLedger') }
 ])
+
+function applyTabFromQuery(raw: unknown) {
+  if (raw === 'pending' || raw === 'ledger' || raw === 'campaigns') {
+    activeTab.value = raw
+  }
+}
+
+watch(() => route.query.tab, applyTabFromQuery, { immediate: true })
 
 // Campaigns list
 const campaigns = ref<GiftCampaign[]>([])
@@ -793,13 +679,23 @@ async function loadCampaigns(page = campaignsPage.value) {
     })
     campaigns.value = res.items ?? []
     campaignsTotal.value = res.total ?? 0
-    if (!selectedCampaignId.value && campaigns.value.length > 0) {
-      selectedCampaignId.value = campaigns.value[0].id
-    }
   } catch (err) {
     appStore.showError(extractApiErrorMessage(err, t('common.unknownError')))
   } finally {
     campaignsLoading.value = false
+  }
+}
+
+async function loadHeaderSummary() {
+  try {
+    const [actCfg, pendingRes] = await Promise.all([
+      adminAPI.giftWallet.getActivationConfig(),
+      adminAPI.giftWallet.listActivations({ status: 'pending_review', page: 1, page_size: 1 })
+    ])
+    activationEnabled.value = Boolean(actCfg.enabled)
+    pendingBadgeCount.value = pendingRes.total ?? 0
+  } catch {
+    // Non-blocking badge summary
   }
 }
 
@@ -987,18 +883,28 @@ async function openAuditModal(campaignId: number) {
   }
 }
 
-// Analytics
-const selectedCampaignId = ref<number>(0)
+// Per-campaign review modal
+const reviewModalOpen = ref(false)
+const reviewCampaign = ref<GiftCampaign | null>(null)
 const reportStartDate = ref('')
 const reportEndDate = ref('')
 const reportLoading = ref(false)
 const report = ref<GiftCampaignReport | null>(null)
 
+function openReviewModal(c: GiftCampaign) {
+  reviewCampaign.value = c
+  reportStartDate.value = ''
+  reportEndDate.value = ''
+  report.value = null
+  reviewModalOpen.value = true
+  void loadReport()
+}
+
 async function loadReport() {
-  if (!selectedCampaignId.value) return
+  if (!reviewCampaign.value) return
   reportLoading.value = true
   try {
-    report.value = await adminAPI.giftWallet.getCampaignReport(selectedCampaignId.value, {
+    report.value = await adminAPI.giftWallet.getCampaignReport(reviewCampaign.value.id, {
       start_date: reportStartDate.value || undefined,
       end_date: reportEndDate.value || undefined
     })
@@ -1011,66 +917,8 @@ async function loadReport() {
   }
 }
 
-function jumpToAnalytics(campaignId: number) {
-  selectedCampaignId.value = campaignId
-  reportStartDate.value = ''
-  reportEndDate.value = ''
-  activeTab.value = 'analytics'
-  void loadReport()
-}
-
-// Consumption abuse
-const abuseLookbackHours = ref(24)
-const abuseMinUsers = ref(3)
-const abuseLoading = ref(false)
-const abuseAlerts = ref<ConsumptionAbuseAlert[]>([])
-const reverseTarget = ref<ConsumptionAbuseAlert | null>(null)
-const reverseReason = ref('')
-const reversing = ref(false)
-
-async function loadAbuseAlerts() {
-  abuseLoading.value = true
-  try {
-    abuseAlerts.value = await adminAPI.giftWallet.listConsumptionAbuseAlerts({
-      lookback_hours: abuseLookbackHours.value,
-      min_users: abuseMinUsers.value
-    })
-  } catch (err) {
-    appStore.showError(extractApiErrorMessage(err, t('common.unknownError')))
-  } finally {
-    abuseLoading.value = false
-  }
-}
-
-function openReverseModal(alert: ConsumptionAbuseAlert) {
-  reverseTarget.value = alert
-  reverseReason.value = `${alert.alert_type}: ${alert.cluster_key}`
-}
-
-async function confirmReverseUnused() {
-  if (!reverseTarget.value || !reverseReason.value) return
-  reversing.value = true
-  try {
-    const res = await adminAPI.giftWallet.reverseAbuseUnusedGift(reverseTarget.value.user_ids, reverseReason.value)
-    appStore.showSuccess(
-      t('giftWallet.campaigns.abuse.reverseSuccess', {
-        lots: res.reversed_lots,
-        amount: fmt(res.reversed_amount_usd)
-      })
-    )
-    reverseTarget.value = null
-    await loadAbuseAlerts()
-  } catch (err) {
-    appStore.showError(extractApiErrorMessage(err, t('common.unknownError')))
-  } finally {
-    reversing.value = false
-  }
-}
-
 function switchTab(tab: TabKey) {
   activeTab.value = tab
-  if (tab === 'analytics' && selectedCampaignId.value && !report.value) void loadReport()
-  if (tab === 'abuse' && !abuseAlerts.value.length) void loadAbuseAlerts()
 }
 
 function fmt(v: number): string {
@@ -1104,6 +952,6 @@ function campaignStatusClass(s: string): string {
 }
 
 onMounted(() => {
-  void loadCampaigns(1)
+  void Promise.all([loadCampaigns(1), loadHeaderSummary()])
 })
 </script>

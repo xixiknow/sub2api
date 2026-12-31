@@ -443,6 +443,24 @@ func joinAND(conds []string) string {
 
 // ---- User-Facing Queries & Atomic Transactions ----
 
+func (r *giftLotteryRepository) HasActiveLottery(ctx context.Context, now time.Time) (bool, error) {
+	if r == nil || r.db == nil {
+		return false, nil
+	}
+	var exists bool
+	err := r.db.QueryRowContext(ctx, `
+		SELECT EXISTS (
+			SELECT 1
+			FROM gift_lottery_campaigns
+			WHERE status = 'active' AND starts_at <= $1 AND ends_at > $1
+		)
+	`, now).Scan(&exists)
+	if err != nil {
+		return false, err
+	}
+	return exists, nil
+}
+
 func (r *giftLotteryRepository) ListVisibleLotteriesForUser(ctx context.Context, userID int64, now time.Time) ([]service.GiftLotteryCampaign, error) {
 	if r == nil || r.db == nil {
 		return []service.GiftLotteryCampaign{}, nil
