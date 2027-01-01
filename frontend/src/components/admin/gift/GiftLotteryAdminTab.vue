@@ -54,7 +54,17 @@
               <td class="px-3 py-2">
                 <div class="flex flex-wrap items-center gap-1.5">
                   <span class="font-medium text-gray-900 dark:text-white">{{ l.name }}</span>
-                  <span class="rounded bg-gray-100 px-1.5 py-0.5 text-[10px] text-gray-600 dark:bg-dark-700 dark:text-gray-300">
+                  <span
+                    class="rounded px-1.5 py-0.5 text-[10px] font-medium"
+                    :class="
+                      l.draw_mode === 'scheduled'
+                        ? 'bg-violet-100 text-violet-700 dark:bg-violet-900/40 dark:text-violet-300'
+                        : 'bg-gray-100 text-gray-600 dark:bg-dark-700 dark:text-gray-300'
+                    "
+                  >
+                    {{ formatDrawModeShort(l.draw_mode) }}
+                  </span>
+                  <span v-if="l.draw_mode !== 'scheduled'" class="rounded bg-gray-100 px-1.5 py-0.5 text-[10px] text-gray-600 dark:bg-dark-700 dark:text-gray-300">
                     {{ formatVisualStyle(l.visual_style) }}
                   </span>
                   <span v-if="l.audience_filter && l.audience_filter !== 'all'" class="rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-300">
@@ -74,17 +84,28 @@
               </td>
               <td class="px-3 py-2 text-xs">
                 <div class="font-medium">{{ formatMode(l.lottery_mode) }}</div>
-                <div class="text-gray-400">
+                <div v-if="l.draw_mode === 'scheduled'" class="text-violet-600 dark:text-violet-400">
+                  {{
+                    l.settled_at
+                      ? t('giftWallet.lottery.settledSummary', { entries: l.entry_count || 0, winners: l.winner_count || 0 })
+                      : t('giftWallet.lottery.enrolledCountBadge', { count: l.entry_count || 0 })
+                  }}
+                </div>
+                <div v-else class="text-gray-400">
                   {{ formatDrawLimit(l.draw_limit_mode, l.max_draws_per_period) }} · {{ formatPoolMode(l.pool_mode) }}
                 </div>
                 <div v-if="l.lottery_mode === 'task_threshold'" class="text-[11px] text-primary-600 dark:text-primary-400">
-                  {{ formatTaskType(l.task_type) }} ≥ {{ l.task_threshold }} · {{ formatTaskGrantMode(l.task_grant_mode) }}
+                  {{ formatTaskType(l.task_type) }} ≥ {{ l.task_threshold }}
+                  <template v-if="l.draw_mode !== 'scheduled'"> · {{ formatTaskGrantMode(l.task_grant_mode) }}</template>
                 </div>
               </td>
               <td class="px-3 py-2">
                 <div class="flex flex-col items-start gap-1">
-                  <span class="rounded-full px-2.5 py-0.5 text-xs font-medium" :class="statusClass(l.status)">
-                    {{ formatStatus(l.status) }}
+                  <span class="rounded-full px-2.5 py-0.5 text-xs font-medium" :class="statusClass(effectiveStatus(l))">
+                    {{ formatStatus(effectiveStatus(l)) }}
+                  </span>
+                  <span v-if="l.draw_mode === 'scheduled' && l.settled_at" class="text-[10px] text-gray-400">
+                    {{ t('giftWallet.lottery.settledBadge') }}
                   </span>
                   <button
                     v-if="l.pending_fulfillments > 0"
@@ -118,6 +139,22 @@
                   </button>
                   <button v-if="l.status === 'active' || l.status === 'paused'" type="button" class="btn btn-secondary btn-sm text-xs text-red-600 dark:text-red-400" @click="changeStatus(l.id, 'ended')">
                     {{ t('giftWallet.campaigns.actions.end') }}
+                  </button>
+                  <button
+                    v-if="l.draw_mode === 'scheduled' && !l.settled_at && (l.status === 'active' || l.status === 'paused')"
+                    type="button"
+                    class="btn btn-primary btn-sm text-xs"
+                    @click="settleTarget = l"
+                  >
+                    {{ t('giftWallet.lottery.settleNowBtn') }}
+                  </button>
+                  <button
+                    v-if="l.draw_mode === 'scheduled'"
+                    type="button"
+                    class="btn btn-secondary btn-sm text-xs"
+                    @click="openEntriesModal(l)"
+                  >
+                    {{ t('giftWallet.lottery.entriesBtn') }} ({{ l.entry_count || 0 }})
                   </button>
                   <button type="button" class="btn btn-secondary btn-sm text-xs" @click="openPrizeManager(l)">
                     {{ t('giftWallet.lottery.managePrizesBtn') }}
@@ -255,11 +292,26 @@
             <input v-model="form.startsAtLocal" type="datetime-local" class="input w-full text-sm" />
           </div>
           <div>
-            <label class="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-300">{{ t('giftWallet.campaigns.fields.endsAt') }}</label>
+            <label class="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-300">
+              {{ form.draw_mode === 'scheduled' ? t('giftWallet.lottery.scheduledEndsAtLabel') : t('giftWallet.campaigns.fields.endsAt') }}
+            </label>
             <input v-model="form.endsAtLocal" type="datetime-local" class="input w-full text-sm" />
           </div>
         </div>
+        <div
+          v-if="form.draw_mode === 'scheduled'"
+          class="rounded-xl border border-violet-200 bg-violet-50/70 px-3.5 py-2.5 text-xs text-violet-900 dark:border-violet-800/60 dark:bg-violet-950/30 dark:text-violet-200"
+        >
+          {{ t('giftWallet.lottery.scheduledHint') }}
+        </div>
         <div class="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
+          <div>
+            <label class="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-300">{{ t('giftWallet.lottery.fields.drawMode') }}</label>
+            <select v-model="form.draw_mode" :disabled="Boolean(editingId && editingStatus !== 'draft')" class="input w-full text-sm" @change="onDrawModeChanged">
+              <option value="instant">{{ t('giftWallet.lottery.drawMode.instant') }}</option>
+              <option value="scheduled">{{ t('giftWallet.lottery.drawMode.scheduled') }}</option>
+            </select>
+          </div>
           <div>
             <label class="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-300">{{ t('giftWallet.lottery.fields.lotteryMode') }}</label>
             <select v-model="form.lottery_mode" class="input w-full text-sm">
@@ -267,28 +319,28 @@
               <option value="task_threshold">{{ t('giftWallet.lottery.mode.task_threshold') }}</option>
             </select>
           </div>
-          <div v-if="form.lottery_mode === 'no_threshold'">
+          <div v-if="form.draw_mode !== 'scheduled' && form.lottery_mode === 'no_threshold'">
             <label class="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-300">{{ t('giftWallet.lottery.fields.drawLimitMode') }}</label>
             <select v-model="form.draw_limit_mode" class="input w-full text-sm">
               <option value="campaign_total">{{ t('giftWallet.lottery.poolMode.campaign_total') }}</option>
               <option value="daily">{{ t('giftWallet.lottery.dailyLabel') }}</option>
             </select>
           </div>
-          <div v-if="form.lottery_mode === 'no_threshold'">
+          <div v-if="form.draw_mode !== 'scheduled' && form.lottery_mode === 'no_threshold'">
             <label class="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-300">{{ t('giftWallet.lottery.fields.poolMode') }}</label>
             <select v-model="form.pool_mode" class="input w-full text-sm">
               <option value="campaign_total">{{ t('giftWallet.lottery.poolMode.campaign_total') }}</option>
               <option value="daily_reset">{{ t('giftWallet.lottery.poolMode.daily_reset') }}</option>
             </select>
           </div>
-          <div>
+          <div v-if="form.draw_mode !== 'scheduled'">
             <label class="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-300">{{ t('giftWallet.lottery.fields.maxDraws') }}</label>
             <input v-model.number="form.max_draws_per_period" type="number" min="1" class="input w-full text-sm" />
           </div>
           <div>
             <label class="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-300">{{ t('giftWallet.lottery.fields.visualStyle') }}</label>
             <select v-model="form.visual_style" class="input w-full text-sm">
-              <option value="wheel">{{ t('giftWallet.lottery.visualStyle.wheel') }}</option>
+              <option v-if="form.draw_mode !== 'scheduled'" value="wheel">{{ t('giftWallet.lottery.visualStyle.wheel') }}</option>
               <option value="cards">{{ t('giftWallet.lottery.visualStyle.cards') }}</option>
               <option value="table">{{ t('giftWallet.lottery.visualStyle.table') }}</option>
             </select>
@@ -317,14 +369,14 @@
             <label class="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-300">{{ t('giftWallet.lottery.fields.taskThreshold') }}</label>
             <input v-model.number="form.task_threshold" type="number" step="0.01" min="0.01" class="input w-full text-sm" />
           </div>
-          <div>
+          <div v-if="form.draw_mode !== 'scheduled'">
             <label class="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-300">{{ t('giftWallet.lottery.fields.taskGrantMode') }}</label>
             <select v-model="form.task_grant_mode" class="input w-full text-sm">
               <option value="step">{{ t('giftWallet.lottery.taskGrantMode.step') }}</option>
               <option value="once">{{ t('giftWallet.lottery.taskGrantMode.once') }}</option>
             </select>
           </div>
-          <div>
+          <div v-if="form.draw_mode !== 'scheduled'">
             <label class="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-300">{{ t('giftWallet.lottery.fields.bufferHours') }}</label>
             <input v-model.number="form.chance_buffer_hours" type="number" min="0" class="input w-full text-sm" />
           </div>
@@ -378,7 +430,7 @@
                     {{ t('giftWallet.lottery.prizeTypes.gift_wallet') }}{{ !giftWalletEnabled ? ` (${t('giftWallet.lottery.needGiftWallet')})` : '' }}
                   </option>
                   <option value="manual_fulfill">{{ t('giftWallet.lottery.prizeTypes.manual_fulfill') }}</option>
-                  <option value="none">{{ t('giftWallet.lottery.prizeTypes.none') }}</option>
+                  <option v-if="form.draw_mode !== 'scheduled'" value="none">{{ t('giftWallet.lottery.prizeTypes.none') }}</option>
                 </select>
               </div>
               <div class="col-span-6 sm:col-span-2">
@@ -386,7 +438,7 @@
                 <input v-model.number="p.initial_stock" type="number" min="1" class="input w-full text-xs" />
               </div>
               <div class="col-span-4 sm:col-span-1 text-right font-mono text-xs text-gray-500 pb-2">
-                {{ prizeProbPreview(p.initial_stock) }}
+                {{ form.draw_mode === 'scheduled' ? t('giftWallet.lottery.prizeQuantityUnit', { count: p.initial_stock || 0 }) : prizeProbPreview(p.initial_stock) }}
               </div>
               <div class="col-span-2 sm:col-span-1 text-right pb-1.5">
                 <button type="button" class="text-xs text-red-600 hover:underline dark:text-red-400" @click="form.prizes.splice(idx, 1)">
@@ -733,6 +785,93 @@
         </div>
       </div>
     </BaseDialog>
+
+    <!-- Scheduled Raffle Entries Modal -->
+    <BaseDialog
+      :show="Boolean(entriesTarget)"
+      :title="entriesTarget ? `${t('giftWallet.lottery.entriesModalTitle')} · ${entriesTarget.name}` : ''"
+      width="wide"
+      @close="entriesTarget = null"
+    >
+      <div v-if="entriesTarget" class="space-y-4 text-sm">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <select v-model="entriesStatusFilter" class="input w-40 text-xs" @change="loadEntries(1)">
+            <option value="">{{ t('giftWallet.lottery.entriesFilterAll') }}</option>
+            <option value="enrolled">{{ t('giftWallet.lottery.entryStatus.enrolled') }}</option>
+            <option value="won">{{ t('giftWallet.lottery.entryStatus.won') }}</option>
+            <option value="lost">{{ t('giftWallet.lottery.entryStatus.lost') }}</option>
+          </select>
+          <span class="text-xs text-gray-500">
+            {{ t('giftWallet.lottery.poolTotalCount', { count: entriesTotal }) }}
+          </span>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="min-w-full text-xs">
+            <thead>
+              <tr class="border-b border-gray-200 text-left text-gray-500 dark:border-dark-700 dark:text-dark-400">
+                <th class="px-2 py-2">#</th>
+                <th class="px-2 py-2">{{ t('giftWallet.admin.columns.user') }}</th>
+                <th class="px-2 py-2">{{ t('giftWallet.admin.columns.status') }}</th>
+                <th class="px-2 py-2">{{ t('giftWallet.lottery.prizeName') }}</th>
+                <th class="px-2 py-2">{{ t('giftWallet.admin.columns.createdAt') }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-if="entriesLoading">
+                <td colspan="5" class="py-6 text-center"><LoadingSpinner /></td>
+              </tr>
+              <tr v-else-if="!entriesList.length">
+                <td colspan="5" class="py-6 text-center text-gray-500">{{ t('common.noData') }}</td>
+              </tr>
+              <tr v-for="e in entriesList" v-else :key="e.id" class="border-b border-gray-100 dark:border-dark-700">
+                <td class="px-2 py-2 font-mono">#{{ e.id }}</td>
+                <td class="px-2 py-2">#{{ e.user_id }} {{ e.user_email }}</td>
+                <td class="px-2 py-2">
+                  <span class="rounded-full px-2 py-0.5 text-[10px] font-medium" :class="entryStatusClass(e.status)">
+                    {{ formatEntryStatus(e.status) }}
+                  </span>
+                </td>
+                <td class="px-2 py-2 font-medium text-gray-900 dark:text-white">{{ e.prize_name || '-' }}</td>
+                <td class="px-2 py-2 text-gray-500 whitespace-nowrap">{{ formatTime(e.created_at) }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <Pagination
+          v-if="entriesTotal > 0"
+          :total="entriesTotal"
+          :page="entriesPage"
+          :page-size="entriesPageSize"
+          @update:page="loadEntries"
+          @update:page-size="(s) => { entriesPageSize = s; loadEntries(1) }"
+        />
+      </div>
+    </BaseDialog>
+
+    <!-- Early / Manual Settle Confirmation Dialog -->
+    <BaseDialog
+      :show="Boolean(settleTarget)"
+      :title="t('giftWallet.lottery.settleNowBtn')"
+      width="narrow"
+      @close="settleTarget = null"
+    >
+      <div v-if="settleTarget" class="space-y-4 text-sm">
+        <p class="text-gray-700 dark:text-gray-300">
+          {{
+            t('giftWallet.lottery.settleConfirmMsg', {
+              name: settleTarget.name,
+              count: settleTarget.entry_count || 0
+            })
+          }}
+        </p>
+        <div class="flex justify-end gap-2">
+          <button type="button" class="btn btn-secondary btn-sm" @click="settleTarget = null">{{ t('common.cancel') }}</button>
+          <button type="button" class="btn btn-primary btn-sm" :disabled="settling" @click="confirmSettleNow">
+            {{ settling ? t('giftWallet.lottery.drawing') : t('common.confirm') }}
+          </button>
+        </div>
+      </div>
+    </BaseDialog>
   </div>
 </template>
 
@@ -746,7 +885,7 @@ import type {
   GiftLotteryPrizeItem,
   GiftLotteryUpsertInput
 } from '@/api/admin/giftWallet'
-import type { GiftLotteryDrawRecord, GiftLotteryPrizeConfig, LotteryPrizeType } from '@/api/giftWallet'
+import type { GiftLotteryDrawRecord, GiftLotteryEntry, GiftLotteryPrizeConfig, LotteryPrizeType } from '@/api/giftWallet'
 import type { AdminGroup } from '@/types'
 import { useAppStore } from '@/stores/app'
 import { FeatureFlags, resolveFeatureFlag } from '@/utils/featureFlags'
@@ -884,6 +1023,7 @@ const form = reactive({
   name: '',
   description: '',
   lottery_mode: 'no_threshold',
+  draw_mode: 'instant',
   startsAtLocal: '',
   endsAtLocal: '',
   draw_limit_mode: 'campaign_total',
@@ -973,6 +1113,18 @@ function toLocal(iso: string): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
+function onDrawModeChanged() {
+  if (form.draw_mode === 'scheduled') {
+    if (form.visual_style === 'wheel') form.visual_style = 'cards'
+    form.max_draws_per_period = 1
+    form.draw_limit_mode = 'campaign_total'
+    form.pool_mode = 'campaign_total'
+    form.chance_buffer_hours = 0
+    form.prizes = form.prizes.filter((p) => p.prize_type !== 'none')
+    if (!form.prizes.length) addEmptyPrize()
+  }
+}
+
 function openCreate() {
   editingId.value = null
   editingStatus.value = 'draft'
@@ -982,6 +1134,7 @@ function openCreate() {
   form.name = ''
   form.description = ''
   form.lottery_mode = 'no_threshold'
+  form.draw_mode = 'instant'
   form.startsAtLocal = toLocal(now.toISOString())
   form.endsAtLocal = toLocal(end.toISOString())
   form.draw_limit_mode = 'campaign_total'
@@ -1028,6 +1181,7 @@ function openEdit(l: GiftLotteryCampaign) {
   form.name = l.name
   form.description = l.description
   form.lottery_mode = l.lottery_mode
+  form.draw_mode = l.draw_mode || 'instant'
   form.startsAtLocal = toLocal(l.starts_at)
   form.endsAtLocal = toLocal(l.ends_at)
   form.draw_limit_mode = l.draw_limit_mode
@@ -1064,6 +1218,7 @@ async function saveLottery() {
       name: form.name,
       description: form.description,
       lottery_mode: form.lottery_mode,
+      draw_mode: form.draw_mode,
       starts_at: new Date(form.startsAtLocal).toISOString(),
       ends_at: new Date(form.endsAtLocal).toISOString(),
       draw_limit_mode: form.draw_limit_mode,
@@ -1261,6 +1416,90 @@ async function submitFulfill() {
   }
 }
 
+// Scheduled Raffle Entries Modal & Early Settle
+const entriesTarget = ref<GiftLotteryCampaign | null>(null)
+const entriesList = ref<GiftLotteryEntry[]>([])
+const entriesTotal = ref(0)
+const entriesPage = ref(1)
+const entriesPageSize = ref(50)
+const entriesStatusFilter = ref('')
+const entriesLoading = ref(false)
+const settleTarget = ref<GiftLotteryCampaign | null>(null)
+const settling = ref(false)
+
+function openEntriesModal(l: GiftLotteryCampaign) {
+  entriesTarget.value = l
+  entriesStatusFilter.value = ''
+  void loadEntries(1)
+}
+
+async function loadEntries(p = entriesPage.value) {
+  if (!entriesTarget.value) return
+  entriesPage.value = p
+  entriesLoading.value = true
+  try {
+    const res = await adminAPI.giftWallet.listLotteryEntries(entriesTarget.value.id, {
+      page: entriesPage.value,
+      page_size: entriesPageSize.value,
+      status: entriesStatusFilter.value || undefined
+    })
+    entriesList.value = res.items ?? []
+    entriesTotal.value = res.total ?? 0
+  } catch (err) {
+    appStore.showError(extractApiErrorMessage(err, t('common.unknownError')))
+  } finally {
+    entriesLoading.value = false
+  }
+}
+
+async function confirmSettleNow() {
+  if (!settleTarget.value) return
+  settling.value = true
+  try {
+    const res = await adminAPI.giftWallet.settleLottery(settleTarget.value.id)
+    appStore.showSuccess(
+      t('giftWallet.lottery.settleSuccess', {
+        entries: res.total_entries,
+        winners: res.winner_count
+      })
+    )
+    settleTarget.value = null
+    await Promise.all([loadLotteries(page.value), loadDraws(1)])
+    void appStore.fetchPublicSettings(true)
+  } catch (err) {
+    appStore.showError(extractApiErrorMessage(err, t('common.unknownError')))
+  } finally {
+    settling.value = false
+  }
+}
+
+function effectiveStatus(l: GiftLotteryCampaign): string {
+  if (l.status === 'active') {
+    const starts = new Date(l.starts_at).getTime()
+    if (Number.isFinite(starts) && starts > Date.now()) return 'upcoming'
+  }
+  return l.status
+}
+
+function formatDrawModeShort(dm?: string): string {
+  return dm === 'scheduled' ? t('giftWallet.lottery.drawModeShort.scheduled') : t('giftWallet.lottery.drawModeShort.instant')
+}
+
+function formatEntryStatus(s: string): string {
+  return ['enrolled', 'won', 'lost'].includes(s) ? t(`giftWallet.lottery.entryStatus.${s}`) : s
+}
+
+function entryStatusClass(s: string): string {
+  switch (s) {
+    case 'won':
+      return 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300'
+    case 'lost':
+      return 'bg-gray-200 text-gray-600 dark:bg-dark-700 dark:text-gray-400'
+    default:
+      return 'bg-violet-100 text-violet-700 dark:bg-violet-900/40 dark:text-violet-300'
+  }
+}
+
 // Formatters
 function fmt(v: number): string {
   return Number.isFinite(v) ? v.toFixed(2) : '0.00'
@@ -1297,7 +1536,7 @@ function formatPrizeType(pt: string): string {
   return valid.includes(pt) ? t(`giftWallet.lottery.prizeTypes.${pt}`) : pt
 }
 function formatStatus(s: string): string {
-  return ['draft', 'active', 'paused', 'ended'].includes(s) ? t(`giftWallet.campaigns.status.${s}`) : s
+  return ['draft', 'upcoming', 'active', 'paused', 'ended'].includes(s) ? t(`giftWallet.campaigns.status.${s}`) : s
 }
 function formatItemStatus(s: string): string {
   return ['available', 'assigned', 'voided'].includes(s) ? t(`giftWallet.lottery.itemStatus.${s}`) : s
@@ -1336,6 +1575,8 @@ function statusClass(s: string): string {
   switch (s) {
     case 'active':
       return 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300'
+    case 'upcoming':
+      return 'bg-indigo-100 text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-300'
     case 'paused':
       return 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200'
     case 'ended':

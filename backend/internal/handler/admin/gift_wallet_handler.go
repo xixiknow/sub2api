@@ -742,6 +742,39 @@ func (h *GiftWalletHandler) FulfillLotteryDraw(c *gin.Context) {
 	response.Success(c, out)
 }
 
+// ListLotteryEntries GET /api/v1/admin/gift-lotteries/:id/entries
+func (h *GiftWalletHandler) ListLotteryEntries(c *gin.Context) {
+	lotteryID, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil || lotteryID <= 0 {
+		response.BadRequest(c, "Invalid lottery ID")
+		return
+	}
+	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
+	pageSize, _ := strconv.Atoi(c.DefaultQuery("page_size", "50"))
+	items, pag, err := h.giftLotteryService.ListAdminEntries(c.Request.Context(), lotteryID, c.Query("status"), pagination.PaginationParams{Page: page, PageSize: pageSize})
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Paginated(c, items, pag.Total, pag.Page, pag.PageSize)
+}
+
+// SettleLottery POST /api/v1/admin/gift-lotteries/:id/settle
+func (h *GiftWalletHandler) SettleLottery(c *gin.Context) {
+	subject, _ := middleware2.GetAuthSubjectFromContext(c)
+	lotteryID, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil || lotteryID <= 0 {
+		response.BadRequest(c, "Invalid lottery ID")
+		return
+	}
+	out, err := h.giftLotteryService.SettleScheduledLotteryNow(c.Request.Context(), lotteryID, subject.UserID)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, out)
+}
+
 // GetOperationsReviewReport GET /api/v1/admin/gift-campaigns/review-report
 func (h *GiftWalletHandler) GetOperationsReviewReport(c *gin.Context) {
 	out, err := h.giftLotteryService.GetOperationsReviewReport(c.Request.Context(), c.Query("start_date"), c.Query("end_date"))

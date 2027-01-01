@@ -342,6 +342,52 @@ func (h *GiftWalletHandler) DrawLottery(c *gin.Context) {
 	response.Success(c, rec)
 }
 
+type giftLotteryEnrollRequest struct {
+	TurnstileToken        string `json:"turnstile_token"`
+	TencentCaptchaTicket  string `json:"tencent_captcha_ticket"`
+	TencentCaptchaRandstr string `json:"tencent_captcha_randstr"`
+}
+
+// EnrollLottery POST /api/v1/user/gift-wallet/lotteries/:id/enroll
+func (h *GiftWalletHandler) EnrollLottery(c *gin.Context) {
+	subject, ok := middleware2.GetAuthSubjectFromContext(c)
+	if !ok {
+		response.Unauthorized(c, "User not authenticated")
+		return
+	}
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil || id <= 0 {
+		response.BadRequest(c, "Invalid lottery ID")
+		return
+	}
+	var req giftLotteryEnrollRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.BadRequest(c, "Invalid request")
+		return
+	}
+	user, err := h.userService.GetByID(c.Request.Context(), subject.UserID)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	entry, err := h.giftLotteryService.EnrollScheduledLottery(
+		c.Request.Context(),
+		user,
+		id,
+		service.CaptchaProof{
+			TurnstileToken: req.TurnstileToken,
+			TencentTicket:  req.TencentCaptchaTicket,
+			TencentRandstr: req.TencentCaptchaRandstr,
+		},
+		ip.GetClientIP(c),
+	)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, entry)
+}
+
 // ListUserLotteryDraws GET /api/v1/user/gift-wallet/lotteries/draws
 func (h *GiftWalletHandler) ListUserLotteryDraws(c *gin.Context) {
 	subject, ok := middleware2.GetAuthSubjectFromContext(c)

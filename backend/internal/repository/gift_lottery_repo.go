@@ -26,7 +26,7 @@ func NewGiftLotteryRepository(sqlDB *sql.DB) service.GiftLotteryRepository {
 }
 
 const giftLotterySelectCols = `
-	id, campaign_key, name, description, lottery_mode, status, starts_at, ends_at,
+	id, campaign_key, name, description, lottery_mode, draw_mode, status, starts_at, ends_at, settled_at,
 	draw_limit_mode, max_draws_per_period, pool_mode,
 	task_type, task_threshold::double precision, task_grant_mode, visual_style, audience_filter,
 	chance_buffer_hours, validity_days,
@@ -41,12 +41,13 @@ type giftLotteryScanner interface {
 func scanGiftLottery(sc giftLotteryScanner) (*service.GiftLotteryCampaign, error) {
 	var (
 		c           service.GiftLotteryCampaign
+		settledAt   sql.NullTime
 		totalBudget sql.NullFloat64
 		createdBy   sql.NullInt64
 		updatedBy   sql.NullInt64
 	)
 	if err := sc.Scan(
-		&c.ID, &c.CampaignKey, &c.Name, &c.Description, &c.LotteryMode, &c.Status, &c.StartsAt, &c.EndsAt,
+		&c.ID, &c.CampaignKey, &c.Name, &c.Description, &c.LotteryMode, &c.DrawMode, &c.Status, &c.StartsAt, &c.EndsAt, &settledAt,
 		&c.DrawLimitMode, &c.MaxDrawsPerPeriod, &c.PoolMode,
 		&c.TaskType, &c.TaskThreshold, &c.TaskGrantMode, &c.VisualStyle, &c.AudienceFilter,
 		&c.ChanceBufferHours, &c.ValidityDays,
@@ -54,6 +55,13 @@ func scanGiftLottery(sc giftLotteryScanner) (*service.GiftLotteryCampaign, error
 		&createdBy, &updatedBy, &c.CreatedAt, &c.UpdatedAt,
 	); err != nil {
 		return nil, err
+	}
+	if strings.TrimSpace(c.DrawMode) == "" {
+		c.DrawMode = service.GiftLotteryDrawModeInstant
+	}
+	if settledAt.Valid {
+		t := settledAt.Time
+		c.SettledAt = &t
 	}
 	if totalBudget.Valid {
 		v := totalBudget.Float64
@@ -79,8 +87,10 @@ func mapGiftLotteryPQErr(err error) error {
 	switch pqErr.Constraint {
 	case "gift_lottery_campaigns_campaign_key_key":
 		return service.ErrGiftLotteryKeyConflict
-	case "uq_gift_lottery_draws_captcha_fp":
+	case "uq_gift_lottery_draws_captcha_fp", "uq_gift_lottery_entries_captcha_fp":
 		return service.ErrGiftLotteryCaptchaReplayed
+	case "uq_gift_lottery_entries_user":
+		return service.ErrGiftLotteryAlreadyEnrolled
 	default:
 		return err
 	}
@@ -224,6 +234,112 @@ func (r *giftLotteryRepository) loadPendingFulfillmentCounts(ctx context.Context
 	return nil
 }
 
+func (r *giftLotteryRepository) loadEntryCounts(ctx context.Context, items []service.GiftLotteryCampaign) error {
+	if len(items) == 0 {
+		return nil
+	}
+	ids := make([]int64, 0, len(items))
+	for _, it := range items {
+		ids = append(ids, it.ID)
+	}
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT lottery_id,
+		       COUNT(*) AS total_entries,
+		       COUNT(*) FILTER (WHERE status = 'won') AS winner_count
+		FROM gift_lottery_entries
+		WHERE lottery_id = ANY($1)
+		GROUP BY lottery_id
+	`, pq.Array(ids))
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rows.Close() }()
+
+	type pair struct{ total, won int }
+	counts := make(map[int64]pair, len(items))
+	for rows.Next() {
+		var lid int64
+		var p pair
+		if err := rows.Scan(&lid, &p.total, &p.won); err != nil {
+			return err
+		}
+		counts[lid] = p
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for i := range items {
+		p := counts[items[i].ID]
+		items[i].EntryCount = p.total
+		items[i].WinnerCount = p.won
+	}
+	return nil
+}
+
+func (r *giftLotteryRepository) ExpireEndedInstantLotteries(ctx context.Context, now time.Time) (int64, error) {
+	if r == nil || r.db == nil {
+		return 0, nil
+	}
+	res, err := r.db.ExecContext(ctx, `
+		UPDATE gift_lottery_campaigns
+		SET status = 'ended', updated_at = $1
+		WHERE draw_mode = 'instant'
+		  AND status IN ('active', 'paused')
+		  AND ends_at <= $1
+	`, now)
+	if err != nil {
+		return 0, err
+	}
+	endedCount, _ := res.RowsAffected()
+
+	// Expire stale task-threshold chances and keep reserved_chances synced.
+	_, _ = r.db.ExecContext(ctx, `
+		WITH expired AS (
+			UPDATE gift_lottery_chances
+			SET status = 'expired'
+			WHERE status = 'available' AND expires_at <= $1
+			RETURNING lottery_id
+		), counts AS (
+			SELECT lottery_id, COUNT(*) AS cnt FROM expired GROUP BY lottery_id
+		)
+		UPDATE gift_lottery_campaigns c
+		SET reserved_chances = GREATEST(0, c.reserved_chances - counts.cnt),
+		    updated_at = $1
+		FROM counts
+		WHERE c.id = counts.lottery_id
+	`, now)
+	return endedCount, nil
+}
+
+func (r *giftLotteryRepository) ListDueScheduledLotteryIDs(ctx context.Context, now time.Time) ([]int64, error) {
+	if r == nil || r.db == nil {
+		return nil, nil
+	}
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT id
+		FROM gift_lottery_campaigns
+		WHERE draw_mode = 'scheduled'
+		  AND status = 'active'
+		  AND settled_at IS NULL
+		  AND ends_at <= $1
+		ORDER BY ends_at ASC, id ASC
+	`, now)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	ids := make([]int64, 0)
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
 func (r *giftLotteryRepository) ListAdminLotteries(ctx context.Context, status string, params pagination.PaginationParams, now time.Time) ([]service.GiftLotteryCampaign, *pagination.PaginationResult, error) {
 	if r == nil || r.db == nil {
 		return []service.GiftLotteryCampaign{}, &pagination.PaginationResult{}, nil
@@ -280,6 +396,9 @@ func (r *giftLotteryRepository) ListAdminLotteries(ctx context.Context, status s
 	if err := r.loadPendingFulfillmentCounts(ctx, items); err != nil {
 		return nil, nil, err
 	}
+	if err := r.loadEntryCounts(ctx, items); err != nil {
+		return nil, nil, err
+	}
 	return items, buildGiftPaginationResult(total, page, pageSize), nil
 }
 
@@ -300,6 +419,14 @@ func (r *giftLotteryRepository) GetAdminLottery(ctx context.Context, id int64, n
 	var pending int
 	if err := r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM gift_lottery_draws WHERE lottery_id = $1 AND fulfillment_status = 'pending'`, c.ID).Scan(&pending); err == nil {
 		c.PendingFulfillments = pending
+	}
+	var entryCnt, winCnt int
+	if err := r.db.QueryRowContext(ctx, `
+		SELECT COUNT(*), COUNT(*) FILTER (WHERE status = 'won')
+		FROM gift_lottery_entries WHERE lottery_id = $1
+	`, c.ID).Scan(&entryCnt, &winCnt); err == nil {
+		c.EntryCount = entryCnt
+		c.WinnerCount = winCnt
 	}
 	return c, nil
 }
@@ -336,20 +463,20 @@ func (r *giftLotteryRepository) CreateLottery(ctx context.Context, c *service.Gi
 
 	created, err := scanGiftLottery(tx.QueryRowContext(ctx, `
 		INSERT INTO gift_lottery_campaigns (
-			campaign_key, name, description, lottery_mode, status, starts_at, ends_at,
+			campaign_key, name, description, lottery_mode, draw_mode, status, starts_at, ends_at,
 			draw_limit_mode, max_draws_per_period, pool_mode,
 			task_type, task_threshold, task_grant_mode, visual_style, audience_filter,
 			chance_buffer_hours, validity_days, total_budget_usd,
 			created_by, updated_by, created_at, updated_at
 		) VALUES (
-			$1, $2, $3, $4, $5, $6, $7,
-			$8, $9, $10,
-			$11, $12, $13, $14, $15,
-			$16, $17, $18,
-			$19, $19, $20, $20
+			$1, $2, $3, $4, $5, $6, $7, $8,
+			$9, $10, $11,
+			$12, $13, $14, $15, $16,
+			$17, $18, $19,
+			$20, $20, $21, $21
 		)
 		RETURNING `+giftLotterySelectCols,
-		c.CampaignKey, c.Name, c.Description, c.LotteryMode, c.Status, c.StartsAt, c.EndsAt,
+		c.CampaignKey, c.Name, c.Description, c.LotteryMode, c.DrawMode, c.Status, c.StartsAt, c.EndsAt,
 		c.DrawLimitMode, c.MaxDrawsPerPeriod, c.PoolMode,
 		c.TaskType, c.TaskThreshold, c.TaskGrantMode, c.VisualStyle, c.AudienceFilter,
 		c.ChanceBufferHours, c.ValidityDays, c.TotalBudgetUSD,
@@ -406,24 +533,25 @@ func (r *giftLotteryRepository) UpdateLottery(ctx context.Context, c *service.Gi
 		SET name = $2,
 		    description = $3,
 		    lottery_mode = $4,
-		    starts_at = $5,
-		    ends_at = $6,
-		    draw_limit_mode = $7,
-		    max_draws_per_period = $8,
-		    pool_mode = $9,
-		    task_type = $10,
-		    task_threshold = $11,
-		    task_grant_mode = $12,
-		    visual_style = $13,
-		    audience_filter = $14,
-		    chance_buffer_hours = $15,
-		    validity_days = $16,
-		    total_budget_usd = $17,
-		    updated_by = $18,
-		    updated_at = $19
+		    draw_mode = $5,
+		    starts_at = $6,
+		    ends_at = $7,
+		    draw_limit_mode = $8,
+		    max_draws_per_period = $9,
+		    pool_mode = $10,
+		    task_type = $11,
+		    task_threshold = $12,
+		    task_grant_mode = $13,
+		    visual_style = $14,
+		    audience_filter = $15,
+		    chance_buffer_hours = $16,
+		    validity_days = $17,
+		    total_budget_usd = $18,
+		    updated_by = $19,
+		    updated_at = $20
 		WHERE id = $1
 		RETURNING `+giftLotterySelectCols,
-		c.ID, c.Name, c.Description, c.LotteryMode, c.StartsAt, c.EndsAt,
+		c.ID, c.Name, c.Description, c.LotteryMode, c.DrawMode, c.StartsAt, c.EndsAt,
 		c.DrawLimitMode, c.MaxDrawsPerPeriod, c.PoolMode,
 		c.TaskType, c.TaskThreshold, c.TaskGrantMode, c.VisualStyle, c.AudienceFilter,
 		c.ChanceBufferHours, c.ValidityDays, c.TotalBudgetUSD,
@@ -1011,9 +1139,13 @@ func (r *giftLotteryRepository) HasActiveLottery(ctx context.Context, now time.T
 		SELECT EXISTS (
 			SELECT 1
 			FROM gift_lottery_campaigns c
-			WHERE c.status = 'active' AND c.starts_at <= $1 AND c.ends_at > $1
+			WHERE (
+				(c.status = 'active' AND c.starts_at <= $1 AND c.ends_at > $1)
+				OR (c.draw_mode = 'scheduled' AND c.settled_at IS NOT NULL AND c.settled_at > $1 - INTERVAL '3 days')
+			)
 			  AND (
 			      $2::boolean = TRUE
+			      OR (c.draw_mode = 'scheduled' AND c.settled_at IS NOT NULL)
 			      OR NOT EXISTS (
 			          SELECT 1 FROM gift_lottery_prizes p
 			          WHERE p.lottery_id = c.id
@@ -1059,12 +1191,19 @@ func (r *giftLotteryRepository) ListVisibleLotteriesForUser(ctx context.Context,
 		SELECT `+giftLotterySelectCols+`
 		FROM gift_lottery_campaigns c
 		WHERE (c.status = 'active' AND c.starts_at <= $1 AND c.ends_at > $1)
+		   OR (c.draw_mode = 'scheduled' AND c.settled_at IS NOT NULL AND c.settled_at > $1 - INTERVAL '7 days')
+		   OR (c.draw_mode = 'scheduled' AND EXISTS (
+		       SELECT 1 FROM gift_lottery_entries e
+		       WHERE e.lottery_id = c.id AND e.user_id = $2
+		         AND (e.settled_at IS NULL OR e.settled_at > $1 - INTERVAL '30 days')
+		   ))
 		   OR EXISTS (
 		       SELECT 1 FROM gift_lottery_chances ch
 		       WHERE ch.lottery_id = c.id AND ch.user_id = $2
 		         AND ch.status = 'available' AND ch.expires_at > $1
 		   )
-		ORDER BY c.starts_at DESC, c.id DESC
+		ORDER BY CASE WHEN c.status = 'active' AND c.settled_at IS NULL THEN 0 ELSE 1 END,
+		         c.starts_at DESC, c.id DESC
 	`, now, userID)
 	if err != nil {
 		return nil, err
@@ -1086,6 +1225,9 @@ func (r *giftLotteryRepository) ListVisibleLotteriesForUser(ctx context.Context,
 		if err := r.loadPrizesWithStock(ctx, &items[i], now); err != nil {
 			return nil, err
 		}
+	}
+	if err := r.loadEntryCounts(ctx, items); err != nil {
+		return nil, err
 	}
 	return items, nil
 }
@@ -1605,6 +1747,9 @@ func (r *giftLotteryRepository) ExecuteDrawAtomic(ctx context.Context, params se
 	if err != nil {
 		return nil, err
 	}
+	if lottery.DrawMode == service.GiftLotteryDrawModeScheduled {
+		return nil, service.ErrGiftLotteryUseEnroll
+	}
 
 	// 2. Re-check idempotency inside the lock (concurrent duplicate retry returns original result).
 	if existing, err := scanSingleDrawByKey(ctx, tx, params.LotteryID, params.UserID, params.IdempotencyKey); err == nil && existing != nil {
@@ -1763,163 +1908,9 @@ func (r *giftLotteryRepository) ExecuteDrawAtomic(ctx context.Context, params se
 	}
 
 	// 8. Atomic prize fulfillment dispatched by prize_type inside the SAME DB TX.
-	var (
-		lotIDPtr *int64
-		payload  service.GiftLotteryFulfillmentPayload
-	)
-
-	switch picked.PrizeType {
-	case service.GiftLotteryPrizeTypeNone:
-		// Non-winning slot
-
-	case service.GiftLotteryPrizeTypeGiftWallet:
-		amtDec := decimal.NewFromFloat(picked.AmountUSD).Round(service.UsageBillingMonetaryScale)
-		expiresAt := computeLotExpiry(lottery.ValidityDays, params.Now)
-		ref := fmt.Sprintf("lottery:draw:%d", drawID)
-		lid, created, err := insertIdempotentGiftLotTx(
-			ctx, tx, params.UserID, service.GiftSourceLottery, lottery.ID, ref,
-			amtDec, expiresAt, fmt.Sprintf("抽奖活动「%s」中奖：%s", lottery.Name, picked.Name), nil, params.Now,
-		)
-		if err != nil {
-			return nil, err
-		}
-		lotIDPtr = &lid
-		payload = service.GiftLotteryFulfillmentPayload{
-			LotID:        &lid,
-			AmountUSD:    picked.AmountUSD,
-			ValidityDays: lottery.ValidityDays,
-		}
-		if created {
-			amtF, _ := amtDec.Float64()
-			if _, err := tx.ExecContext(ctx, `
-				UPDATE gift_lottery_campaigns
-				SET granted_total_usd = granted_total_usd + $2, updated_at = $3
-				WHERE id = $1
-			`, lottery.ID, amtF, params.Now); err != nil {
-				return nil, err
-			}
-		}
-
-	case service.GiftLotteryPrizeTypeMainBalance:
-		amtDec := decimal.NewFromFloat(picked.AmountUSD).Round(service.UsageBillingMonetaryScale)
-		amtF, _ := amtDec.Float64()
-		if _, err := tx.ExecContext(ctx, `
-			UPDATE users SET balance = balance + $2, updated_at = $3 WHERE id = $1
-		`, params.UserID, amtF, params.Now); err != nil {
-			return nil, err
-		}
-		if _, err := tx.ExecContext(ctx, `
-			INSERT INTO redeem_codes (code, type, value, status, used_by, used_at, created_at, notes)
-			VALUES ($1, 'lottery_balance', $2, 'used', $3, $4, $4, $5)
-		`, fmt.Sprintf("LOTTERY-%d", drawID), amtF, params.UserID, params.Now, fmt.Sprintf("抽奖活动「%s」中奖：%s", lottery.Name, picked.Name)); err != nil {
-			return nil, err
-		}
-		if _, err := tx.ExecContext(ctx, `
-			UPDATE gift_lottery_campaigns
-			SET granted_total_usd = granted_total_usd + $2, updated_at = $3
-			WHERE id = $1
-		`, lottery.ID, amtF, params.Now); err != nil {
-			return nil, err
-		}
-		payload = service.GiftLotteryFulfillmentPayload{
-			AmountUSD: amtF,
-		}
-
-	case service.GiftLotteryPrizeTypeRedeemCode:
-		if picked.PrizeConfig.RedeemMode == service.GiftLotteryRedeemModePool {
-			items, err := claimPrizePoolItemsTx(ctx, tx, picked.ID, params.UserID, drawID, picked.ItemsNeededPerWin(), params.Now)
-			if err != nil {
-				return nil, err
-			}
-			codes := make([]string, 0, len(items))
-			for _, it := range items {
-				codes = append(codes, it.Payload)
-			}
-			payload = service.GiftLotteryFulfillmentPayload{
-				Codes: codes,
-				Items: items,
-			}
-		} else {
-			codeCount := max(1, picked.PrizeConfig.CodeCount)
-			codes := make([]string, 0, codeCount)
-			var codeExpiresAt *time.Time
-			if picked.PrizeConfig.CodeExpiresDays > 0 {
-				t := params.Now.AddDate(0, 0, picked.PrizeConfig.CodeExpiresDays)
-				codeExpiresAt = &t
-			}
-			rType := picked.PrizeConfig.RedeemType
-			rVal := picked.PrizeConfig.RedeemValue
-			if rType == service.RedeemTypeInvitation {
-				rVal = 0
-			}
-			vDays := picked.PrizeConfig.ValidityDays
-			if rType == service.RedeemTypeSubscription && vDays <= 0 {
-				vDays = 30
-			}
-			notes := fmt.Sprintf("抽奖活动「%s」中奖发放 (%s #%d)", lottery.Name, picked.Name, drawID)
-			for i := 0; i < codeCount; i++ {
-				code, genErr := generateLotteryRedeemCode()
-				if genErr != nil {
-					return nil, genErr
-				}
-				if _, err := tx.ExecContext(ctx, `
-					INSERT INTO redeem_codes (code, type, value, status, group_id, validity_days, expires_at, notes, created_at)
-					VALUES ($1, $2, $3, 'unused', $4, $5, $6, $7, $8)
-				`, code, rType, rVal, picked.PrizeConfig.GroupID, vDays, codeExpiresAt, notes, params.Now); err != nil {
-					return nil, err
-				}
-				codes = append(codes, code)
-			}
-			if budgetCost := picked.BudgetCostUSD(); budgetCost > 0 {
-				if _, err := tx.ExecContext(ctx, `
-					UPDATE gift_lottery_campaigns
-					SET granted_total_usd = granted_total_usd + $2, updated_at = $3
-					WHERE id = $1
-				`, lottery.ID, budgetCost, params.Now); err != nil {
-					return nil, err
-				}
-			}
-			payload = service.GiftLotteryFulfillmentPayload{
-				Codes:         codes,
-				RedeemType:    rType,
-				RedeemValue:   rVal,
-				AutoGenerated: true,
-				GroupID:       picked.PrizeConfig.GroupID,
-				GroupName:     picked.PrizeConfig.GroupName,
-				ValidityDays:  vDays,
-			}
-		}
-
-	case service.GiftLotteryPrizeTypeExternalPool:
-		items, err := claimPrizePoolItemsTx(ctx, tx, picked.ID, params.UserID, drawID, picked.ItemsNeededPerWin(), params.Now)
-		if err != nil {
-			return nil, err
-		}
-		payload = service.GiftLotteryFulfillmentPayload{
-			Items: items,
-		}
-
-	case service.GiftLotteryPrizeTypeSubscription:
-		if picked.PrizeConfig.GroupID == nil || *picked.PrizeConfig.GroupID <= 0 {
-			return nil, service.ErrGiftLotteryInvalidConfig.WithMetadata(map[string]string{"field": "group_id"})
-		}
-		vDays := max(1, picked.PrizeConfig.ValidityDays)
-		note := fmt.Sprintf("抽奖活动「%s」中奖发放 (%s #%d)", lottery.Name, picked.Name, drawID)
-		gName, expAt, err := grantSubscriptionInTx(ctx, tx, params.UserID, *picked.PrizeConfig.GroupID, vDays, note, params.Now)
-		if err != nil {
-			return nil, err
-		}
-		payload = service.GiftLotteryFulfillmentPayload{
-			GroupID:      picked.PrizeConfig.GroupID,
-			GroupName:    gName,
-			ValidityDays: vDays,
-			ExpiresAt:    &expAt,
-		}
-
-	case service.GiftLotteryPrizeTypeManual:
-		payload = service.GiftLotteryFulfillmentPayload{
-			Instructions: picked.PrizeConfig.Instructions,
-		}
+	lotIDPtr, payload, err := fulfillLotteryPrizeTx(ctx, tx, lottery, picked, params.UserID, drawID, params.Now)
+	if err != nil {
+		return nil, err
 	}
 
 	// Persist fulfillment_payload and lot_id on draw record.
@@ -1955,4 +1946,656 @@ func (r *giftLotteryRepository) ExecuteDrawAtomic(ctx context.Context, params se
 		Replayed:           false,
 		CreatedAt:          params.Now,
 	}, nil
+}
+
+// fulfillLotteryPrizeTx executes type-dispatched atomic prize fulfillment inside an active DB transaction.
+// Shared between instant ExecuteDrawAtomic and scheduled SettleScheduledLotteryAtomic.
+func fulfillLotteryPrizeTx(
+	ctx context.Context,
+	tx *sql.Tx,
+	lottery *service.GiftLotteryCampaign,
+	picked service.GiftLotteryPrize,
+	userID, drawID int64,
+	now time.Time,
+) (*int64, service.GiftLotteryFulfillmentPayload, error) {
+	var (
+		lotIDPtr *int64
+		payload  service.GiftLotteryFulfillmentPayload
+	)
+
+	switch picked.PrizeType {
+	case service.GiftLotteryPrizeTypeNone:
+		// Non-winning slot
+
+	case service.GiftLotteryPrizeTypeGiftWallet:
+		amtDec := decimal.NewFromFloat(picked.AmountUSD).Round(service.UsageBillingMonetaryScale)
+		expiresAt := computeLotExpiry(lottery.ValidityDays, now)
+		ref := fmt.Sprintf("lottery:draw:%d", drawID)
+		lid, created, err := insertIdempotentGiftLotTx(
+			ctx, tx, userID, service.GiftSourceLottery, lottery.ID, ref,
+			amtDec, expiresAt, fmt.Sprintf("抽奖活动「%s」中奖：%s", lottery.Name, picked.Name), nil, now,
+		)
+		if err != nil {
+			return nil, payload, err
+		}
+		lotIDPtr = &lid
+		payload = service.GiftLotteryFulfillmentPayload{
+			LotID:        &lid,
+			AmountUSD:    picked.AmountUSD,
+			ValidityDays: lottery.ValidityDays,
+		}
+		if created {
+			amtF, _ := amtDec.Float64()
+			if _, err := tx.ExecContext(ctx, `
+				UPDATE gift_lottery_campaigns
+				SET granted_total_usd = granted_total_usd + $2, updated_at = $3
+				WHERE id = $1
+			`, lottery.ID, amtF, now); err != nil {
+				return nil, payload, err
+			}
+		}
+
+	case service.GiftLotteryPrizeTypeMainBalance:
+		amtDec := decimal.NewFromFloat(picked.AmountUSD).Round(service.UsageBillingMonetaryScale)
+		amtF, _ := amtDec.Float64()
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE users SET balance = balance + $2, updated_at = $3 WHERE id = $1
+		`, userID, amtF, now); err != nil {
+			return nil, payload, err
+		}
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO redeem_codes (code, type, value, status, used_by, used_at, created_at, notes)
+			VALUES ($1, 'lottery_balance', $2, 'used', $3, $4, $4, $5)
+		`, fmt.Sprintf("LOTTERY-%d", drawID), amtF, userID, now, fmt.Sprintf("抽奖活动「%s」中奖：%s", lottery.Name, picked.Name)); err != nil {
+			return nil, payload, err
+		}
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE gift_lottery_campaigns
+			SET granted_total_usd = granted_total_usd + $2, updated_at = $3
+			WHERE id = $1
+		`, lottery.ID, amtF, now); err != nil {
+			return nil, payload, err
+		}
+		payload = service.GiftLotteryFulfillmentPayload{
+			AmountUSD: amtF,
+		}
+
+	case service.GiftLotteryPrizeTypeRedeemCode:
+		if picked.PrizeConfig.RedeemMode == service.GiftLotteryRedeemModePool {
+			items, err := claimPrizePoolItemsTx(ctx, tx, picked.ID, userID, drawID, picked.ItemsNeededPerWin(), now)
+			if err != nil {
+				return nil, payload, err
+			}
+			codes := make([]string, 0, len(items))
+			for _, it := range items {
+				codes = append(codes, it.Payload)
+			}
+			payload = service.GiftLotteryFulfillmentPayload{
+				Codes: codes,
+				Items: items,
+			}
+		} else {
+			codeCount := max(1, picked.PrizeConfig.CodeCount)
+			codes := make([]string, 0, codeCount)
+			var codeExpiresAt *time.Time
+			if picked.PrizeConfig.CodeExpiresDays > 0 {
+				t := now.AddDate(0, 0, picked.PrizeConfig.CodeExpiresDays)
+				codeExpiresAt = &t
+			}
+			rType := picked.PrizeConfig.RedeemType
+			rVal := picked.PrizeConfig.RedeemValue
+			if rType == service.RedeemTypeInvitation {
+				rVal = 0
+			}
+			vDays := picked.PrizeConfig.ValidityDays
+			if rType == service.RedeemTypeSubscription && vDays <= 0 {
+				vDays = 30
+			}
+			notes := fmt.Sprintf("抽奖活动「%s」中奖发放 (%s #%d)", lottery.Name, picked.Name, drawID)
+			for i := 0; i < codeCount; i++ {
+				code, genErr := generateLotteryRedeemCode()
+				if genErr != nil {
+					return nil, payload, genErr
+				}
+				if _, err := tx.ExecContext(ctx, `
+					INSERT INTO redeem_codes (code, type, value, status, group_id, validity_days, expires_at, notes, created_at)
+					VALUES ($1, $2, $3, 'unused', $4, $5, $6, $7, $8)
+				`, code, rType, rVal, picked.PrizeConfig.GroupID, vDays, codeExpiresAt, notes, now); err != nil {
+					return nil, payload, err
+				}
+				codes = append(codes, code)
+			}
+			if budgetCost := picked.BudgetCostUSD(); budgetCost > 0 {
+				if _, err := tx.ExecContext(ctx, `
+					UPDATE gift_lottery_campaigns
+					SET granted_total_usd = granted_total_usd + $2, updated_at = $3
+					WHERE id = $1
+				`, lottery.ID, budgetCost, now); err != nil {
+					return nil, payload, err
+				}
+			}
+			payload = service.GiftLotteryFulfillmentPayload{
+				Codes:         codes,
+				RedeemType:    rType,
+				RedeemValue:   rVal,
+				AutoGenerated: true,
+				GroupID:       picked.PrizeConfig.GroupID,
+				GroupName:     picked.PrizeConfig.GroupName,
+				ValidityDays:  vDays,
+			}
+		}
+
+	case service.GiftLotteryPrizeTypeExternalPool:
+		items, err := claimPrizePoolItemsTx(ctx, tx, picked.ID, userID, drawID, picked.ItemsNeededPerWin(), now)
+		if err != nil {
+			return nil, payload, err
+		}
+		payload = service.GiftLotteryFulfillmentPayload{
+			Items: items,
+		}
+
+	case service.GiftLotteryPrizeTypeSubscription:
+		if picked.PrizeConfig.GroupID == nil || *picked.PrizeConfig.GroupID <= 0 {
+			return nil, payload, service.ErrGiftLotteryInvalidConfig.WithMetadata(map[string]string{"field": "group_id"})
+		}
+		vDays := max(1, picked.PrizeConfig.ValidityDays)
+		note := fmt.Sprintf("抽奖活动「%s」中奖发放 (%s #%d)", lottery.Name, picked.Name, drawID)
+		gName, expAt, err := grantSubscriptionInTx(ctx, tx, userID, *picked.PrizeConfig.GroupID, vDays, note, now)
+		if err != nil {
+			return nil, payload, err
+		}
+		payload = service.GiftLotteryFulfillmentPayload{
+			GroupID:      picked.PrizeConfig.GroupID,
+			GroupName:    gName,
+			ValidityDays: vDays,
+			ExpiresAt:    &expAt,
+		}
+
+	case service.GiftLotteryPrizeTypeManual:
+		payload = service.GiftLotteryFulfillmentPayload{
+			Instructions: picked.PrizeConfig.Instructions,
+		}
+	}
+
+	return lotIDPtr, payload, nil
+}
+
+// ---- Phase 6: Scheduled Batch Draw (Enroll, Atomic Settle, Entries & Public Winners) ----
+
+func (r *giftLotteryRepository) EnrollScheduledLotteryAtomic(ctx context.Context, params service.GiftLotteryEnrollParams) (*service.GiftLotteryEntry, error) {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	lottery, err := scanGiftLottery(tx.QueryRowContext(ctx, "SELECT "+giftLotterySelectCols+" FROM gift_lottery_campaigns WHERE id = $1 FOR UPDATE", params.LotteryID))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, service.ErrGiftLotteryNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	if lottery.DrawMode != service.GiftLotteryDrawModeScheduled {
+		return nil, service.ErrGiftLotteryNotScheduled
+	}
+	if lottery.SettledAt != nil {
+		return nil, service.ErrGiftLotteryAlreadySettled
+	}
+	if lottery.Status != service.GiftCampaignStatusActive || params.Now.Before(lottery.StartsAt) || !params.Now.Before(lottery.EndsAt) {
+		return nil, service.ErrGiftLotteryNotActive
+	}
+	if err := checkAudienceInTx(ctx, tx, lottery, params.UserID, params.UserCreatedAt); err != nil {
+		return nil, err
+	}
+	if lottery.LotteryMode == service.GiftLotteryModeTaskThreshold {
+		progress, err := evaluateLotteryTaskProgressQuery(ctx, tx, lottery, params.UserID, params.Now)
+		if err != nil {
+			return nil, err
+		}
+		if progress+1e-9 < lottery.TaskThreshold {
+			return nil, service.ErrGiftLotteryTaskNotMet
+		}
+	}
+
+	var entry service.GiftLotteryEntry
+	err = tx.QueryRowContext(ctx, `
+		INSERT INTO gift_lottery_entries (lottery_id, user_id, status, captcha_fingerprint, created_at)
+		VALUES ($1, $2, 'enrolled', $3, $4)
+		RETURNING id, lottery_id, user_id, status, created_at
+	`, lottery.ID, params.UserID, params.CaptchaFingerprint, params.Now).Scan(
+		&entry.ID, &entry.LotteryID, &entry.UserID, &entry.Status, &entry.CreatedAt,
+	)
+	if err != nil {
+		return nil, mapGiftLotteryPQErr(err)
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return &entry, nil
+}
+
+// SettleScheduledLotteryAtomic atomically draws winners from all enrolled entries using a
+// cryptographically unbiased Fisher-Yates shuffle and delivers all rewards in ONE DB transaction.
+func (r *giftLotteryRepository) SettleScheduledLotteryAtomic(
+	ctx context.Context,
+	lotteryID int64,
+	grantEnabled bool,
+	now time.Time,
+	randInt func(n int64) (int64, error),
+) (*service.GiftLotterySettleResult, error) {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	lottery, err := scanGiftLottery(tx.QueryRowContext(ctx, "SELECT "+giftLotterySelectCols+" FROM gift_lottery_campaigns WHERE id = $1 FOR UPDATE", lotteryID))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, service.ErrGiftLotteryNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	if lottery.DrawMode != service.GiftLotteryDrawModeScheduled {
+		return nil, service.ErrGiftLotteryNotScheduled
+	}
+	if lottery.SettledAt != nil {
+		return &service.GiftLotterySettleResult{
+			LotteryID:      lottery.ID,
+			AlreadySettled: true,
+			SettledAt:      *lottery.SettledAt,
+		}, nil
+	}
+
+	poolDate := service.GiftLotterySentinelDate
+	prizes, err := ensureAndLockLotteryStockTx(ctx, tx, lottery.ID, poolDate, now)
+	if err != nil {
+		return nil, err
+	}
+
+	// Pre-settlement gate: if any winning prize requires gift wallet while disabled, fail cleanly before mutating anything.
+	for _, p := range prizes {
+		if p.RemainingStock > 0 && p.UsesGiftWallet() && !grantEnabled {
+			return nil, service.ErrGiftLotteryGiftWalletRequired
+		}
+	}
+
+	// Load and lock all enrolled participants.
+	entryRows, err := tx.QueryContext(ctx, `
+		SELECT id, user_id
+		FROM gift_lottery_entries
+		WHERE lottery_id = $1 AND status = 'enrolled'
+		ORDER BY id ASC
+		FOR UPDATE
+	`, lottery.ID)
+	if err != nil {
+		return nil, err
+	}
+	type enrolledParticipant struct {
+		entryID int64
+		userID  int64
+	}
+	participants := make([]enrolledParticipant, 0)
+	for entryRows.Next() {
+		var p enrolledParticipant
+		if err := entryRows.Scan(&p.entryID, &p.userID); err != nil {
+			_ = entryRows.Close()
+			return nil, err
+		}
+		participants = append(participants, p)
+	}
+	_ = entryRows.Close()
+	if err := entryRows.Err(); err != nil {
+		return nil, err
+	}
+
+	// Build winning prize slots in sort_order priority, respecting remaining stock, item pool capacity, and total_budget_usd.
+	winningSlots := make([]service.GiftLotteryPrize, 0)
+	grantedDec := decimal.NewFromFloat(lottery.GrantedTotalUSD)
+	for _, p := range prizes {
+		norm := p
+		norm.Normalize()
+		if !norm.IsWinning() || norm.RemainingStock <= 0 {
+			continue
+		}
+		capCount := norm.RemainingStock
+		if norm.UsesItemPool() {
+			perWin := max(1, norm.ItemsNeededPerWin())
+			poolCap := norm.AvailablePoolItems / perWin
+			if poolCap < capCount {
+				capCount = poolCap
+			}
+		}
+		for s := 0; s < capCount; s++ {
+			if cost := norm.BudgetCostUSD(); lottery.TotalBudgetUSD != nil && *lottery.TotalBudgetUSD > 0 && cost > 0 {
+				nextGranted := grantedDec.Add(decimal.NewFromFloat(cost))
+				if nextGranted.GreaterThan(decimal.NewFromFloat(*lottery.TotalBudgetUSD)) {
+					break
+				}
+				grantedDec = nextGranted
+			}
+			winningSlots = append(winningSlots, norm)
+		}
+	}
+
+	// Cryptographically fair shuffle of all enrolled participants.
+	if err := service.ShuffleLotterySlice(participants, randInt); err != nil {
+		return nil, err
+	}
+
+	result := &service.GiftLotterySettleResult{
+		LotteryID:    lottery.ID,
+		TotalEntries: len(participants),
+		SettledAt:    now,
+	}
+	affectedSeen := make(map[int64]struct{})
+
+	for idx, participant := range participants {
+		if idx < len(winningSlots) {
+			picked := winningSlots[idx]
+			if _, err := tx.ExecContext(ctx, `
+				UPDATE gift_lottery_prize_stock
+				SET remaining_stock = remaining_stock - 1, updated_at = $4
+				WHERE lottery_id = $1 AND prize_id = $2 AND pool_date = $3::date AND remaining_stock > 0
+			`, lottery.ID, picked.ID, poolDate, now); err != nil {
+				return nil, err
+			}
+
+			fulfillmentStatus := service.GiftLotteryFulfillmentDelivered
+			if picked.PrizeType == service.GiftLotteryPrizeTypeManual {
+				fulfillmentStatus = service.GiftLotteryFulfillmentPending
+			}
+			idemKey := fmt.Sprintf("scheduled:%d:%d", lottery.ID, participant.userID)
+			var drawID int64
+			if err := tx.QueryRowContext(ctx, `
+				INSERT INTO gift_lottery_draws (
+					lottery_id, user_id, period_date, pool_date,
+					prize_id, prize_name, prize_type, amount_usd, won,
+					fulfillment_status, idempotency_key, captcha_fingerprint, created_at
+				) VALUES ($1, $2, $3::date, $4::date, $5, $6, $7, $8, TRUE, $9, $10, '', $11)
+				RETURNING id
+			`, lottery.ID, participant.userID, service.GiftLotterySentinelDate, poolDate,
+				picked.ID, picked.Name, picked.PrizeType, picked.AmountUSD,
+				fulfillmentStatus, idemKey, now).Scan(&drawID); err != nil {
+				return nil, err
+			}
+
+			lotIDPtr, payload, err := fulfillLotteryPrizeTx(ctx, tx, lottery, picked, participant.userID, drawID, now)
+			if err != nil {
+				return nil, err
+			}
+			if _, err := tx.ExecContext(ctx, `
+				UPDATE gift_lottery_draws
+				SET lot_id = $2, fulfillment_payload = $3::jsonb
+				WHERE id = $1
+			`, drawID, lotIDPtr, string(marshalFulfillmentPayload(payload))); err != nil {
+				return nil, err
+			}
+			if _, err := tx.ExecContext(ctx, `
+				UPDATE gift_lottery_entries
+				SET status = 'won',
+				    draw_id = $2,
+				    prize_id = $3,
+				    prize_name = $4,
+				    prize_type = $5,
+				    settled_at = $6
+				WHERE id = $1
+			`, participant.entryID, drawID, picked.ID, picked.Name, picked.PrizeType, now); err != nil {
+				return nil, err
+			}
+
+			result.WinnerCount++
+			if _, ok := affectedSeen[participant.userID]; !ok {
+				affectedSeen[participant.userID] = struct{}{}
+				result.AffectedUserIDs = append(result.AffectedUserIDs, participant.userID)
+			}
+			if picked.PrizeType == service.GiftLotteryPrizeTypeSubscription && payload.GroupID != nil && *payload.GroupID > 0 {
+				result.SubscriptionPairs = append(result.SubscriptionPairs, [2]int64{participant.userID, *payload.GroupID})
+			}
+			result.Draws = append(result.Draws, service.GiftLotteryDrawRecord{
+				ID:                 drawID,
+				LotteryID:          lottery.ID,
+				LotteryName:        lottery.Name,
+				UserID:             participant.userID,
+				PrizeID:            picked.ID,
+				PrizeName:          picked.Name,
+				PrizeType:          picked.PrizeType,
+				AmountUSD:          picked.AmountUSD,
+				Won:                true,
+				LotID:              lotIDPtr,
+				FulfillmentStatus:  fulfillmentStatus,
+				FulfillmentPayload: payload,
+				IdempotencyKey:     idemKey,
+				CreatedAt:          now,
+			})
+		} else {
+			if _, err := tx.ExecContext(ctx, `
+				UPDATE gift_lottery_entries
+				SET status = 'lost', settled_at = $2
+				WHERE id = $1
+			`, participant.entryID, now); err != nil {
+				return nil, err
+			}
+		}
+	}
+
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE gift_lottery_campaigns
+		SET status = 'ended', settled_at = $2, updated_at = $2
+		WHERE id = $1
+	`, lottery.ID, now); err != nil {
+		return nil, err
+	}
+
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
+func (r *giftLotteryRepository) ListEntries(ctx context.Context, lotteryID int64, status string, params pagination.PaginationParams) ([]service.GiftLotteryEntry, *pagination.PaginationResult, error) {
+	if r == nil || r.db == nil || lotteryID <= 0 {
+		return []service.GiftLotteryEntry{}, &pagination.PaginationResult{}, nil
+	}
+	where := []string{"e.lottery_id = $1"}
+	args := []any{lotteryID}
+	idx := 2
+	if status != "" {
+		where = append(where, fmt.Sprintf("e.status = $%d", idx))
+		args = append(args, status)
+		idx++
+	}
+	whereSQL := "WHERE " + joinAND(where)
+	var total int64
+	if err := r.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM gift_lottery_entries e "+whereSQL, args...).Scan(&total); err != nil {
+		return nil, nil, err
+	}
+	page := params.Page
+	if page < 1 {
+		page = 1
+	}
+	pageSize := params.Limit()
+	offset := params.Offset()
+	args = append(args, pageSize, offset)
+
+	rows, err := r.db.QueryContext(ctx, fmt.Sprintf(`
+		SELECT e.id, e.lottery_id, e.user_id, COALESCE(u.email, ''),
+		       e.status, e.draw_id, e.prize_id, e.prize_name, e.prize_type,
+		       e.created_at, e.settled_at
+		FROM gift_lottery_entries e
+		LEFT JOIN users u ON u.id = e.user_id
+		%s
+		ORDER BY CASE WHEN e.status = 'won' THEN 0 WHEN e.status = 'enrolled' THEN 1 ELSE 2 END,
+		         e.id ASC
+		LIMIT $%d OFFSET $%d
+	`, whereSQL, idx, idx+1), args...)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	items := make([]service.GiftLotteryEntry, 0)
+	for rows.Next() {
+		var (
+			ent       service.GiftLotteryEntry
+			drawID    sql.NullInt64
+			prizeID   sql.NullInt64
+			settledAt sql.NullTime
+		)
+		if err := rows.Scan(
+			&ent.ID, &ent.LotteryID, &ent.UserID, &ent.UserEmail,
+			&ent.Status, &drawID, &prizeID, &ent.PrizeName, &ent.PrizeType,
+			&ent.CreatedAt, &settledAt,
+		); err != nil {
+			return nil, nil, err
+		}
+		if drawID.Valid {
+			v := drawID.Int64
+			ent.DrawID = &v
+		}
+		if prizeID.Valid {
+			v := prizeID.Int64
+			ent.PrizeID = &v
+		}
+		if settledAt.Valid {
+			t := settledAt.Time
+			ent.SettledAt = &t
+		}
+		items = append(items, ent)
+	}
+	return items, buildGiftPaginationResult(total, page, pageSize), rows.Err()
+}
+
+func (r *giftLotteryRepository) GetUserEntryAndDraw(ctx context.Context, lotteryID, userID int64) (*service.GiftLotteryEntry, *service.GiftLotteryDrawRecord, error) {
+	if r == nil || r.db == nil || lotteryID <= 0 || userID <= 0 {
+		return nil, nil, nil
+	}
+	var (
+		ent       service.GiftLotteryEntry
+		drawID    sql.NullInt64
+		prizeID   sql.NullInt64
+		settledAt sql.NullTime
+	)
+	err := r.db.QueryRowContext(ctx, `
+		SELECT id, lottery_id, user_id, status, draw_id, prize_id, prize_name, prize_type, created_at, settled_at
+		FROM gift_lottery_entries
+		WHERE lottery_id = $1 AND user_id = $2
+	`, lotteryID, userID).Scan(
+		&ent.ID, &ent.LotteryID, &ent.UserID, &ent.Status,
+		&drawID, &prizeID, &ent.PrizeName, &ent.PrizeType, &ent.CreatedAt, &settledAt,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil, nil
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	if drawID.Valid {
+		v := drawID.Int64
+		ent.DrawID = &v
+	}
+	if prizeID.Valid {
+		v := prizeID.Int64
+		ent.PrizeID = &v
+	}
+	if settledAt.Valid {
+		t := settledAt.Time
+		ent.SettledAt = &t
+	}
+	var drawRec *service.GiftLotteryDrawRecord
+	if ent.DrawID != nil && *ent.DrawID > 0 {
+		var (
+			rec         service.GiftLotteryDrawRecord
+			lotID       sql.NullInt64
+			chanceID    sql.NullInt64
+			rawPayload  []byte
+			fulfilledBy sql.NullInt64
+			fulfilledAt sql.NullTime
+		)
+		dErr := r.db.QueryRowContext(ctx, `
+			SELECT d.id, d.lottery_id, COALESCE(c.name, ''), d.user_id,
+			       to_char(d.period_date, 'YYYY-MM-DD'), to_char(d.pool_date, 'YYYY-MM-DD'),
+			       d.prize_id, d.prize_name, d.prize_type, d.amount_usd::double precision, d.won,
+			       d.lot_id, d.chance_id, d.fulfillment_status, d.fulfillment_payload,
+			       d.fulfilled_by, d.fulfilled_at, d.fulfillment_note,
+			       d.idempotency_key, d.created_at
+			FROM gift_lottery_draws d
+			LEFT JOIN gift_lottery_campaigns c ON c.id = d.lottery_id
+			WHERE d.id = $1
+		`, *ent.DrawID).Scan(
+			&rec.ID, &rec.LotteryID, &rec.LotteryName, &rec.UserID,
+			&rec.PeriodDate, &rec.PoolDate,
+			&rec.PrizeID, &rec.PrizeName, &rec.PrizeType, &rec.AmountUSD, &rec.Won,
+			&lotID, &chanceID, &rec.FulfillmentStatus, &rawPayload,
+			&fulfilledBy, &fulfilledAt, &rec.FulfillmentNote,
+			&rec.IdempotencyKey, &rec.CreatedAt,
+		)
+		if dErr == nil {
+			if lotID.Valid {
+				v := lotID.Int64
+				rec.LotID = &v
+			}
+			if chanceID.Valid {
+				v := chanceID.Int64
+				rec.ChanceID = &v
+			}
+			if fulfilledBy.Valid {
+				v := fulfilledBy.Int64
+				rec.FulfilledBy = &v
+			}
+			if fulfilledAt.Valid {
+				v := fulfilledAt.Time
+				rec.FulfilledAt = &v
+			}
+			rec.FulfillmentPayload = unmarshalFulfillmentPayload(rawPayload)
+			drawRec = &rec
+		}
+	}
+	return &ent, drawRec, nil
+}
+
+func (r *giftLotteryRepository) ListPublicWinners(ctx context.Context, lotteryID int64, limit int) ([]service.PublicLotteryWinner, error) {
+	if r == nil || r.db == nil || lotteryID <= 0 {
+		return nil, nil
+	}
+	if limit <= 0 || limit > 200 {
+		limit = 100
+	}
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT COALESCE(u.email, ''), d.prize_name, d.prize_type, d.amount_usd::double precision,
+		       COALESCE(p.prize_config, '{}'::jsonb)
+		FROM gift_lottery_draws d
+		LEFT JOIN users u ON u.id = d.user_id
+		LEFT JOIN gift_lottery_prizes p ON p.id = d.prize_id
+		WHERE d.lottery_id = $1 AND d.won = TRUE
+		ORDER BY COALESCE(p.sort_order, 9999) ASC, d.id ASC
+		LIMIT $2
+	`, lotteryID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	out := make([]service.PublicLotteryWinner, 0)
+	for rows.Next() {
+		var (
+			email  string
+			w      service.PublicLotteryWinner
+			rawCfg []byte
+		)
+		if err := rows.Scan(&email, &w.PrizeName, &w.PrizeType, &w.AmountUSD, &rawCfg); err != nil {
+			return nil, err
+		}
+		w.MaskedUser = service.MaskEmailForPublicWinner(email)
+		tmp := service.GiftLotteryPrize{
+			PrizeType:   w.PrizeType,
+			AmountUSD:   w.AmountUSD,
+			PrizeConfig: unmarshalPrizeConfig(rawCfg),
+		}
+		tmp.Normalize()
+		w.SummaryHint = tmp.SummaryHint()
+		out = append(out, w)
+	}
+	return out, rows.Err()
 }

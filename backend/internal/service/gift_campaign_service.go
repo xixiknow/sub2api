@@ -15,6 +15,7 @@ import (
 )
 
 type GiftCampaignRepository interface {
+	ExpireEndedCampaigns(ctx context.Context, now time.Time) (int64, error)
 	ListCampaigns(ctx context.Context, status string, params pagination.PaginationParams) ([]GiftCampaign, *pagination.PaginationResult, error)
 	GetByID(ctx context.Context, id int64) (*GiftCampaign, error)
 	GetActiveMainCampaign(ctx context.Context, at time.Time) (*GiftCampaign, error)
@@ -109,6 +110,7 @@ func (s *GiftCampaignService) ListCampaigns(ctx context.Context, status string, 
 	if s.repo == nil {
 		return nil, nil, ErrServiceUnavailable
 	}
+	_, _ = s.repo.ExpireEndedCampaigns(ctx, s.now().UTC())
 	return s.repo.ListCampaigns(ctx, strings.TrimSpace(status), params)
 }
 
@@ -119,6 +121,7 @@ func (s *GiftCampaignService) GetCampaign(ctx context.Context, id int64) (*GiftC
 	if s.repo == nil {
 		return nil, ErrServiceUnavailable
 	}
+	_, _ = s.repo.ExpireEndedCampaigns(ctx, s.now().UTC())
 	c, err := s.repo.GetByID(ctx, id)
 	if err != nil {
 		return nil, err
@@ -398,6 +401,7 @@ func (s *GiftCampaignService) GetPublicActiveCampaign(ctx context.Context) (*Pub
 		return &PublicActiveCampaign{Active: false}, nil
 	}
 	now := s.now().UTC()
+	_, _ = s.repo.ExpireEndedCampaigns(ctx, now)
 	c, err := s.repo.GetActiveMainCampaign(ctx, now)
 	if err != nil {
 		return nil, err

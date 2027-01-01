@@ -59,6 +59,7 @@ func RegisterUserRoutes(
 				user.GET("/gift-wallet/lotteries/draws", h.GiftWallet.ListUserLotteryDraws)
 				user.POST("/gift-wallet/lotteries/:id/claim-chance", h.GiftWallet.ClaimLotteryChance)
 				user.POST("/gift-wallet/lotteries/:id/draw", panelRateLimiter.Heavy(), h.GiftWallet.DrawLottery)
+				user.POST("/gift-wallet/lotteries/:id/enroll", panelRateLimiter.Heavy(), h.GiftWallet.EnrollLottery)
 			}
 			user.GET("/qqbot-binding", h.QQBot.GetMyBinding)
 			user.DELETE("/qqbot-binding", h.QQBot.UnbindMine)

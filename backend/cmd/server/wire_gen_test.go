@@ -109,6 +109,7 @@ func TestProvideCleanup_WithMinimalDependencies_NoPanic(t *testing.T) {
 		nil, // pluginManager
 		nil, // upstreamBalance
 		nil, // iqGroupTest
+		nil, // giftLottery
 	)
 
 	require.NotPanics(t, func() {

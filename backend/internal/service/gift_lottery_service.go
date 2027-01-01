@@ -2,7 +2,9 @@ package service
 
 import (
 	"context"
+	"log"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
@@ -20,6 +22,14 @@ type GiftLotteryDrawParams struct {
 	RandInt            func(n int64) (int64, error)
 }
 
+type GiftLotteryEnrollParams struct {
+	LotteryID          int64
+	UserID             int64
+	UserCreatedAt      time.Time
+	CaptchaFingerprint string
+	Now                time.Time
+}
+
 type GiftLotteryRepository interface {
 	ListAdminLotteries(ctx context.Context, status string, params pagination.PaginationParams, now time.Time) ([]GiftLotteryCampaign, *pagination.PaginationResult, error)
 	GetAdminLottery(ctx context.Context, id int64, now time.Time) (*GiftLotteryCampaign, error)
@@ -32,6 +42,15 @@ type GiftLotteryRepository interface {
 	DeletePrizeItem(ctx context.Context, lotteryID, prizeID, itemID int64, operatorID int64, now time.Time) error
 	FulfillDraw(ctx context.Context, drawID, operatorID int64, input GiftLotteryFulfillDrawInput, now time.Time) (*GiftLotteryDrawRecord, error)
 	ListDraws(ctx context.Context, lotteryID *int64, userID *int64, fulfillmentStatus string, params pagination.PaginationParams) ([]GiftLotteryDrawRecord, *pagination.PaginationResult, error)
+
+	// Lifecycle auto-end & scheduled batch draw:
+	ExpireEndedInstantLotteries(ctx context.Context, now time.Time) (int64, error)
+	ListDueScheduledLotteryIDs(ctx context.Context, now time.Time) ([]int64, error)
+	EnrollScheduledLotteryAtomic(ctx context.Context, params GiftLotteryEnrollParams) (*GiftLotteryEntry, error)
+	SettleScheduledLotteryAtomic(ctx context.Context, lotteryID int64, grantEnabled bool, now time.Time, randInt func(n int64) (int64, error)) (*GiftLotterySettleResult, error)
+	ListEntries(ctx context.Context, lotteryID int64, status string, params pagination.PaginationParams) ([]GiftLotteryEntry, *pagination.PaginationResult, error)
+	GetUserEntryAndDraw(ctx context.Context, lotteryID, userID int64) (*GiftLotteryEntry, *GiftLotteryDrawRecord, error)
+	ListPublicWinners(ctx context.Context, lotteryID int64, limit int) ([]PublicLotteryWinner, error)
 
 	// User-facing lottery views, task evaluation, chance reservation, and atomic draw:
 	HasActiveLottery(ctx context.Context, now time.Time, giftWalletEnabled bool) (bool, error)
@@ -60,6 +79,12 @@ type GiftLotteryService struct {
 	now               func() time.Time
 	randInt           func(n int64) (int64, error)
 	onLotteryChanged  func()
+
+	processMu sync.Mutex
+	stopCh    chan struct{}
+	startOnce sync.Once
+	stopOnce  sync.Once
+	wg        sync.WaitGroup
 }
 
 // SetCacheInvalidators attaches optional main-balance & subscription cache invalidators
@@ -92,14 +117,102 @@ func (s *GiftLotteryService) notifyLotteryChanged() {
 	}
 }
 
+// StartScheduler starts a periodic background loop that auto-ends expired instant lotteries
+// and atomically settles due scheduled-draw lotteries right when ends_at is reached.
+func (s *GiftLotteryService) StartScheduler(interval time.Duration) {
+	if s == nil || s.repo == nil || s.isSimpleMode() || interval <= 0 {
+		return
+	}
+	s.startOnce.Do(func() {
+		s.stopCh = make(chan struct{})
+		s.wg.Add(1)
+		go func() {
+			defer s.wg.Done()
+			ticker := time.NewTicker(interval)
+			defer ticker.Stop()
+
+			s.runSchedulerTick()
+			for {
+				select {
+				case <-ticker.C:
+					s.runSchedulerTick()
+				case <-s.stopCh:
+					return
+				}
+			}
+		}()
+	})
+}
+
+// Stop halts the background lottery scheduler cleanly (idempotent).
+func (s *GiftLotteryService) Stop() {
+	if s == nil || s.stopCh == nil {
+		return
+	}
+	s.stopOnce.Do(func() {
+		close(s.stopCh)
+	})
+	s.wg.Wait()
+}
+
+func (s *GiftLotteryService) runSchedulerTick() {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	s.ProcessDueLotteries(ctx)
+}
+
+// ProcessDueLotteries auto-ends expired instant lotteries and atomically settles any
+// scheduled-draw lotteries whose ends_at <= now. Safe to call concurrently & idempotently.
+func (s *GiftLotteryService) ProcessDueLotteries(ctx context.Context) {
+	if s == nil || s.repo == nil || s.isSimpleMode() {
+		return
+	}
+	if !s.processMu.TryLock() {
+		return
+	}
+	defer s.processMu.Unlock()
+
+	now := s.now().UTC()
+	changed := false
+
+	if ended, err := s.repo.ExpireEndedInstantLotteries(ctx, now); err != nil {
+		log.Printf("[GiftLottery] ExpireEndedInstantLotteries failed: %v", err)
+	} else if ended > 0 {
+		changed = true
+		log.Printf("[GiftLottery] Auto-ended %d expired instant lotteries", ended)
+	}
+
+	dueIDs, err := s.repo.ListDueScheduledLotteryIDs(ctx, now)
+	if err != nil {
+		log.Printf("[GiftLottery] ListDueScheduledLotteryIDs failed: %v", err)
+	} else if len(dueIDs) > 0 {
+		grantEnabled := s.isGrantEnabled(ctx)
+		for _, id := range dueIDs {
+			res, settleErr := s.repo.SettleScheduledLotteryAtomic(ctx, id, grantEnabled, now, s.randInt)
+			if settleErr != nil {
+				log.Printf("[GiftLottery] Auto-settle scheduled lottery #%d failed: %v", id, settleErr)
+				continue
+			}
+			if res != nil && !res.AlreadySettled {
+				changed = true
+				s.invalidateSettleCaches(ctx, res)
+				log.Printf("[GiftLottery] Auto-settled scheduled lottery #%d: entries=%d winners=%d", id, res.TotalEntries, res.WinnerCount)
+			}
+		}
+	}
+
+	if changed {
+		s.notifyLotteryChanged()
+	}
+}
+
 // HasActiveLottery reports whether at least one playable lottery campaign is currently
-// active within its [starts_at, ends_at) window. Lotteries using non-gift-wallet prizes
-// (redeem codes, accounts/CDKeys, main balance, subscriptions, manual prizes) remain
-// active even when Gift Wallet is disabled.
+// active within its [starts_at, ends_at) window (or a recently settled scheduled lottery).
 func (s *GiftLotteryService) HasActiveLottery(ctx context.Context) bool {
 	if s == nil || s.isSimpleMode() || s.repo == nil {
 		return false
 	}
+	s.ProcessDueLotteries(ctx)
 	ok, err := s.repo.HasActiveLottery(ctx, s.now().UTC(), s.isGrantEnabled(ctx))
 	if err != nil {
 		return false
@@ -194,6 +307,7 @@ func (s *GiftLotteryService) ListAdminLotteries(ctx context.Context, status stri
 	if s.repo == nil {
 		return nil, nil, ErrServiceUnavailable
 	}
+	s.ProcessDueLotteries(ctx)
 	return s.repo.ListAdminLotteries(ctx, strings.TrimSpace(status), params, s.now().UTC())
 }
 
@@ -204,6 +318,7 @@ func (s *GiftLotteryService) GetAdminLottery(ctx context.Context, id int64) (*Gi
 	if s.repo == nil {
 		return nil, ErrServiceUnavailable
 	}
+	s.ProcessDueLotteries(ctx)
 	c, err := s.repo.GetAdminLottery(ctx, id, s.now().UTC())
 	if err != nil {
 		return nil, err
@@ -234,6 +349,7 @@ func (s *GiftLotteryService) CreateLottery(ctx context.Context, operatorID int64
 		Name:              in.Name,
 		Description:       in.Description,
 		LotteryMode:       in.LotteryMode,
+		DrawMode:          in.DrawMode,
 		Status:            status,
 		StartsAt:          in.StartsAt.UTC(),
 		EndsAt:            in.EndsAt.UTC(),
@@ -309,6 +425,9 @@ func (s *GiftLotteryService) UpdateLottery(ctx context.Context, id, operatorID i
 	}
 	if strings.TrimSpace(in.LotteryMode) != "" {
 		updated.LotteryMode = in.LotteryMode
+	}
+	if strings.TrimSpace(in.DrawMode) != "" && existing.Status == GiftCampaignStatusDraft {
+		updated.DrawMode = in.DrawMode
 	}
 	if strings.TrimSpace(in.TaskGrantMode) != "" {
 		updated.TaskGrantMode = in.TaskGrantMode
@@ -480,12 +599,40 @@ func (s *GiftLotteryService) ListAdminDraws(ctx context.Context, lotteryID *int6
 	return s.repo.ListDraws(ctx, lotteryID, userID, strings.TrimSpace(fulfillmentStatus), params)
 }
 
-// ---- User APIs (Anti-Snipe, Task-Threshold & Idempotent Captcha-Verified Draw) ----
+func (s *GiftLotteryService) ListAdminEntries(ctx context.Context, lotteryID int64, status string, params pagination.PaginationParams) ([]GiftLotteryEntry, *pagination.PaginationResult, error) {
+	if s == nil || s.isSimpleMode() || s.repo == nil {
+		return []GiftLotteryEntry{}, &pagination.PaginationResult{Page: 1, PageSize: params.Limit()}, nil
+	}
+	s.ProcessDueLotteries(ctx)
+	return s.repo.ListEntries(ctx, lotteryID, strings.TrimSpace(status), params)
+}
+
+// SettleScheduledLotteryNow allows an admin to manually trigger (or early-settle) a scheduled lottery.
+func (s *GiftLotteryService) SettleScheduledLotteryNow(ctx context.Context, lotteryID, _ int64) (*GiftLotterySettleResult, error) {
+	if s == nil || s.isSimpleMode() {
+		return nil, ErrGiftWalletDisabled
+	}
+	if s.repo == nil {
+		return nil, ErrServiceUnavailable
+	}
+	res, err := s.repo.SettleScheduledLotteryAtomic(ctx, lotteryID, s.isGrantEnabled(ctx), s.now().UTC(), s.randInt)
+	if err != nil {
+		return nil, err
+	}
+	if res != nil && !res.AlreadySettled {
+		s.invalidateSettleCaches(ctx, res)
+		s.notifyLotteryChanged()
+	}
+	return res, nil
+}
+
+// ---- User APIs (Anti-Snipe, Task-Threshold, Scheduled Raffle & Idempotent Captcha-Verified Draw) ----
 
 func (s *GiftLotteryService) ListUserLotteries(ctx context.Context, user *User) ([]UserLotteryView, error) {
 	if s == nil || user == nil || s.isSimpleMode() || s.repo == nil {
 		return []UserLotteryView{}, nil
 	}
+	s.ProcessDueLotteries(ctx)
 	now := s.now().UTC()
 	giftGrantEnabled := s.isGrantEnabled(ctx)
 	campaigns, err := s.repo.ListVisibleLotteriesForUser(ctx, user.ID, now)
@@ -511,12 +658,18 @@ func (s *GiftLotteryService) ListUserLotteries(ctx context.Context, user *User) 
 	out := make([]UserLotteryView, 0, len(campaigns))
 	for i := range campaigns {
 		c := &campaigns[i]
-		used, availChances, claimedTotal, err := s.repo.GetUserLotteryCounters(ctx, c, user.ID, now)
-		if err != nil {
-			return nil, err
+		isScheduled := c.DrawMode == GiftLotteryDrawModeScheduled
+
+		var used, availChances, claimedTotal int
+		if !isScheduled {
+			used, availChances, claimedTotal, err = s.repo.GetUserLotteryCounters(ctx, c, user.ID, now)
+			if err != nil {
+				return nil, err
+			}
 		}
+
 		giftBlocked := c.HasGiftWalletPrizes() && !giftGrantEnabled
-		if giftBlocked && availChances == 0 {
+		if giftBlocked && availChances == 0 && !(isScheduled && c.SettledAt != nil) {
 			continue
 		}
 
@@ -533,9 +686,13 @@ func (s *GiftLotteryService) ListUserLotteries(ctx context.Context, user *User) 
 			}
 			taskEarned = c.ComputeTaskEarnedChances(taskVal)
 			taskNextThreshold = c.NextTaskThreshold(claimedTotal)
-			taskQualified = taskEarned > claimedTotal
+			if isScheduled {
+				taskQualified = taskVal+1e-9 >= c.TaskThreshold
+			} else {
+				taskQualified = taskEarned > claimedTotal
+			}
 		}
-		publicPrizes := BuildPublicLotteryPrizes(c.Prizes)
+		publicPrizes := BuildPublicLotteryPrizesForMode(c.Prizes, c.DrawMode)
 		poolHasStock := false
 		for _, pp := range publicPrizes {
 			if pp.Availability == GiftLotteryAvailabilityAvailable {
@@ -548,7 +705,27 @@ func (s *GiftLotteryService) ListUserLotteries(ctx context.Context, user *User) 
 		drawsRemaining := max(0, c.MaxDrawsPerPeriod-used)
 		canClaim := false
 		canDraw := false
-		if c.LotteryMode == GiftLotteryModeTaskThreshold {
+		canEnroll := false
+		var (
+			userEntry      *GiftLotteryEntry
+			userDrawRecord *GiftLotteryDrawRecord
+			winners        []PublicLotteryWinner
+		)
+
+		if isScheduled {
+			userEntry, userDrawRecord, err = s.repo.GetUserEntryAndDraw(ctx, c.ID, user.ID)
+			if err != nil {
+				return nil, err
+			}
+			if c.SettledAt != nil {
+				winners, err = s.repo.ListPublicWinners(ctx, c.ID, 100)
+				if err != nil {
+					return nil, err
+				}
+			} else {
+				canEnroll = isActiveNow && !giftBlocked && audienceEligible && userEntry == nil && taskQualified
+			}
+		} else if c.LotteryMode == GiftLotteryModeTaskThreshold {
 			// New chances require active window, eligible audience, newly unlocked step, under cap, and unreserved stock > 0.
 			canClaim = isActiveNow && !giftBlocked && audienceEligible && taskQualified && claimedTotal < c.MaxDrawsPerPeriod && c.TotalRemainingStock > c.ReservedChances && poolHasStock
 			// Already-promised chances remain drawable through their buffer expiry even if campaign ended/paused.
@@ -563,9 +740,11 @@ func (s *GiftLotteryService) ListUserLotteries(ctx context.Context, user *User) 
 			Name:                   c.Name,
 			Description:            c.Description,
 			LotteryMode:            c.LotteryMode,
+			DrawMode:               c.DrawMode,
 			Status:                 c.Status,
 			StartsAt:               c.StartsAt,
 			EndsAt:                 c.EndsAt,
+			SettledAt:              c.SettledAt,
 			DrawLimitMode:          c.DrawLimitMode,
 			MaxDrawsPerPeriod:      c.MaxDrawsPerPeriod,
 			PoolMode:               c.PoolMode,
@@ -589,9 +768,49 @@ func (s *GiftLotteryService) ListUserLotteries(ctx context.Context, user *User) 
 			PoolHasStock:           poolHasStock,
 			CanClaimChance:         canClaim,
 			CanDraw:                canDraw,
+			EntryCount:             c.EntryCount,
+			WinnerCount:            c.WinnerCount,
+			UserEnrolled:           userEntry != nil,
+			UserEntry:              userEntry,
+			UserDrawRecord:         userDrawRecord,
+			CanEnroll:              canEnroll,
+			Winners:                winners,
 		})
 	}
 	return out, nil
+}
+
+// EnrollScheduledLottery verifies human captcha and registers the user in a scheduled-draw lottery.
+func (s *GiftLotteryService) EnrollScheduledLottery(
+	ctx context.Context,
+	user *User,
+	lotteryID int64,
+	proof CaptchaProof,
+	remoteIP string,
+) (*GiftLotteryEntry, error) {
+	if s == nil || user == nil || s.isSimpleMode() {
+		return nil, ErrGiftWalletDisabled
+	}
+	if s.repo == nil {
+		return nil, ErrServiceUnavailable
+	}
+	if user.Status != StatusActive {
+		return nil, ErrUserNotActive
+	}
+	if s.captchaVerifier == nil {
+		return nil, ErrServiceUnavailable
+	}
+	captchaFP, err := s.captchaVerifier.VerifyCheckinCaptcha(ctx, proof, remoteIP)
+	if err != nil {
+		return nil, err
+	}
+	return s.repo.EnrollScheduledLotteryAtomic(ctx, GiftLotteryEnrollParams{
+		LotteryID:          lotteryID,
+		UserID:             user.ID,
+		UserCreatedAt:      user.CreatedAt,
+		CaptchaFingerprint: captchaFP,
+		Now:                s.now().UTC(),
+	})
 }
 
 func (s *GiftLotteryService) ClaimTaskChance(ctx context.Context, user *User, lotteryID int64) (*GiftLotteryChance, error) {
@@ -701,6 +920,16 @@ func (s *GiftLotteryService) invalidateRewardCaches(ctx context.Context, userID 
 				_ = s.billingCache.InvalidateSubscriptionCache(cacheCtx, userID, gid)
 			}
 		}
+	}
+}
+
+func (s *GiftLotteryService) invalidateSettleCaches(ctx context.Context, res *GiftLotterySettleResult) {
+	if s == nil || res == nil {
+		return
+	}
+	for i := range res.Draws {
+		d := &res.Draws[i]
+		s.invalidateRewardCaches(ctx, d.UserID, d)
 	}
 }
 

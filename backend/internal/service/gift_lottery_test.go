@@ -29,6 +29,14 @@ type stubGiftLotteryRepo struct {
 	drawsUsed             int
 	availChances          int
 	claimedTotal          int
+	expiredInstantCount   int64
+	dueScheduledIDs       []int64
+	settledCalls          []int64
+	settleResult          *GiftLotterySettleResult
+	enrolledEntry         *GiftLotteryEntry
+	userEntry             *GiftLotteryEntry
+	userDraw              *GiftLotteryDrawRecord
+	publicWinners         []PublicLotteryWinner
 }
 
 func (r *stubGiftLotteryRepo) ListAdminLotteries(_ context.Context, _ string, _ pagination.PaginationParams, _ time.Time) ([]GiftLotteryCampaign, *pagination.PaginationResult, error) {
@@ -68,6 +76,34 @@ func (r *stubGiftLotteryRepo) FulfillDraw(_ context.Context, _ int64, _ int64, i
 }
 func (r *stubGiftLotteryRepo) ListDraws(_ context.Context, _ *int64, _ *int64, _ string, _ pagination.PaginationParams) ([]GiftLotteryDrawRecord, *pagination.PaginationResult, error) {
 	return nil, &pagination.PaginationResult{}, nil
+}
+func (r *stubGiftLotteryRepo) ExpireEndedInstantLotteries(_ context.Context, _ time.Time) (int64, error) {
+	return r.expiredInstantCount, nil
+}
+func (r *stubGiftLotteryRepo) ListDueScheduledLotteryIDs(_ context.Context, _ time.Time) ([]int64, error) {
+	return r.dueScheduledIDs, nil
+}
+func (r *stubGiftLotteryRepo) EnrollScheduledLotteryAtomic(_ context.Context, params GiftLotteryEnrollParams) (*GiftLotteryEntry, error) {
+	if r.enrolledEntry != nil {
+		return r.enrolledEntry, nil
+	}
+	return &GiftLotteryEntry{ID: 1, LotteryID: params.LotteryID, UserID: params.UserID, Status: GiftLotteryEntryStatusEnrolled, CreatedAt: params.Now}, nil
+}
+func (r *stubGiftLotteryRepo) SettleScheduledLotteryAtomic(_ context.Context, lotteryID int64, _ bool, now time.Time, _ func(n int64) (int64, error)) (*GiftLotterySettleResult, error) {
+	r.settledCalls = append(r.settledCalls, lotteryID)
+	if r.settleResult != nil {
+		return r.settleResult, nil
+	}
+	return &GiftLotterySettleResult{LotteryID: lotteryID, TotalEntries: 2, WinnerCount: 1, SettledAt: now}, nil
+}
+func (r *stubGiftLotteryRepo) ListEntries(_ context.Context, _ int64, _ string, _ pagination.PaginationParams) ([]GiftLotteryEntry, *pagination.PaginationResult, error) {
+	return []GiftLotteryEntry{}, &pagination.PaginationResult{}, nil
+}
+func (r *stubGiftLotteryRepo) GetUserEntryAndDraw(_ context.Context, _, _ int64) (*GiftLotteryEntry, *GiftLotteryDrawRecord, error) {
+	return r.userEntry, r.userDraw, nil
+}
+func (r *stubGiftLotteryRepo) ListPublicWinners(_ context.Context, _ int64, _ int) ([]PublicLotteryWinner, error) {
+	return r.publicWinners, nil
 }
 func (r *stubGiftLotteryRepo) HasActiveLottery(_ context.Context, _ time.Time, giftWalletEnabled bool) (bool, error) {
 	v := giftWalletEnabled
@@ -438,4 +474,59 @@ func TestGiftOperationsReviewReport_IdentityAndDualDateCostReconciliation(t *tes
 	require.True(t, report.CostReconciled)
 	require.InDelta(t, 18.75, report.SumSourceUpstreamCostUSD, 1e-8)
 	require.InDelta(t, 0.0, report.CostReconciliationDiffUSD, 1e-8)
+}
+
+func TestGiftLottery_ScheduledDraw_HelpersValidationAndAutoSweep(t *testing.T) {
+	// 1. MaskEmailForPublicWinner
+	require.Equal(t, "al***e@gmail.com", MaskEmailForPublicWinner("alice@gmail.com"))
+	require.Equal(t, "a***@x.com", MaskEmailForPublicWinner("ab@x.com"))
+	require.Equal(t, "User", MaskEmailForPublicWinner(""))
+
+	// 2. ShuffleLotterySlice deterministic permutation
+	items := []int{1, 2, 3, 4}
+	err := ShuffleLotterySlice(items, func(_ int64) (int64, error) { return 0, nil })
+	require.NoError(t, err)
+	require.Equal(t, []int{2, 3, 4, 1}, items)
+
+	// 3. Scheduled draw normalization & validation
+	now := time.Now().UTC()
+	c := GiftLotteryCampaign{
+		CampaignKey:       "raffle-1",
+		Name:              "Scheduled Raffle",
+		LotteryMode:       GiftLotteryModeNoThreshold,
+		DrawMode:          GiftLotteryDrawModeScheduled,
+		StartsAt:          now,
+		EndsAt:            now.Add(2 * time.Hour),
+		VisualStyle:       GiftLotteryVisualWheel,
+		MaxDrawsPerPeriod: 5,
+		Prizes: []GiftLotteryPrize{
+			{Name: "Only Thanks", PrizeType: GiftLotteryPrizeTypeNone, InitialStock: 10},
+		},
+	}
+	c.Normalize()
+	require.Equal(t, GiftLotteryVisualCards, c.VisualStyle)
+	require.Equal(t, 1, c.MaxDrawsPerPeriod)
+	require.ErrorIs(t, c.Validate(true), ErrGiftLotteryInvalidConfig)
+
+	c.Prizes = []GiftLotteryPrize{
+		{Name: "Grand Prize", PrizeType: GiftLotteryPrizeTypeMainBalance, AmountUSD: 10, InitialStock: 3},
+	}
+	c.Normalize()
+	require.NoError(t, c.Validate(true))
+	pub := BuildPublicLotteryPrizesForMode(c.Prizes, GiftLotteryDrawModeScheduled)
+	require.Len(t, pub, 1)
+	require.Equal(t, 3, pub[0].InitialStock)
+
+	// 4. ProcessDueLotteries auto-ends expired instant lotteries, settles due scheduled lotteries, and notifies HTMLCache!
+	repo := &stubGiftLotteryRepo{
+		expiredInstantCount: 1,
+		dueScheduledIDs:     []int64{42},
+	}
+	svc := NewGiftLotteryService(repo, nil, nil, &config.Config{RunMode: config.RunModeStandard})
+	changedCalls := 0
+	svc.SetOnLotteryChanged(func() { changedCalls++ })
+	svc.ProcessDueLotteries(context.Background())
+
+	require.Equal(t, []int64{42}, repo.settledCalls)
+	require.Equal(t, 1, changedCalls)
 }

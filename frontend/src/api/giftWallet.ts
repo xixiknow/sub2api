@@ -296,9 +296,32 @@ export interface PublicLotteryPrize {
   prize_type: LotteryPrizeType | string
   amount_usd: number
   summary_hint?: string
+  initial_stock?: number
   initial_probability: number
   availability: 'available' | 'sold_out' | string
   sort_order: number
+}
+
+export interface GiftLotteryEntry {
+  id: number
+  lottery_id: number
+  user_id: number
+  user_email?: string
+  status: 'enrolled' | 'won' | 'lost' | string
+  draw_id?: number | null
+  prize_id?: number | null
+  prize_name?: string
+  prize_type?: LotteryPrizeType | string
+  created_at: string
+  settled_at?: string | null
+}
+
+export interface PublicLotteryWinner {
+  masked_user: string
+  prize_name: string
+  prize_type: LotteryPrizeType | string
+  amount_usd?: number
+  summary_hint?: string
 }
 
 export interface UserLotteryView {
@@ -307,9 +330,11 @@ export interface UserLotteryView {
   name: string
   description: string
   lottery_mode: 'no_threshold' | 'task_threshold' | string
+  draw_mode: 'instant' | 'scheduled' | string
   status: string
   starts_at: string
   ends_at: string
+  settled_at?: string | null
   draw_limit_mode: 'campaign_total' | 'daily' | string
   max_draws_per_period: number
   pool_mode: 'campaign_total' | 'daily_reset' | string
@@ -333,6 +358,13 @@ export interface UserLotteryView {
   pool_has_stock: boolean
   can_claim_chance: boolean
   can_draw: boolean
+  entry_count: number
+  winner_count: number
+  user_enrolled: boolean
+  user_entry?: GiftLotteryEntry | null
+  user_draw_record?: GiftLotteryDrawRecord | null
+  can_enroll: boolean
+  winners?: PublicLotteryWinner[]
 }
 
 export interface GiftLotteryChance {
@@ -391,6 +423,11 @@ export async function drawLottery(lotteryId: number, payload: GiftLotteryDrawPay
   return data
 }
 
+export async function enrollLottery(lotteryId: number, payload: GiftActivationCaptchaPayload): Promise<GiftLotteryEntry> {
+  const { data } = await apiClient.post<GiftLotteryEntry>(`/user/gift-wallet/lotteries/${lotteryId}/enroll`, payload)
+  return data
+}
+
 export async function listUserLotteryDraws(params: {
   page?: number
   page_size?: number
@@ -413,6 +450,7 @@ export const giftWalletAPI = {
   listUserLotteries,
   claimLotteryChance,
   drawLottery,
+  enrollLottery,
   listUserLotteryDraws,
 }
 

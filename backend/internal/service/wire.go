@@ -1137,6 +1137,7 @@ func ProvideGiftLotteryService(
 		settingService.SetActiveLotteryChecker(svc.HasActiveLottery)
 		svc.SetOnLotteryChanged(settingService.NotifySettingsUpdated)
 	}
+	svc.StartScheduler(15 * time.Second)
 	return svc
 }
 

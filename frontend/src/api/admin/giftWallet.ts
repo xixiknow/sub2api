@@ -2,6 +2,7 @@ import { apiClient } from '../client'
 import type { PaginatedResponse } from '@/types'
 import type {
   GiftLotteryDrawRecord,
+  GiftLotteryEntry,
   GiftLotteryPrizeConfig,
   GiftNewcomerActivation,
   GiftWalletLedgerEntry,
@@ -512,15 +513,25 @@ export interface GiftLotteryPrize {
   prize_config: GiftLotteryPrizeConfig
 }
 
+export interface GiftLotterySettleResult {
+  lottery_id: number
+  already_settled: boolean
+  total_entries: number
+  winner_count: number
+  settled_at: string
+}
+
 export interface GiftLotteryCampaign {
   id: number
   campaign_key: string
   name: string
   description: string
   lottery_mode: 'no_threshold' | 'task_threshold' | string
+  draw_mode: 'instant' | 'scheduled' | string
   status: 'draft' | 'active' | 'paused' | 'ended' | string
   starts_at: string
   ends_at: string
+  settled_at?: string | null
   draw_limit_mode: 'campaign_total' | 'daily' | string
   max_draws_per_period: number
   pool_mode: 'campaign_total' | 'daily_reset' | string
@@ -536,6 +547,8 @@ export interface GiftLotteryCampaign {
   reserved_chances: number
   total_initial_stock: number
   total_remaining_stock: number
+  entry_count: number
+  winner_count: number
   pending_fulfillments: number
   prizes: GiftLotteryPrize[]
   created_at: string
@@ -564,6 +577,7 @@ export interface GiftLotteryUpsertInput {
   name: string
   description: string
   lottery_mode: string
+  draw_mode?: string
   status?: string
   starts_at: string
   ends_at: string
@@ -727,6 +741,22 @@ export async function setLotteryStatus(id: number, status: string): Promise<Gift
   return data
 }
 
+export async function listLotteryEntries(
+  lotteryId: number,
+  params: { page?: number; page_size?: number; status?: string } = {}
+): Promise<PaginatedResponse<GiftLotteryEntry>> {
+  const { data } = await apiClient.get<PaginatedResponse<GiftLotteryEntry>>(
+    `/admin/gift-lotteries/${lotteryId}/entries`,
+    { params }
+  )
+  return data
+}
+
+export async function settleLottery(lotteryId: number): Promise<GiftLotterySettleResult> {
+  const { data } = await apiClient.post<GiftLotterySettleResult>(`/admin/gift-lotteries/${lotteryId}/settle`)
+  return data
+}
+
 export async function listLotteryDraws(params: {
   page?: number
   page_size?: number
@@ -827,6 +857,8 @@ export const adminGiftWalletAPI = {
   createLottery,
   updateLottery,
   setLotteryStatus,
+  listLotteryEntries,
+  settleLottery,
   listLotteryDraws,
   restockLotteryPrize,
   listLotteryPrizeItems,

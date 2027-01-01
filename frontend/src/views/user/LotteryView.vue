@@ -59,6 +59,12 @@
               <div>
                 <div class="flex flex-wrap items-center gap-2">
                   <h3 class="text-base font-semibold text-gray-900 dark:text-white">{{ l.name }}</h3>
+                  <span
+                    v-if="l.draw_mode === 'scheduled'"
+                    class="rounded-full bg-violet-100 px-2.5 py-0.5 text-xs font-medium text-violet-700 dark:bg-violet-900/40 dark:text-violet-300"
+                  >
+                    {{ t('giftWallet.lottery.drawModeShort.scheduled') }}
+                  </span>
                   <span class="rounded-full bg-primary-100 px-2.5 py-0.5 text-xs font-medium text-primary-700 dark:bg-primary-900/40 dark:text-primary-300">
                     {{ formatMode(l.lottery_mode) }}
                   </span>
@@ -70,12 +76,34 @@
                   </span>
                 </div>
                 <p v-if="l.description" class="mt-1 text-xs text-gray-600 dark:text-dark-300">{{ l.description }}</p>
-                <p class="mt-1 text-[11px] text-gray-400">
+                <p v-if="l.draw_mode === 'scheduled'" class="mt-1 text-[11px] text-gray-400">
+                  {{ t('giftWallet.lottery.scheduledDrawTime', { time: formatTime(l.ends_at) }) }}
+                  <template v-if="!l.settled_at && formatCountdown(l.ends_at)">
+                    · <span class="font-medium text-violet-600 dark:text-violet-400">{{ t('giftWallet.lottery.countdownLabel', { time: formatCountdown(l.ends_at) }) }}</span>
+                  </template>
+                </p>
+                <p v-else class="mt-1 text-[11px] text-gray-400">
                   {{ formatTime(l.starts_at) }} ~ {{ formatTime(l.ends_at) }}
                   · {{ formatDrawLimit(l.draw_limit_mode, l.max_draws_per_period) }}
                 </p>
               </div>
               <span
+                v-if="l.draw_mode === 'scheduled'"
+                class="rounded-full px-2.5 py-0.5 text-xs font-medium"
+                :class="
+                  l.settled_at
+                    ? 'bg-gray-200 text-gray-700 dark:bg-dark-700 dark:text-gray-300'
+                    : 'bg-violet-100 text-violet-700 dark:bg-violet-900/40 dark:text-violet-300'
+                "
+              >
+                {{
+                  l.settled_at
+                    ? t('giftWallet.lottery.settledBadge')
+                    : t('giftWallet.lottery.enrolledCountBadge', { count: l.entry_count || 0 })
+                }}
+              </span>
+              <span
+                v-else
                 class="rounded-full px-2.5 py-0.5 text-xs font-medium"
                 :class="
                   l.pool_has_stock
@@ -87,6 +115,43 @@
               </span>
             </div>
 
+            <!-- Scheduled Raffle Status / Personal Result Banners -->
+            <template v-if="l.draw_mode === 'scheduled'">
+              <div
+                v-if="l.settled_at"
+                class="space-y-2"
+              >
+                <div
+                  v-if="l.user_enrolled && l.user_entry?.status === 'won'"
+                  class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-3 text-xs text-emerald-900 dark:border-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-200"
+                >
+                  <span class="font-semibold">
+                    {{ t('giftWallet.lottery.scheduledWonBanner', { prize: l.user_entry.prize_name || '' }) }}
+                  </span>
+                  <button
+                    v-if="l.user_draw_record"
+                    type="button"
+                    class="btn btn-primary btn-sm text-xs"
+                    @click="openRewardDetail(l.user_draw_record)"
+                  >
+                    {{ t('giftWallet.lottery.rewardDetailBtn') }}
+                  </button>
+                </div>
+                <div
+                  v-else-if="l.user_enrolled"
+                  class="rounded-xl border border-gray-200 bg-gray-50 px-3.5 py-2.5 text-xs text-gray-700 dark:border-dark-700 dark:bg-dark-900 dark:text-gray-300"
+                >
+                  {{ t('giftWallet.lottery.scheduledLostBanner') }}
+                </div>
+              </div>
+              <div
+                v-else-if="l.user_enrolled && l.user_entry"
+                class="rounded-xl border border-emerald-200 bg-emerald-50/70 px-3.5 py-2.5 text-xs text-emerald-900 dark:border-emerald-800/60 dark:bg-emerald-950/30 dark:text-emerald-200"
+              >
+                ✓ {{ t('giftWallet.lottery.enrolledWaitingBanner', { id: l.user_entry.id, time: formatTime(l.ends_at) }) }}
+              </div>
+            </template>
+
             <!-- Audience ineligibility notice -->
             <div
               v-if="l.audience_eligible === false"
@@ -95,9 +160,9 @@
               {{ t('giftWallet.lottery.audienceNotEligibleHint', { audience: formatAudience(l.audience_filter) }) }}
             </div>
 
-            <!-- Task Progress Panel (task_threshold only) -->
+            <!-- Task Progress Panel (task_threshold only; hidden once scheduled draw settles) -->
             <div
-              v-if="l.lottery_mode === 'task_threshold'"
+              v-if="l.lottery_mode === 'task_threshold' && !l.settled_at"
               class="rounded-xl border border-amber-200/80 bg-amber-50/50 p-3.5 text-xs space-y-2 dark:border-amber-800/50 dark:bg-amber-950/20"
             >
               <div class="flex flex-wrap items-center justify-between gap-2">
@@ -106,7 +171,7 @@
                   {{
                     t('giftWallet.lottery.taskProgress', {
                       current: fmtTask(l.task_current_value),
-                      target: fmtTask(l.task_next_threshold || l.task_threshold)
+                      target: fmtTask(l.draw_mode === 'scheduled' ? l.task_threshold : (l.task_next_threshold || l.task_threshold))
                     })
                   }}
                 </span>
@@ -114,10 +179,13 @@
               <div class="h-2 w-full overflow-hidden rounded-full bg-amber-200/70 dark:bg-amber-900/40">
                 <div
                   class="h-full rounded-full bg-amber-500 transition-all"
-                  :style="{ width: `${Math.min(100, (l.task_current_value / Math.max(l.task_next_threshold || l.task_threshold, 1)) * 100)}%` }"
+                  :style="{ width: `${Math.min(100, (l.task_current_value / Math.max((l.draw_mode === 'scheduled' ? l.task_threshold : (l.task_next_threshold || l.task_threshold)), 1)) * 100)}%` }"
                 />
               </div>
-              <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <div v-if="l.draw_mode === 'scheduled'" class="text-[11px] text-gray-600 dark:text-gray-300">
+                {{ t('giftWallet.lottery.taskEnrollPendingHint') }}
+              </div>
+              <div v-else class="flex flex-wrap items-center justify-between gap-2 pt-1">
                 <span class="text-gray-600 dark:text-gray-300">
                   {{
                     t('giftWallet.lottery.taskStepStatus', {
@@ -138,8 +206,8 @@
               </div>
             </div>
 
-            <!-- Interactive Wheel Visual (visual_style === 'wheel' & 2..12 prizes) -->
-            <div v-if="(l.visual_style || 'wheel') === 'wheel' && l.prizes.length >= 2 && l.prizes.length <= 12" class="py-2">
+            <!-- Interactive Wheel Visual (instant mode + visual_style === 'wheel' & 2..12 prizes) -->
+            <div v-if="l.draw_mode !== 'scheduled' && (l.visual_style || 'wheel') === 'wheel' && l.prizes.length >= 2 && l.prizes.length <= 12" class="py-2">
               <LotteryWheel
                 :prizes="l.prizes"
                 :rotation="wheelRotations[l.id] || 0"
@@ -156,7 +224,7 @@
                 :class="[
                   highlightedPrizeId[l.id] === p.id
                     ? 'border-emerald-500 bg-emerald-50 ring-2 ring-emerald-400 dark:bg-emerald-950/40'
-                    : p.availability === 'sold_out'
+                    : l.draw_mode !== 'scheduled' && p.availability === 'sold_out'
                       ? 'border-gray-200 bg-gray-50 opacity-60 dark:border-dark-700 dark:bg-dark-900'
                       : 'border-gray-200 bg-white dark:border-dark-700 dark:bg-dark-800'
                 ]"
@@ -164,23 +232,33 @@
                 <div class="font-semibold text-gray-900 dark:text-white truncate">{{ p.name }}</div>
                 <div class="mt-1 text-[11px] text-primary-600 dark:text-primary-400">{{ p.summary_hint || formatPrizeType(p.prize_type) }}</div>
                 <div class="mt-2 flex items-center justify-between text-[11px]">
-                  <span class="font-mono text-gray-400">{{ (p.initial_probability * 100).toFixed(1) }}%</span>
-                  <span :class="p.availability === 'available' ? 'text-emerald-600 dark:text-emerald-400' : 'text-gray-400'">
-                    {{ p.availability === 'available' ? t('giftWallet.lottery.availability.available') : t('giftWallet.lottery.availability.sold_out') }}
-                  </span>
+                  <template v-if="l.draw_mode === 'scheduled'">
+                    <span class="font-mono font-semibold text-violet-600 dark:text-violet-400">
+                      {{ t('giftWallet.lottery.prizeQuantityUnit', { count: p.initial_stock || 0 }) }}
+                    </span>
+                  </template>
+                  <template v-else>
+                    <span class="font-mono text-gray-400">{{ (p.initial_probability * 100).toFixed(1) }}%</span>
+                    <span :class="p.availability === 'available' ? 'text-emerald-600 dark:text-emerald-400' : 'text-gray-400'">
+                      {{ p.availability === 'available' ? t('giftWallet.lottery.availability.available') : t('giftWallet.lottery.availability.sold_out') }}
+                    </span>
+                  </template>
                 </div>
               </div>
             </div>
 
-            <!-- Anti-Snipe Prize Table: fixed initial probability + binary Available/Sold Out ONLY -->
+            <!-- Prize Table -->
             <div class="overflow-x-auto rounded-xl border border-gray-200 dark:border-dark-700">
               <table class="min-w-full text-xs">
                 <thead>
                   <tr class="border-b border-gray-200 bg-gray-50 text-left text-gray-500 dark:border-dark-700 dark:bg-dark-900 dark:text-dark-400">
                     <th class="px-3 py-2">{{ t('giftWallet.lottery.prizeName') }}</th>
                     <th class="px-3 py-2">{{ t('giftWallet.lottery.prizeSummaryCol') }}</th>
-                    <th class="px-3 py-2 text-right">{{ t('giftWallet.lottery.initialProb') }}</th>
-                    <th class="px-3 py-2 text-right">{{ t('giftWallet.lottery.stockStatus') }}</th>
+                    <th v-if="l.draw_mode === 'scheduled'" class="px-3 py-2 text-right">{{ t('giftWallet.lottery.prizeQuantityCol') }}</th>
+                    <template v-else>
+                      <th class="px-3 py-2 text-right">{{ t('giftWallet.lottery.initialProb') }}</th>
+                      <th class="px-3 py-2 text-right">{{ t('giftWallet.lottery.stockStatus') }}</th>
+                    </template>
                   </tr>
                 </thead>
                 <tbody>
@@ -194,49 +272,100 @@
                     <td class="px-3 py-2 text-gray-600 dark:text-gray-300">
                       {{ p.summary_hint || formatPrizeType(p.prize_type) }}
                     </td>
-                    <td class="px-3 py-2 text-right font-mono text-gray-500">
-                      {{ (p.initial_probability * 100).toFixed(1) }}%
+                    <td v-if="l.draw_mode === 'scheduled'" class="px-3 py-2 text-right font-mono font-semibold text-violet-600 dark:text-violet-400">
+                      {{ t('giftWallet.lottery.prizeQuantityUnit', { count: p.initial_stock || 0 }) }}
                     </td>
-                    <td class="px-3 py-2 text-right">
-                      <span
-                        class="rounded-full px-2 py-0.5 text-[11px] font-medium"
-                        :class="
-                          p.availability === 'available'
-                            ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300'
-                            : 'bg-gray-100 text-gray-500 dark:bg-dark-700 dark:text-gray-400'
-                        "
-                      >
-                        {{
-                          p.availability === 'available'
-                            ? t('giftWallet.lottery.availability.available')
-                            : t('giftWallet.lottery.availability.sold_out')
-                        }}
-                      </span>
-                    </td>
+                    <template v-else>
+                      <td class="px-3 py-2 text-right font-mono text-gray-500">
+                        {{ (p.initial_probability * 100).toFixed(1) }}%
+                      </td>
+                      <td class="px-3 py-2 text-right">
+                        <span
+                          class="rounded-full px-2 py-0.5 text-[11px] font-medium"
+                          :class="
+                            p.availability === 'available'
+                              ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300'
+                              : 'bg-gray-100 text-gray-500 dark:bg-dark-700 dark:text-gray-400'
+                          "
+                        >
+                          {{
+                            p.availability === 'available'
+                              ? t('giftWallet.lottery.availability.available')
+                              : t('giftWallet.lottery.availability.sold_out')
+                          }}
+                        </span>
+                      </td>
+                    </template>
                   </tr>
                 </tbody>
               </table>
+            </div>
+
+            <!-- Public Winners Announcement (settled scheduled draws only) -->
+            <div
+              v-if="l.draw_mode === 'scheduled' && l.settled_at"
+              class="rounded-xl border border-gray-200 bg-gray-50/70 p-3.5 text-xs space-y-2 dark:border-dark-700 dark:bg-dark-900/50"
+            >
+              <div class="flex items-center justify-between">
+                <span class="font-semibold text-gray-800 dark:text-gray-200">
+                  {{ t('giftWallet.lottery.publicWinnersTitle', { count: l.winners?.length || 0 }) }}
+                </span>
+                <span class="text-[11px] text-gray-400">
+                  {{ t('giftWallet.lottery.settledSummary', { entries: l.entry_count || 0, winners: l.winner_count || 0 }) }}
+                </span>
+              </div>
+              <div v-if="l.winners?.length" class="max-h-44 overflow-y-auto divide-y divide-gray-200/70 dark:divide-dark-700">
+                <div
+                  v-for="(w, idx) in l.winners"
+                  :key="idx"
+                  class="flex items-center justify-between gap-2 py-1.5"
+                >
+                  <span class="font-mono text-gray-700 dark:text-gray-300">{{ w.masked_user }}</span>
+                  <span class="font-medium text-emerald-700 dark:text-emerald-400">{{ w.prize_name }}</span>
+                </div>
+              </div>
+              <p v-else class="text-gray-400">{{ t('giftWallet.lottery.noWinnersYet') }}</p>
             </div>
           </div>
 
           <!-- Footer Action -->
           <div class="flex flex-wrap items-center justify-between gap-2 border-t border-gray-100 pt-3 dark:border-dark-700">
-            <span class="text-xs text-gray-500 dark:text-dark-400">
-              <template v-if="l.lottery_mode === 'task_threshold'">
-                {{ t('giftWallet.lottery.availableChances', { count: l.available_chances }) }}
-              </template>
-              <template v-else>
-                {{ t('giftWallet.lottery.drawsRemaining', { remaining: l.draws_remaining_in_period, max: l.max_draws_per_period }) }}
-              </template>
-            </span>
-            <button
-              type="button"
-              class="btn btn-primary btn-sm"
-              :disabled="!l.can_draw || Boolean(wheelSpinning[l.id])"
-              @click="openDrawModal(l)"
-            >
-              {{ wheelSpinning[l.id] ? t('giftWallet.lottery.drawing') : t('giftWallet.lottery.drawBtn') }}
-            </button>
+            <template v-if="l.draw_mode === 'scheduled'">
+              <span class="text-xs text-gray-500 dark:text-dark-400">
+                {{
+                  l.settled_at
+                    ? t('giftWallet.lottery.settledSummary', { entries: l.entry_count || 0, winners: l.winner_count || 0 })
+                    : t('giftWallet.lottery.scheduledLimitHint')
+                }}
+              </span>
+              <button
+                v-if="!l.settled_at"
+                type="button"
+                class="btn btn-primary btn-sm"
+                :disabled="!l.can_enroll || l.user_enrolled"
+                @click="openEnrollModal(l)"
+              >
+                {{ l.user_enrolled ? t('giftWallet.lottery.entryStatus.enrolled') : t('giftWallet.lottery.enrollBtn') }}
+              </button>
+            </template>
+            <template v-else>
+              <span class="text-xs text-gray-500 dark:text-dark-400">
+                <template v-if="l.lottery_mode === 'task_threshold'">
+                  {{ t('giftWallet.lottery.availableChances', { count: l.available_chances }) }}
+                </template>
+                <template v-else>
+                  {{ t('giftWallet.lottery.drawsRemaining', { remaining: l.draws_remaining_in_period, max: l.max_draws_per_period }) }}
+                </template>
+              </span>
+              <button
+                type="button"
+                class="btn btn-primary btn-sm"
+                :disabled="!l.can_draw || Boolean(wheelSpinning[l.id])"
+                @click="openDrawModal(l)"
+              >
+                {{ wheelSpinning[l.id] ? t('giftWallet.lottery.drawing') : t('giftWallet.lottery.drawBtn') }}
+              </button>
+            </template>
           </div>
         </section>
       </div>
@@ -332,9 +461,13 @@
               type="button"
               class="btn btn-primary btn-sm"
               :disabled="drawing || (!!publicSettings?.turnstile_enabled && !captchaToken)"
-              @click="executeDraw"
+              @click="executeAction"
             >
-              {{ drawing ? t('giftWallet.lottery.drawing') : t('giftWallet.lottery.drawBtn') }}
+              {{
+                activeModalMode === 'enroll'
+                  ? (drawing ? t('giftWallet.lottery.enrolling') : t('giftWallet.lottery.enrollBtn'))
+                  : (drawing ? t('giftWallet.lottery.drawing') : t('giftWallet.lottery.drawBtn'))
+              }}
             </button>
           </div>
         </div>
@@ -497,7 +630,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
@@ -531,10 +664,13 @@ const wheelRotations = reactive<Record<number, number>>({})
 const wheelSpinning = reactive<Record<number, boolean>>({})
 const highlightedPrizeId = reactive<Record<number, number | null>>({})
 
-// Draw modal + captcha + idempotency key
+// Draw / Enroll modal + captcha + idempotency key
 const activeDrawLottery = ref<UserLotteryView | null>(null)
+const activeModalMode = ref<'draw' | 'enroll'>('draw')
 const activeIdempotencyKey = ref('')
 const drawing = ref(false)
+const nowMs = ref(Date.now())
+let countdownTimer: ReturnType<typeof setInterval> | null = null
 const captchaRef = ref<InstanceType<typeof CaptchaChallenge> | null>(null)
 const captchaToken = ref('')
 const captchaRandstr = ref('')
@@ -603,9 +739,28 @@ async function claimChance(lotteryId: number) {
 }
 
 function openDrawModal(l: UserLotteryView) {
+  activeModalMode.value = 'draw'
   activeDrawLottery.value = l
   activeIdempotencyKey.value = newIdempotencyKey()
   clearCaptcha()
+}
+
+function openEnrollModal(l: UserLotteryView) {
+  activeModalMode.value = 'enroll'
+  activeDrawLottery.value = l
+  activeIdempotencyKey.value = ''
+  clearCaptcha()
+}
+
+function formatCountdown(endsAtIso: string): string {
+  const diffSec = Math.floor((new Date(endsAtIso).getTime() - nowMs.value) / 1000)
+  if (!Number.isFinite(diffSec) || diffSec <= 0) return ''
+  const d = Math.floor(diffSec / 86400)
+  const h = Math.floor((diffSec % 86400) / 3600)
+  const m = Math.floor((diffSec % 3600) / 60)
+  const s = diffSec % 60
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return d > 0 ? `${d}d ${pad(h)}:${pad(m)}:${pad(s)}` : `${pad(h)}:${pad(m)}:${pad(s)}`
 }
 
 function closeDrawModal() {
@@ -643,9 +798,10 @@ async function playWinAnimation(lottery: UserLotteryView, prizeId: number) {
   highlightedPrizeId[lottery.id] = prizeId
 }
 
-async function executeDraw() {
+async function executeAction() {
   if (!activeDrawLottery.value) return
   const targetLottery = activeDrawLottery.value
+  const mode = activeModalMode.value
   drawing.value = true
   try {
     let token = captchaToken.value
@@ -657,11 +813,22 @@ async function executeDraw() {
       randstr = proof.randstr
     }
     const s = publicSettings.value
-    const payload = s?.tencent_captcha_enabled
-      ? { idempotency_key: activeIdempotencyKey.value, tencent_captcha_ticket: token, tencent_captcha_randstr: randstr }
-      : { idempotency_key: activeIdempotencyKey.value, turnstile_token: token }
+    const captchaPayload = s?.tencent_captcha_enabled
+      ? { tencent_captcha_ticket: token, tencent_captcha_randstr: randstr }
+      : { turnstile_token: token }
 
-    const res = await giftWalletAPI.drawLottery(targetLottery.id, payload)
+    if (mode === 'enroll') {
+      await giftWalletAPI.enrollLottery(targetLottery.id, captchaPayload)
+      closeDrawModal()
+      appStore.showSuccess(t('giftWallet.lottery.enrollSuccess'))
+      await loadLotteries()
+      return
+    }
+
+    const res = await giftWalletAPI.drawLottery(targetLottery.id, {
+      idempotency_key: activeIdempotencyKey.value,
+      ...captchaPayload
+    })
     closeDrawModal()
     await playWinAnimation(targetLottery, res.prize_id)
     lastDrawResult.value = res
@@ -770,5 +937,12 @@ function summarizeUserDelivery(d: GiftLotteryDrawRecord): string {
 
 onMounted(() => {
   void loadAll()
+  countdownTimer = setInterval(() => {
+    nowMs.value = Date.now()
+  }, 1000)
+})
+
+onUnmounted(() => {
+  if (countdownTimer) clearInterval(countdownTimer)
 })
 </script>

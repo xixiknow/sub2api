@@ -30,6 +30,9 @@ type stubGiftCampaignRepo struct {
 	updateCalls int
 }
 
+func (r *stubGiftCampaignRepo) ExpireEndedCampaigns(_ context.Context, _ time.Time) (int64, error) {
+	return 0, nil
+}
 func (r *stubGiftCampaignRepo) ListCampaigns(_ context.Context, _ string, _ pagination.PaginationParams) ([]GiftCampaign, *pagination.PaginationResult, error) {
 	out := make([]GiftCampaign, 0, len(r.campaigns))
 	for _, c := range r.campaigns {

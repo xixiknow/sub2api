@@ -156,6 +156,7 @@ func provideCleanup(
 	pluginManager *service.PluginManager,
 	upstreamBalance *service.UpstreamBalanceService,
 	iqGroupTest *service.IQGroupTestService,
+	giftLottery *service.GiftLotteryService,
 ) func() {
 	return provideAppLifecycle(
 		entClient,
@@ -215,6 +216,7 @@ func provideCleanup(
 		pluginManager,
 		upstreamBalance,
 		iqGroupTest,
+		giftLottery,
 	).Cleanup
 }
 
@@ -276,6 +278,7 @@ func provideAppLifecycle(
 	pluginManager *service.PluginManager,
 	upstreamBalance *service.UpstreamBalanceService,
 	iqGroupTest *service.IQGroupTestService,
+	giftLottery *service.GiftLotteryService,
 ) *AppLifecycle {
 	type cleanupStep struct {
 		name string
@@ -467,6 +470,12 @@ func provideAppLifecycle(
 		{"OpenCodeGoUsageService", func() error {
 			if opencodeGoUsage != nil {
 				opencodeGoUsage.Stop()
+			}
+			return nil
+		}},
+		{"GiftLotteryService", func() error {
+			if giftLottery != nil {
+				giftLottery.Stop()
 			}
 			return nil
 		}},

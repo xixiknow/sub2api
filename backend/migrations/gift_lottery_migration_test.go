@@ -50,3 +50,20 @@ func TestLotteryMultiPrizesMigrationPresent(t *testing.T) {
 		require.True(t, strings.Contains(sqlText, token), "missing token %q in 269_lottery_multi_prizes_and_pool.sql", token)
 	}
 }
+
+func TestLotteryScheduledDrawMigrationPresent(t *testing.T) {
+	raw, err := fs.ReadFile(FS, "270_lottery_scheduled_draw.sql")
+	require.NoError(t, err)
+	sqlText := string(raw)
+
+	for _, token := range []string{
+		"ADD COLUMN IF NOT EXISTS draw_mode",
+		"ADD COLUMN IF NOT EXISTS settled_at",
+		"idx_gift_lottery_campaigns_scheduled_due",
+		"CREATE TABLE IF NOT EXISTS gift_lottery_entries",
+		"uq_gift_lottery_entries_user",
+		"uq_gift_lottery_entries_captcha_fp",
+	} {
+		require.True(t, strings.Contains(sqlText, token), "missing token %q in 270_lottery_scheduled_draw.sql", token)
+	}
+}

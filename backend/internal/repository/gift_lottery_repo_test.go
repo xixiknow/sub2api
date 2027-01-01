@@ -15,7 +15,7 @@ import (
 )
 
 var testLotteryCols = []string{
-	"id", "campaign_key", "name", "description", "lottery_mode", "status", "starts_at", "ends_at",
+	"id", "campaign_key", "name", "description", "lottery_mode", "draw_mode", "status", "starts_at", "ends_at", "settled_at",
 	"draw_limit_mode", "max_draws_per_period", "pool_mode",
 	"task_type", "task_threshold", "task_grant_mode", "visual_style", "audience_filter",
 	"chance_buffer_hours", "validity_days",
@@ -29,8 +29,12 @@ var testLotteryPrizeStockCols = []string{
 }
 
 func makeLotteryRow(now time.Time, mode, status string, maxDraws int, reservedChances int) *sqlmock.Rows {
+	return makeLotteryRowWithDrawMode(now, mode, service.GiftLotteryDrawModeInstant, status, maxDraws, reservedChances, nil)
+}
+
+func makeLotteryRowWithDrawMode(now time.Time, mode, drawMode, status string, maxDraws int, reservedChances int, settledAt *time.Time) *sqlmock.Rows {
 	return sqlmock.NewRows(testLotteryCols).AddRow(
-		int64(1), "ny-lottery", "New Year Draw", "desc", mode, status, now.Add(-time.Hour), now.Add(24*time.Hour),
+		int64(1), "ny-lottery", "New Year Draw", "desc", mode, drawMode, status, now.Add(-time.Hour), now.Add(24*time.Hour), settledAt,
 		service.GiftLotteryDrawLimitCampaignTotal, maxDraws, service.GiftLotteryPoolModeCampaignTotal,
 		service.GiftLotteryTaskRechargeSpend, 10.0, service.GiftLotteryTaskGrantStep, service.GiftLotteryVisualWheel, service.GiftLotteryAudienceAll,
 		24, 30,
@@ -392,5 +396,99 @@ func TestGiftLotteryRepo_ExecuteDrawAtomic_LastPrizeAndWinningGrantAndCaptchaRep
 	})
 	require.ErrorIs(t, err, service.ErrGiftLotteryOutOfStock)
 
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestGiftLotteryRepo_ScheduledDraw_EnrollAndBatchSettle(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
+
+	repo := NewGiftLotteryRepository(db)
+	now := time.Date(2027, 1, 1, 15, 30, 0, 0, time.UTC)
+
+	// 1. Instant ExecuteDrawAtomic rejects scheduled lottery with ErrGiftLotteryUseEnroll
+	mock.ExpectBegin()
+	mock.ExpectQuery("SELECT .* FROM gift_lottery_campaigns WHERE id = \\$1 FOR UPDATE").
+		WillReturnRows(makeLotteryRowWithDrawMode(now, service.GiftLotteryModeNoThreshold, service.GiftLotteryDrawModeScheduled, service.GiftCampaignStatusActive, 1, 0, nil))
+	mock.ExpectRollback()
+
+	_, err = repo.ExecuteDrawAtomic(context.Background(), service.GiftLotteryDrawParams{
+		LotteryID:          1,
+		UserID:             7,
+		IdempotencyKey:     "idem-sched",
+		CaptchaFingerprint: "fp-sched",
+		GrantEnabled:       true,
+		Now:                now,
+	})
+	require.ErrorIs(t, err, service.ErrGiftLotteryUseEnroll)
+
+	// 2. Enroll succeeds during active window
+	mock.ExpectBegin()
+	mock.ExpectQuery("SELECT .* FROM gift_lottery_campaigns WHERE id = \\$1 FOR UPDATE").
+		WillReturnRows(makeLotteryRowWithDrawMode(now, service.GiftLotteryModeNoThreshold, service.GiftLotteryDrawModeScheduled, service.GiftCampaignStatusActive, 1, 0, nil))
+	mock.ExpectQuery("INSERT INTO gift_lottery_entries").
+		WillReturnRows(sqlmock.NewRows([]string{"id", "lottery_id", "user_id", "status", "created_at"}).
+			AddRow(int64(11), int64(1), int64(101), service.GiftLotteryEntryStatusEnrolled, now))
+	mock.ExpectCommit()
+
+	ent, err := repo.EnrollScheduledLotteryAtomic(context.Background(), service.GiftLotteryEnrollParams{
+		LotteryID:          1,
+		UserID:             101,
+		CaptchaFingerprint: "fp-enroll-1",
+		Now:                now,
+	})
+	require.NoError(t, err)
+	require.Equal(t, int64(11), ent.ID)
+	require.Equal(t, service.GiftLotteryEntryStatusEnrolled, ent.Status)
+
+	// 3. Batch settlement with 3 participants and 2 prizes -> 2 winners + 1 lost + status=ended + settled_at
+	mock.ExpectBegin()
+	mock.ExpectQuery("SELECT .* FROM gift_lottery_campaigns WHERE id = \\$1 FOR UPDATE").
+		WillReturnRows(makeLotteryRowWithDrawMode(now, service.GiftLotteryModeNoThreshold, service.GiftLotteryDrawModeScheduled, service.GiftCampaignStatusActive, 1, 0, nil))
+	mock.ExpectExec("INSERT INTO gift_lottery_prize_stock").WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectQuery("FROM gift_lottery_prizes p").
+		WillReturnRows(sqlmock.NewRows(testLotteryPrizeStockCols).
+			AddRow(int64(40), int64(1), "$10 Balance", service.GiftLotteryPrizeTypeMainBalance, []byte("{}"), 10.0, 2, 2, 1, 0))
+	mock.ExpectQuery("SELECT id, user_id\\s+FROM gift_lottery_entries").
+		WithArgs(int64(1)).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "user_id"}).
+			AddRow(int64(11), int64(101)).
+			AddRow(int64(12), int64(102)).
+			AddRow(int64(13), int64(103)))
+
+	// Deterministic no-op shuffle (always picks last index i -> order stays [101, 102, 103])
+	// Winner 1 (user 101)
+	mock.ExpectExec("UPDATE gift_lottery_prize_stock").WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectQuery("INSERT INTO gift_lottery_draws").WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(int64(801)))
+	mock.ExpectExec("UPDATE users SET balance").WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec("INSERT INTO redeem_codes").WillReturnResult(sqlmock.NewResult(1, 1))
+	mock.ExpectExec("UPDATE gift_lottery_campaigns").WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec("UPDATE gift_lottery_draws").WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec("UPDATE gift_lottery_entries").WillReturnResult(sqlmock.NewResult(0, 1))
+	// Winner 2 (user 102)
+	mock.ExpectExec("UPDATE gift_lottery_prize_stock").WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectQuery("INSERT INTO gift_lottery_draws").WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(int64(802)))
+	mock.ExpectExec("UPDATE users SET balance").WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec("INSERT INTO redeem_codes").WillReturnResult(sqlmock.NewResult(2, 1))
+	mock.ExpectExec("UPDATE gift_lottery_campaigns").WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec("UPDATE gift_lottery_draws").WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec("UPDATE gift_lottery_entries").WillReturnResult(sqlmock.NewResult(0, 1))
+	// Loser (user 103)
+	mock.ExpectExec("UPDATE gift_lottery_entries").WillReturnResult(sqlmock.NewResult(0, 1))
+	// Mark campaign ended + settled_at
+	mock.ExpectExec("UPDATE gift_lottery_campaigns").WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
+
+	res, err := repo.SettleScheduledLotteryAtomic(context.Background(), 1, false, now, func(n int64) (int64, error) {
+		return n - 1, nil
+	})
+	require.NoError(t, err)
+	require.False(t, res.AlreadySettled)
+	require.Equal(t, 3, res.TotalEntries)
+	require.Equal(t, 2, res.WinnerCount)
+	require.Len(t, res.Draws, 2)
+	require.Equal(t, int64(101), res.Draws[0].UserID)
+	require.Equal(t, int64(102), res.Draws[1].UserID)
 	require.NoError(t, mock.ExpectationsWereMet())
 }

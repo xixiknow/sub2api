@@ -15,6 +15,13 @@ const (
 	GiftLotteryModeNoThreshold   = "no_threshold"
 	GiftLotteryModeTaskThreshold = "task_threshold"
 
+	GiftLotteryDrawModeInstant   = "instant"   // draw immediately against finite pool stock
+	GiftLotteryDrawModeScheduled = "scheduled" // enroll during [starts_at, ends_at), batch draw fairly at ends_at
+
+	GiftLotteryEntryStatusEnrolled = "enrolled"
+	GiftLotteryEntryStatusWon      = "won"
+	GiftLotteryEntryStatusLost     = "lost"
+
 	GiftLotteryDrawLimitCampaignTotal = "campaign_total"
 	GiftLotteryDrawLimitDaily         = "daily"
 
@@ -86,6 +93,10 @@ var (
 	ErrGiftLotteryDrawNotFound        = infraerrors.NotFound("GIFT_LOTTERY_DRAW_NOT_FOUND", "抽奖记录不存在")
 	ErrGiftLotteryAudienceNotEligible = infraerrors.Forbidden("GIFT_LOTTERY_AUDIENCE_NOT_ELIGIBLE", "当前账号不符合本场抽奖活动的参与人群条件")
 	ErrGiftLotteryRestockEnded        = infraerrors.Conflict("GIFT_LOTTERY_RESTOCK_ENDED", "已结束的抽奖活动不支持追加库存")
+	ErrGiftLotteryAlreadyEnrolled     = infraerrors.Conflict("GIFT_LOTTERY_ALREADY_ENROLLED", "你已报名参与本场抽奖，请等待开奖时间统一开奖")
+	ErrGiftLotteryNotScheduled        = infraerrors.BadRequest("GIFT_LOTTERY_NOT_SCHEDULED", "该抽奖不是定时开奖模式")
+	ErrGiftLotteryAlreadySettled      = infraerrors.Conflict("GIFT_LOTTERY_ALREADY_SETTLED", "本场定时抽奖已完成开奖")
+	ErrGiftLotteryUseEnroll           = infraerrors.BadRequest("GIFT_LOTTERY_USE_ENROLL", "本场为定时开奖活动，请先点击报名参与并等待到点统一开奖")
 )
 
 // GiftLotteryPrizeConfig stores type-specific configuration for a lottery prize.
@@ -395,9 +406,47 @@ type PublicLotteryPrize struct {
 	PrizeType          string  `json:"prize_type"`
 	AmountUSD          float64 `json:"amount_usd"`
 	SummaryHint        string  `json:"summary_hint,omitempty"`
+	InitialStock       int     `json:"initial_stock,omitempty"` // exposed in scheduled mode only (exact raffle prize counts)
 	InitialProbability float64 `json:"initial_probability"`
 	Availability       string  `json:"availability"` // available | sold_out
 	SortOrder          int     `json:"sort_order"`
+}
+
+// PublicLotteryWinner is a masked winner announcement entry shown after a scheduled draw settles.
+type PublicLotteryWinner struct {
+	MaskedUser  string  `json:"masked_user"`
+	PrizeName   string  `json:"prize_name"`
+	PrizeType   string  `json:"prize_type"`
+	AmountUSD   float64 `json:"amount_usd,omitempty"`
+	SummaryHint string  `json:"summary_hint,omitempty"`
+}
+
+// GiftLotteryEntry represents one user's enrollment in a scheduled-draw lottery.
+type GiftLotteryEntry struct {
+	ID                 int64      `json:"id"`
+	LotteryID          int64      `json:"lottery_id"`
+	UserID             int64      `json:"user_id"`
+	UserEmail          string     `json:"user_email,omitempty"`
+	Status             string     `json:"status"` // enrolled | won | lost
+	DrawID             *int64     `json:"draw_id,omitempty"`
+	PrizeID            *int64     `json:"prize_id,omitempty"`
+	PrizeName          string     `json:"prize_name,omitempty"`
+	PrizeType          string     `json:"prize_type,omitempty"`
+	CaptchaFingerprint string     `json:"-"`
+	CreatedAt          time.Time  `json:"created_at"`
+	SettledAt          *time.Time `json:"settled_at,omitempty"`
+}
+
+// GiftLotterySettleResult summarizes an atomic scheduled-draw batch settlement.
+type GiftLotterySettleResult struct {
+	LotteryID         int64                   `json:"lottery_id"`
+	AlreadySettled    bool                    `json:"already_settled"`
+	TotalEntries      int                     `json:"total_entries"`
+	WinnerCount       int                     `json:"winner_count"`
+	SettledAt         time.Time               `json:"settled_at"`
+	AffectedUserIDs   []int64                 `json:"-"`
+	SubscriptionPairs [][2]int64              `json:"-"`
+	Draws             []GiftLotteryDrawRecord `json:"-"`
 }
 
 type GiftLotteryCampaign struct {
@@ -406,9 +455,11 @@ type GiftLotteryCampaign struct {
 	Name                string             `json:"name"`
 	Description         string             `json:"description"`
 	LotteryMode         string             `json:"lottery_mode"`
+	DrawMode            string             `json:"draw_mode"`
 	Status              string             `json:"status"`
 	StartsAt            time.Time          `json:"starts_at"`
 	EndsAt              time.Time          `json:"ends_at"`
+	SettledAt           *time.Time         `json:"settled_at,omitempty"`
 	DrawLimitMode       string             `json:"draw_limit_mode"`
 	MaxDrawsPerPeriod   int                `json:"max_draws_per_period"`
 	PoolMode            string             `json:"pool_mode"`
@@ -424,6 +475,8 @@ type GiftLotteryCampaign struct {
 	ReservedChances     int                `json:"reserved_chances"`
 	TotalInitialStock   int                `json:"total_initial_stock"`
 	TotalRemainingStock int                `json:"total_remaining_stock"`
+	EntryCount          int                `json:"entry_count"`
+	WinnerCount         int                `json:"winner_count"`
 	PendingFulfillments int                `json:"pending_fulfillments"`
 	Prizes              []GiftLotteryPrize `json:"prizes"`
 	CreatedBy           *int64             `json:"created_by,omitempty"`
@@ -454,6 +507,7 @@ type GiftLotteryUpsertInput struct {
 	Name              string                  `json:"name"`
 	Description       string                  `json:"description"`
 	LotteryMode       string                  `json:"lottery_mode"`
+	DrawMode          string                  `json:"draw_mode,omitempty"`
 	Status            string                  `json:"status,omitempty"`
 	StartsAt          time.Time               `json:"starts_at"`
 	EndsAt            time.Time               `json:"ends_at"`
@@ -533,37 +587,46 @@ func ParsePrizePoolLines(raw string) []GiftLotteryPrizeItemInput {
 
 // UserLotteryView is the safe user-facing view of a lottery campaign (anti-snipe compliant).
 type UserLotteryView struct {
-	ID                     int64                `json:"id"`
-	CampaignKey            string               `json:"campaign_key"`
-	Name                   string               `json:"name"`
-	Description            string               `json:"description"`
-	LotteryMode            string               `json:"lottery_mode"`
-	Status                 string               `json:"status"`
-	StartsAt               time.Time            `json:"starts_at"`
-	EndsAt                 time.Time            `json:"ends_at"`
-	DrawLimitMode          string               `json:"draw_limit_mode"`
-	MaxDrawsPerPeriod      int                  `json:"max_draws_per_period"`
-	PoolMode               string               `json:"pool_mode"`
-	TaskType               string               `json:"task_type"`
-	TaskThreshold          float64              `json:"task_threshold"`
-	TaskGrantMode          string               `json:"task_grant_mode"`
-	VisualStyle            string               `json:"visual_style"`
-	AudienceFilter         string               `json:"audience_filter"`
-	AudienceEligible       bool                 `json:"audience_eligible"`
-	ChanceBufferHours      int                  `json:"chance_buffer_hours"`
-	ValidityDays           int                  `json:"validity_days"`
-	Prizes                 []PublicLotteryPrize `json:"prizes"`
-	DrawsUsedInPeriod      int                  `json:"draws_used_in_period"`
-	DrawsRemainingInPeriod int                  `json:"draws_remaining_in_period"`
-	AvailableChances       int                  `json:"available_chances"`
-	ClaimedChancesTotal    int                  `json:"claimed_chances_total"`
-	TaskCurrentValue       float64              `json:"task_current_value"`
-	TaskEarnedChances      int                  `json:"task_earned_chances"`
-	TaskNextThreshold      float64              `json:"task_next_threshold"`
-	TaskQualified          bool                 `json:"task_qualified"`
-	PoolHasStock           bool                 `json:"pool_has_stock"`
-	CanClaimChance         bool                 `json:"can_claim_chance"`
-	CanDraw                bool                 `json:"can_draw"`
+	ID                     int64                  `json:"id"`
+	CampaignKey            string                 `json:"campaign_key"`
+	Name                   string                 `json:"name"`
+	Description            string                 `json:"description"`
+	LotteryMode            string                 `json:"lottery_mode"`
+	DrawMode               string                 `json:"draw_mode"`
+	Status                 string                 `json:"status"`
+	StartsAt               time.Time              `json:"starts_at"`
+	EndsAt                 time.Time              `json:"ends_at"`
+	SettledAt              *time.Time             `json:"settled_at,omitempty"`
+	DrawLimitMode          string                 `json:"draw_limit_mode"`
+	MaxDrawsPerPeriod      int                    `json:"max_draws_per_period"`
+	PoolMode               string                 `json:"pool_mode"`
+	TaskType               string                 `json:"task_type"`
+	TaskThreshold          float64                `json:"task_threshold"`
+	TaskGrantMode          string                 `json:"task_grant_mode"`
+	VisualStyle            string                 `json:"visual_style"`
+	AudienceFilter         string                 `json:"audience_filter"`
+	AudienceEligible       bool                   `json:"audience_eligible"`
+	ChanceBufferHours      int                    `json:"chance_buffer_hours"`
+	ValidityDays           int                    `json:"validity_days"`
+	Prizes                 []PublicLotteryPrize   `json:"prizes"`
+	DrawsUsedInPeriod      int                    `json:"draws_used_in_period"`
+	DrawsRemainingInPeriod int                    `json:"draws_remaining_in_period"`
+	AvailableChances       int                    `json:"available_chances"`
+	ClaimedChancesTotal    int                    `json:"claimed_chances_total"`
+	TaskCurrentValue       float64                `json:"task_current_value"`
+	TaskEarnedChances      int                    `json:"task_earned_chances"`
+	TaskNextThreshold      float64                `json:"task_next_threshold"`
+	TaskQualified          bool                   `json:"task_qualified"`
+	PoolHasStock           bool                   `json:"pool_has_stock"`
+	CanClaimChance         bool                   `json:"can_claim_chance"`
+	CanDraw                bool                   `json:"can_draw"`
+	EntryCount             int                    `json:"entry_count"`
+	WinnerCount            int                    `json:"winner_count"`
+	UserEnrolled           bool                   `json:"user_enrolled"`
+	UserEntry              *GiftLotteryEntry      `json:"user_entry,omitempty"`
+	UserDrawRecord         *GiftLotteryDrawRecord `json:"user_draw_record,omitempty"`
+	CanEnroll              bool                   `json:"can_enroll"`
+	Winners                []PublicLotteryWinner  `json:"winners,omitempty"`
 }
 
 type GiftLotteryChance struct {
@@ -688,8 +751,19 @@ func (c GiftLotteryCampaign) IsUserEligibleForAudience(user *User, hasRecharged 
 // BuildPublicLotteryPrizes strips all exact inventory numbers and returns fixed initial probabilities
 // alongside binary "available" / "sold_out" availability to prevent tail-end sniping (PRD §4).
 func BuildPublicLotteryPrizes(prizes []GiftLotteryPrize) []PublicLotteryPrize {
+	return BuildPublicLotteryPrizesForMode(prizes, GiftLotteryDrawModeInstant)
+}
+
+// BuildPublicLotteryPrizesForMode builds user-facing prizes respecting draw_mode:
+//   - instant: strips exact stock counts (anti-snipe) and shows initial probabilities + available/sold_out.
+//   - scheduled: omits non-winning filler rows and exposes exact raffle prize quantities (InitialStock).
+func BuildPublicLotteryPrizesForMode(prizes []GiftLotteryPrize, drawMode string) []PublicLotteryPrize {
+	isScheduled := drawMode == GiftLotteryDrawModeScheduled
 	totalInit := 0
 	for _, p := range prizes {
+		if isScheduled && !p.IsWinning() {
+			continue
+		}
 		if p.InitialStock > 0 {
 			totalInit += p.InitialStock
 		}
@@ -698,6 +772,9 @@ func BuildPublicLotteryPrizes(prizes []GiftLotteryPrize) []PublicLotteryPrize {
 	for _, p := range prizes {
 		norm := p
 		norm.Normalize()
+		if isScheduled && !norm.IsWinning() {
+			continue
+		}
 		prob := 0.0
 		if totalInit > 0 && p.InitialStock > 0 {
 			prob = float64(p.InitialStock) / float64(totalInit)
@@ -706,7 +783,7 @@ func BuildPublicLotteryPrizes(prizes []GiftLotteryPrize) []PublicLotteryPrize {
 		if p.RemainingStock > 0 && (!norm.UsesItemPool() || p.AvailablePoolItems >= norm.ItemsNeededPerWin()) {
 			avail = GiftLotteryAvailabilityAvailable
 		}
-		out = append(out, PublicLotteryPrize{
+		pub := PublicLotteryPrize{
 			ID:                 p.ID,
 			Name:               norm.Name,
 			PrizeType:          norm.PrizeType,
@@ -715,9 +792,62 @@ func BuildPublicLotteryPrizes(prizes []GiftLotteryPrize) []PublicLotteryPrize {
 			InitialProbability: prob,
 			Availability:       avail,
 			SortOrder:          p.SortOrder,
-		})
+		}
+		if isScheduled {
+			pub.InitialStock = p.InitialStock
+		}
+		out = append(out, pub)
 	}
 	return out
+}
+
+// ShuffleLotterySlice performs an unbiased Fisher-Yates shuffle using crypto/rand (or injected randInt).
+func ShuffleLotterySlice[T any](items []T, randInt func(n int64) (int64, error)) error {
+	if len(items) <= 1 {
+		return nil
+	}
+	if randInt == nil {
+		randInt = cryptoRandInt64
+	}
+	for i := len(items) - 1; i > 0; i-- {
+		j, err := randInt(int64(i + 1))
+		if err != nil {
+			return err
+		}
+		if j < 0 {
+			j = 0
+		}
+		if j > int64(i) {
+			j = int64(i)
+		}
+		items[i], items[int(j)] = items[int(j)], items[i]
+	}
+	return nil
+}
+
+// MaskEmailForPublicWinner masks a user's email for transparent public winner announcements.
+func MaskEmailForPublicWinner(email string) string {
+	email = strings.TrimSpace(email)
+	if email == "" {
+		return "User"
+	}
+	parts := strings.SplitN(email, "@", 2)
+	local := []rune(parts[0])
+	var maskedLocal string
+	switch {
+	case len(local) <= 1:
+		maskedLocal = string(local) + "***"
+	case len(local) == 2:
+		maskedLocal = string(local[:1]) + "***"
+	case len(local) <= 4:
+		maskedLocal = string(local[:2]) + "***"
+	default:
+		maskedLocal = string(local[:2]) + "***" + string(local[len(local)-1:])
+	}
+	if len(parts) == 2 && parts[1] != "" {
+		return maskedLocal + "@" + parts[1]
+	}
+	return maskedLocal
 }
 
 // SelectWeightedLotteryPrizeIndex picks an index weighted proportionally by positive stocks.
@@ -772,6 +902,9 @@ func (c *GiftLotteryCampaign) Normalize() {
 	if strings.TrimSpace(c.LotteryMode) == "" {
 		c.LotteryMode = GiftLotteryModeNoThreshold
 	}
+	if strings.TrimSpace(c.DrawMode) == "" {
+		c.DrawMode = GiftLotteryDrawModeInstant
+	}
 	if strings.TrimSpace(c.DrawLimitMode) == "" {
 		c.DrawLimitMode = GiftLotteryDrawLimitCampaignTotal
 	}
@@ -790,10 +923,23 @@ func (c *GiftLotteryCampaign) Normalize() {
 	if strings.TrimSpace(c.AudienceFilter) == "" {
 		c.AudienceFilter = GiftLotteryAudienceAll
 	}
+	if c.DrawMode == GiftLotteryDrawModeScheduled {
+		// Scheduled batch draw: 1 fair ticket per user, shared whole-campaign prize pool, settled at ends_at.
+		c.DrawLimitMode = GiftLotteryDrawLimitCampaignTotal
+		c.PoolMode = GiftLotteryPoolModeCampaignTotal
+		c.MaxDrawsPerPeriod = 1
+		c.ChanceBufferHours = 0
+		if c.VisualStyle == GiftLotteryVisualWheel {
+			c.VisualStyle = GiftLotteryVisualCards
+		}
+	}
 	if c.LotteryMode == GiftLotteryModeTaskThreshold {
 		// Task-threshold lotteries use whole-campaign shared pool with reserved promised chances (PRD §4).
 		c.PoolMode = GiftLotteryPoolModeCampaignTotal
 		c.DrawLimitMode = GiftLotteryDrawLimitCampaignTotal
+		if c.DrawMode == GiftLotteryDrawModeScheduled {
+			c.TaskGrantMode = GiftLotteryTaskGrantOnce
+		}
 	} else {
 		c.TaskType = ""
 		c.TaskThreshold = 0
@@ -816,6 +962,9 @@ func (c GiftLotteryCampaign) Validate(requirePrizes bool) error {
 	}
 	if c.LotteryMode != GiftLotteryModeNoThreshold && c.LotteryMode != GiftLotteryModeTaskThreshold {
 		return ErrGiftLotteryInvalidConfig.WithMetadata(map[string]string{"field": "lottery_mode"})
+	}
+	if c.DrawMode != GiftLotteryDrawModeInstant && c.DrawMode != GiftLotteryDrawModeScheduled {
+		return ErrGiftLotteryInvalidConfig.WithMetadata(map[string]string{"field": "draw_mode"})
 	}
 	if c.StartsAt.IsZero() || c.EndsAt.IsZero() || !c.EndsAt.After(c.StartsAt) {
 		return ErrGiftLotteryInvalidConfig.WithMetadata(map[string]string{"field": "time_range"})
@@ -859,13 +1008,20 @@ func (c GiftLotteryCampaign) Validate(requirePrizes bool) error {
 			return ErrGiftLotteryInvalidConfig.WithMetadata(map[string]string{"field": "prizes"})
 		}
 		minPositiveCost := math.Inf(1)
+		winningPrizes := 0
 		for _, p := range c.Prizes {
 			if err := p.Validate(); err != nil {
 				return err
 			}
+			if p.IsWinning() {
+				winningPrizes++
+			}
 			if cost := p.BudgetCostUSD(); cost > 0 && cost < minPositiveCost {
 				minPositiveCost = cost
 			}
+		}
+		if c.DrawMode == GiftLotteryDrawModeScheduled && winningPrizes == 0 {
+			return ErrGiftLotteryInvalidConfig.WithMetadata(map[string]string{"field": "prizes"})
 		}
 		// Prevent misconfiguration where total_budget_usd cannot even cover the smallest monetary prize.
 		if c.TotalBudgetUSD != nil && !math.IsInf(minPositiveCost, 1) && *c.TotalBudgetUSD < minPositiveCost {

@@ -123,6 +123,24 @@ func mapGiftCampaignPQErr(err error) error {
 	}
 }
 
+func (r *giftCampaignRepository) ExpireEndedCampaigns(ctx context.Context, now time.Time) (int64, error) {
+	if r == nil || r.db == nil {
+		return 0, nil
+	}
+	res, err := r.db.ExecContext(ctx, `
+		UPDATE gift_campaigns
+		SET status = 'ended', updated_at = $1
+		WHERE status IN ('active', 'paused')
+		  AND ends_at IS NOT NULL
+		  AND ends_at <= $1
+	`, now)
+	if err != nil {
+		return 0, err
+	}
+	n, _ := res.RowsAffected()
+	return n, nil
+}
+
 func (r *giftCampaignRepository) ListCampaigns(ctx context.Context, status string, params pagination.PaginationParams) ([]service.GiftCampaign, *pagination.PaginationResult, error) {
 	if r == nil || r.db == nil {
 		return []service.GiftCampaign{}, &pagination.PaginationResult{}, nil
