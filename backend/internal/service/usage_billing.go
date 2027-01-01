@@ -48,6 +48,7 @@ type UsageBillingCommand struct {
 	GiftEligible        bool
 	GiftMultiplier      float64
 	GiftLockedAt        time.Time
+	GiftBaseCost        float64 // 原始官方基准价（TotalCost），赠金倍率直接作用于该基数
 	StandardPayableCost float64
 
 	// AccountQuotaHasDailyLimit / AccountQuotaHasWeeklyLimit 记录构造命令时账号是否设置了日/周上限，
@@ -98,6 +99,9 @@ func (c *UsageBillingCommand) quantizeMonetaryFields() {
 	c.APIKeyQuotaCost = QuantizeUsageBillingAmount(c.APIKeyQuotaCost)
 	c.APIKeyRateLimitCost = QuantizeUsageBillingAmount(c.APIKeyRateLimitCost)
 	c.AccountQuotaCost = QuantizeUsageBillingAmount(c.AccountQuotaCost)
+	if q := QuantizeUsageBillingAmount(c.GiftBaseCost); q > 0 {
+		c.GiftBaseCost = q
+	}
 	c.StandardPayableCost = QuantizeUsageBillingAmount(c.StandardPayableCost)
 }
 

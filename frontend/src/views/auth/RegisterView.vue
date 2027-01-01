@@ -45,11 +45,11 @@
           {{
             (activeCampaign.validity_days ?? 0) > 0
               ? t('giftWallet.registerBanner.rulesHint', {
-                  multiplier: activeCampaign.default_multiplier || 5,
+                  multiplier: activeCampaign.default_multiplier || 1,
                   days: activeCampaign.validity_days
                 })
               : t('giftWallet.registerBanner.rulesHintNoExpiry', {
-                  multiplier: activeCampaign.default_multiplier || 5
+                  multiplier: activeCampaign.default_multiplier || 1
                 })
           }}
         </p>

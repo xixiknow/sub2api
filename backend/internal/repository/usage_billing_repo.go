@@ -316,6 +316,7 @@ func deductUsageBillingGiftWalletTx(ctx context.Context, tx *sql.Tx, cmd *servic
 
 	availF, _ := totalAvail.Float64()
 	split := service.ComputeGiftWalletSplit(service.GiftSplitInput{
+		GiftBaseCost:        cmd.GiftBaseCost,
 		StandardPayableCost: stdCost,
 		UserPayableCost:     cmd.BalanceCost,
 		AvailableGift:       availF,

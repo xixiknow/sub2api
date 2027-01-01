@@ -342,17 +342,22 @@ func (s *GiftWalletService) ResolveBillingSnapshot(ctx context.Context, group *G
 	eligible, mult := cfg.IsGroupEligible(group)
 	var gid int64
 	var platform string
+	groupRate := 1.0
 	if group != nil {
 		gid = group.ID
 		platform = group.Platform
+		if group.RateMultiplier > 0 {
+			groupRate = group.RateMultiplier
+		}
 	}
 	return &GiftBillingSnapshot{
-		Eligible:       eligible,
-		GroupID:        gid,
-		Platform:       platform,
-		GiftMultiplier: mult,
-		LockedAt:       now,
-		MaxOverdraft:   cfg.MaxOverdraftUSD,
+		Eligible:            eligible,
+		GroupID:             gid,
+		Platform:            platform,
+		GiftMultiplier:      mult,
+		GroupRateMultiplier: groupRate,
+		LockedAt:            now,
+		MaxOverdraft:        cfg.MaxOverdraftUSD,
 	}
 }
 
@@ -420,11 +425,16 @@ func (s *GiftWalletService) EvaluatePreflight(
 	return snap, ErrInsufficientBalance
 }
 
-// ComputeEffectiveAvailableUSD calculates total available USD spending power for inflight reservation,
+// ComputeEffectiveAvailableUSD calculates total available USD spending power (in group-rate USD,
+// matching EstimateInflightReservation and ReserveFixedCharge) for inflight reservation,
 // returning (availableUSD, requireStrictEvenWhenFirst, rejectErrIfInsufficient).
 //
+// Since GiftMultiplier is an absolute multiplier against raw official cost (TotalCost),
+// giftBalance covers up to (giftBalance / GiftMultiplier) in raw official USD, which corresponds to
+// (giftBalance / GiftMultiplier) * GroupRateMultiplier in group-rate USD.
+//
 // When rechargeBalance <= 0 and snap.Eligible:
-//   - Only giftBalance / GiftMultiplier can be spent (recharge cannot cover any shortfall or expand overdraft).
+//   - Only giftCover can be spent (recharge cannot cover any shortfall or expand overdraft).
 //   - requireStrictEvenWhenFirst = true so tiny residual gift balances (< estimate) are rejected cleanly with
 //     ErrGiftWalletResidualInsufficient even when there are no other concurrent inflight requests.
 func (s *GiftWalletService) ComputeEffectiveAvailableUSD(
@@ -443,7 +453,11 @@ func (s *GiftWalletService) ComputeEffectiveAvailableUSD(
 	if rechargeBalance < -snap.MaxOverdraft {
 		return 0, true, ErrGiftWalletOverdraftLimitExceeded
 	}
-	giftCover := giftBalance / snap.GiftMultiplier
+	groupRate := snap.GroupRateMultiplier
+	if groupRate <= 0 {
+		groupRate = 1.0
+	}
+	giftCover := (giftBalance / snap.GiftMultiplier) * groupRate
 	if rechargeBalance <= 0 {
 		return giftCover, true, ErrGiftWalletResidualInsufficient
 	}

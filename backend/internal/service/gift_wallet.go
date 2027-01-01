@@ -34,7 +34,7 @@ const (
 	GiftLedgerEntryExtend  = "extend"
 
 	DefaultGiftWalletMaxOverdraftUSD = 2.0
-	DefaultGiftWalletMultiplier      = 5.0
+	DefaultGiftWalletMultiplier      = 1.0
 	DefaultGiftWalletValidityDays    = 30
 )
 
@@ -271,12 +271,13 @@ type GiftWalletHoldersSummary struct {
 // GiftBillingSnapshot locks real-time gift wallet eligibility and multiplier at request start
 // so streaming requests are settled against the policy active when the request started.
 type GiftBillingSnapshot struct {
-	Eligible       bool
-	GroupID        int64
-	Platform       string
-	GiftMultiplier float64
-	LockedAt       time.Time
-	MaxOverdraft   float64
+	Eligible            bool
+	GroupID             int64
+	Platform            string
+	GiftMultiplier      float64 // absolute multiplier against raw official cost (TotalCost)
+	GroupRateMultiplier float64 // group normal billing rate multiplier (used to convert gift cover into group-rate USD)
+	LockedAt            time.Time
+	MaxOverdraft        float64
 }
 
 type giftBillingSnapshotCtxKey struct{}
@@ -298,10 +299,11 @@ func GiftBillingSnapshotFromContext(ctx context.Context) *GiftBillingSnapshot {
 
 // GiftSplitInput holds all inputs for computing an exact 8-decimal dual-wallet split.
 type GiftSplitInput struct {
+	GiftBaseCost        float64 // raw official cost (TotalCost); falls back to StandardPayableCost when <= 0
 	StandardPayableCost float64 // group standard payable cost (no user exclusive discount)
 	UserPayableCost     float64 // normal user payable cost (may include user exclusive discount)
 	AvailableGift       float64 // sum of remaining_amount across active non-expired lots
-	GiftMultiplier      float64 // positive real-time gift multiplier
+	GiftMultiplier      float64 // positive real-time absolute gift multiplier against GiftBaseCost
 }
 
 // GiftSplitOutcome is the exact 8-decimal split output.
@@ -311,8 +313,6 @@ type GiftSplitOutcome struct {
 	BalanceDeducted decimal.Decimal // amount to deduct from recharge wallet
 	FinalActualCost decimal.Decimal // GiftOffsetCost + BalanceDeducted
 }
-
-var giftUnitScale = decimal.New(1, -UsageBillingMonetaryScale) // 1e-8
 
 // ceilDecimalScale rounds d upward (toward +Inf) to scale decimal places.
 func ceilDecimalScale(d decimal.Decimal, scale int32) decimal.Decimal {
@@ -324,6 +324,13 @@ func ceilDecimalScale(d decimal.Decimal, scale int32) decimal.Decimal {
 }
 
 // ComputeGiftWalletSplit computes exact 8-decimal gift + recharge wallet deductions.
+//
+// GiftMultiplier is an absolute multiplier against raw official cost (GiftBaseCost / TotalCost),
+// independent of Group.RateMultiplier (not compounded on StandardPayableCost):
+//   - Full gift cost needed to cover 100% of the request: ceil_8(GiftBaseCost * GiftMultiplier)
+//   - When AvailableGift >= fullGiftNeeded: pure gift covers 100% of StandardPayableCost
+//   - When 0 < AvailableGift < fullGiftNeeded: gift covers fraction (AvailableGift / (GiftBaseCost * GiftMultiplier))
+//     of StandardPayableCost, and recharge covers the remaining fraction at UserPayableCost rate.
 //
 // Invariants guaranteed:
 //   - GiftDeducted >= 0 and GiftDeducted <= AvailableGift (never negative, never over-deducts)
@@ -357,47 +364,49 @@ func ComputeGiftWalletSplit(in GiftSplitInput) GiftSplitOutcome {
 		}
 	}
 
-	// Max standard cost offsettable by available gift (truncated down to 8 decimals).
-	maxOffset := availGift.Div(mult).Truncate(UsageBillingMonetaryScale)
-	if maxOffset.LessThanOrEqual(decimal.Zero) {
-		return GiftSplitOutcome{
-			BalanceDeducted: userPayable,
-			FinalActualCost: userPayable,
-		}
+	giftBase := decimal.NewFromFloat(in.GiftBaseCost)
+	if giftBase.LessThanOrEqual(decimal.Zero) {
+		giftBase = stdPayable
 	}
 
+	rawFullGift := giftBase.Mul(mult)
+	fullGiftNeeded := ceilDecimalScale(rawFullGift, UsageBillingMonetaryScale)
+
 	var giftOffset, giftDeducted, balanceDeducted decimal.Decimal
-	if maxOffset.GreaterThanOrEqual(stdPayable) {
+	if availGift.GreaterThanOrEqual(fullGiftNeeded) {
 		// Pure gift covers 100% of standard payable cost.
 		giftOffset = stdPayable
-		giftDeducted = ceilDecimalScale(giftOffset.Mul(mult), UsageBillingMonetaryScale)
+		giftDeducted = fullGiftNeeded
 		if giftDeducted.GreaterThan(availGift) {
 			giftDeducted = availGift
 		}
 		balanceDeducted = decimal.Zero
 	} else {
-		// Mixed payment: gift covers maxOffset, recharge covers uncovered portion.
-		giftOffset = maxOffset
-		neededGift := ceilDecimalScale(giftOffset.Mul(mult), UsageBillingMonetaryScale)
-		// Consume sub-unit dust (remainder < mult * 1e-8) so unusable 1e-8 slivers are cleared cleanly.
-		dustCap := mult.Mul(giftUnitScale)
-		if availGift.Sub(neededGift).LessThan(dustCap) {
+		// Mixed payment: gift covers (availGift / rawFullGift) fraction of stdPayable.
+		giftOffset = stdPayable.Mul(availGift).Div(rawFullGift).Truncate(UsageBillingMonetaryScale)
+		if giftOffset.LessThanOrEqual(decimal.Zero) {
+			// Sub-unit dust cannot offset even 1e-8 of stdPayable; keep pure recharge.
+			return GiftSplitOutcome{
+				BalanceDeducted: userPayable,
+				FinalActualCost: userPayable,
+			}
+		}
+		if giftOffset.GreaterThanOrEqual(stdPayable) {
+			// Defensive guard against division-precision edge rounding.
+			giftOffset = stdPayable
 			giftDeducted = availGift
-		} else {
-			giftDeducted = neededGift
-		}
-		if giftDeducted.GreaterThan(availGift) {
-			giftDeducted = availGift
-		}
-
-		if userPayable.Equal(stdPayable) {
-			balanceDeducted = stdPayable.Sub(giftOffset).Round(UsageBillingMonetaryScale)
-		} else {
-			uncoveredRatio := stdPayable.Sub(giftOffset).Div(stdPayable)
-			balanceDeducted = userPayable.Mul(uncoveredRatio).Round(UsageBillingMonetaryScale)
-		}
-		if balanceDeducted.LessThan(decimal.Zero) {
 			balanceDeducted = decimal.Zero
+		} else {
+			giftDeducted = availGift
+			if userPayable.Equal(stdPayable) {
+				balanceDeducted = stdPayable.Sub(giftOffset).Round(UsageBillingMonetaryScale)
+			} else {
+				uncoveredRatio := stdPayable.Sub(giftOffset).Div(stdPayable)
+				balanceDeducted = userPayable.Mul(uncoveredRatio).Round(UsageBillingMonetaryScale)
+			}
+			if balanceDeducted.LessThan(decimal.Zero) {
+				balanceDeducted = decimal.Zero
+			}
 		}
 	}
 

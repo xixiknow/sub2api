@@ -87,6 +87,9 @@
                 min="0.01"
                 class="input w-full"
               />
+              <p class="mt-1 text-xs text-gray-400 dark:text-dark-400">
+                {{ t('giftWallet.admin.defaultMultiplierHint') }}
+              </p>
             </div>
 
             <div>
@@ -139,7 +142,7 @@
                   step="0.1"
                   min="0.01"
                   class="input w-full text-sm"
-                  :placeholder="String(configForm.default_multiplier || 2)"
+                  :placeholder="String(configForm.default_multiplier || 1)"
                 />
               </div>
             </div>
@@ -169,9 +172,9 @@
                     <th class="w-10 px-3 py-2"></th>
                     <th class="px-3 py-2">{{ t('common.name') }}</th>
                     <th class="px-3 py-2">Platform</th>
-                    <th class="px-3 py-2 text-right">Group Rate</th>
-                    <th class="w-44 px-3 py-2">{{ t('giftWallet.usageDetail.giftMultiplier') }}</th>
-                    <th class="px-3 py-2 text-right">Effective</th>
+                    <th class="px-3 py-2 text-right">{{ t('giftWallet.admin.groupRateCol') }}</th>
+                    <th class="w-44 px-3 py-2">{{ t('giftWallet.admin.giftMultiplierOverrideCol') }}</th>
+                    <th class="px-3 py-2 text-right">{{ t('giftWallet.admin.effectiveGiftRateCol') }}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -291,7 +294,7 @@ const configForm = reactive<GiftWalletConfig>({
   enabled: false,
   grant_enabled: false,
   consume_enabled: false,
-  default_multiplier: 2,
+  default_multiplier: 1,
   platform_multipliers: {},
   group_multipliers: {},
   allowed_group_ids: [],
@@ -328,7 +331,7 @@ function effectiveMultiplierForGroup(group: AdminGroup): number {
   if (gVal !== null) return gVal
   const pVal = parsePositiveNumber(platformMultiplierInputs[group.platform])
   if (pVal !== null) return pVal
-  return configForm.default_multiplier > 0 ? configForm.default_multiplier : 2
+  return configForm.default_multiplier > 0 ? configForm.default_multiplier : 1
 }
 
 function buildConfigPayload(): GiftWalletConfig {
@@ -346,7 +349,7 @@ function buildConfigPayload(): GiftWalletConfig {
     enabled: Boolean(configForm.enabled),
     grant_enabled: Boolean(configForm.grant_enabled),
     consume_enabled: Boolean(configForm.consume_enabled),
-    default_multiplier: Number(configForm.default_multiplier) || 2,
+    default_multiplier: Number(configForm.default_multiplier) || 1,
     platform_multipliers: platformMultipliers,
     group_multipliers: groupMultipliers,
     allowed_group_ids: [...new Set(configForm.allowed_group_ids)].sort((a, b) => a - b),

@@ -92,6 +92,79 @@ func TestComputeGiftWalletSplit_AcceptanceScenarios(t *testing.T) {
 		require.True(t, res.GiftOffsetCost.Equal(decimal.Zero))
 		require.True(t, res.BalanceDeducted.Equal(decimal.RequireFromString("1")))
 	})
+
+	t.Run("discounted group 0.065x with 1.0x absolute gift multiplier deducts raw official price (pure gift)", func(t *testing.T) {
+		// Raw official = $0.30286120, Group rate = 0.065x -> StandardPayable = $0.01968598,
+		// GiftMultiplier = 1.0x (against raw official price), AvailableGift = $50.00
+		res := ComputeGiftWalletSplit(GiftSplitInput{
+			GiftBaseCost:        0.30286120,
+			StandardPayableCost: 0.01968598,
+			UserPayableCost:     0.01968598,
+			AvailableGift:       50.0,
+			GiftMultiplier:      1.0,
+		})
+		require.True(t, res.GiftDeducted.Equal(decimal.RequireFromString("0.3028612")), "got %s", res.GiftDeducted)
+		require.True(t, res.GiftOffsetCost.Equal(decimal.RequireFromString("0.01968598")), "got %s", res.GiftOffsetCost)
+		require.True(t, res.BalanceDeducted.Equal(decimal.Zero), "got %s", res.BalanceDeducted)
+		require.True(t, res.FinalActualCost.Equal(decimal.RequireFromString("0.01968598")), "got %s", res.FinalActualCost)
+	})
+
+	t.Run("discounted group 0.065x with 1.0x absolute gift multiplier mixed payment (normal and VIP)", func(t *testing.T) {
+		// Raw official = $1.00, Group rate = 0.065x -> StandardPayable = $0.065,
+		// GiftMultiplier = 1.0x, AvailableGift = $0.50 -> covers 50% of request
+		normal := ComputeGiftWalletSplit(GiftSplitInput{
+			GiftBaseCost:        1.0,
+			StandardPayableCost: 0.065,
+			UserPayableCost:     0.065,
+			AvailableGift:       0.5,
+			GiftMultiplier:      1.0,
+		})
+		require.True(t, normal.GiftDeducted.Equal(decimal.RequireFromString("0.5")), "got %s", normal.GiftDeducted)
+		require.True(t, normal.GiftOffsetCost.Equal(decimal.RequireFromString("0.0325")), "got %s", normal.GiftOffsetCost)
+		require.True(t, normal.BalanceDeducted.Equal(decimal.RequireFromString("0.0325")), "got %s", normal.BalanceDeducted)
+		require.True(t, normal.FinalActualCost.Equal(decimal.RequireFromString("0.065")), "got %s", normal.FinalActualCost)
+
+		// VIP user 0.05x -> UserPayable = $0.05; uncovered 50% billed at VIP rate -> $0.025 recharge
+		vip := ComputeGiftWalletSplit(GiftSplitInput{
+			GiftBaseCost:        1.0,
+			StandardPayableCost: 0.065,
+			UserPayableCost:     0.05,
+			AvailableGift:       0.5,
+			GiftMultiplier:      1.0,
+		})
+		require.True(t, vip.GiftDeducted.Equal(decimal.RequireFromString("0.5")), "got %s", vip.GiftDeducted)
+		require.True(t, vip.GiftOffsetCost.Equal(decimal.RequireFromString("0.0325")), "got %s", vip.GiftOffsetCost)
+		require.True(t, vip.BalanceDeducted.Equal(decimal.RequireFromString("0.025")), "got %s", vip.BalanceDeducted)
+		require.True(t, vip.FinalActualCost.Equal(decimal.RequireFromString("0.0575")), "got %s", vip.FinalActualCost)
+	})
+
+	t.Run("discounted group 0.065x with promo gift multiplier 0.05x lower than group rate", func(t *testing.T) {
+		res := ComputeGiftWalletSplit(GiftSplitInput{
+			GiftBaseCost:        0.30286120,
+			StandardPayableCost: 0.01968598,
+			UserPayableCost:     0.01968598,
+			AvailableGift:       1.0,
+			GiftMultiplier:      0.05,
+		})
+		// 0.30286120 * 0.05 = 0.01514306
+		require.True(t, res.GiftDeducted.Equal(decimal.RequireFromString("0.01514306")), "got %s", res.GiftDeducted)
+		require.True(t, res.GiftOffsetCost.Equal(decimal.RequireFromString("0.01968598")), "got %s", res.GiftOffsetCost)
+		require.True(t, res.BalanceDeducted.Equal(decimal.Zero))
+	})
+
+	t.Run("discounted group sub-unit dust gift balance does not burn gift for zero offset", func(t *testing.T) {
+		// 0.065 * 0.00000010 / 1.0 = 0.0000000065 -> truncates to 0
+		res := ComputeGiftWalletSplit(GiftSplitInput{
+			GiftBaseCost:        1.0,
+			StandardPayableCost: 0.065,
+			UserPayableCost:     0.065,
+			AvailableGift:       0.00000010,
+			GiftMultiplier:      1.0,
+		})
+		require.True(t, res.GiftDeducted.Equal(decimal.Zero))
+		require.True(t, res.GiftOffsetCost.Equal(decimal.Zero))
+		require.True(t, res.BalanceDeducted.Equal(decimal.RequireFromString("0.065")))
+	})
 }
 
 func TestAllocateGiftOffsetAcrossLots_ExactSum(t *testing.T) {
@@ -238,7 +311,28 @@ func TestGiftWalletService_PreflightAndOverdraftAndSimpleMode(t *testing.T) {
 
 	// 8. Combined available USD when recharge > 0
 	avail, strict, insuffErr = svc.ComputeEffectiveAvailableUSD(ctx, 1, 5.0, snap)
-	require.Equal(t, 7.0, avail) // $10/5x + $5
+	require.Equal(t, 7.0, avail) // $10/5x * 1.0 + $5
+	require.False(t, strict)
+	require.ErrorIs(t, insuffErr, ErrInsufficientBalance)
+
+	// 8b. Effective available USD scales by Group.RateMultiplier to match group-rate inflight estimates
+	discountedSettingRepo := &stubGiftSettingRepo{
+		val: `{"enabled":true,"grant_enabled":true,"consume_enabled":true,"default_multiplier":1,"allowed_group_ids":[10],"max_overdraft_usd":2}`,
+	}
+	discountedGroup := &Group{ID: 10, Platform: PlatformAnthropic, Status: StatusActive, SubscriptionType: SubscriptionTypeStandard, RateMultiplier: 0.065}
+	discountedSvc := NewGiftWalletService(&stubGiftWalletRepo{avail: 1.0}, discountedSettingRepo, nil, nil, nil, &config.Config{RunMode: config.RunModeStandard})
+	discSnap, err := discountedSvc.EvaluatePreflight(ctx, 1, 0, 0, discountedGroup, false)
+	require.NoError(t, err)
+	require.Equal(t, 1.0, discSnap.GiftMultiplier)
+	require.Equal(t, 0.065, discSnap.GroupRateMultiplier)
+	// $1.00 gift at 1.0x official covers $1.00 official = $0.065 group-rate USD
+	avail, strict, insuffErr = discountedSvc.ComputeEffectiveAvailableUSD(ctx, 1, 0, discSnap)
+	require.InDelta(t, 0.065, avail, 1e-12)
+	require.True(t, strict)
+	require.ErrorIs(t, insuffErr, ErrGiftWalletResidualInsufficient)
+	// With $0.10 recharge, combined group-rate cover is $0.065 + $0.10 = $0.165
+	avail, strict, insuffErr = discountedSvc.ComputeEffectiveAvailableUSD(ctx, 1, 0.10, discSnap)
+	require.InDelta(t, 0.165, avail, 1e-12)
 	require.False(t, strict)
 	require.ErrorIs(t, insuffErr, ErrInsufficientBalance)
 
@@ -281,4 +375,40 @@ func TestGiftWalletService_UpdateConfigNotifiesHook(t *testing.T) {
 	require.True(t, resp.Config.Enabled)
 	require.Equal(t, 1, called)
 	require.True(t, svc.IsEnabled(ctx))
+}
+
+func TestBuildUsageBillingCommand_GiftBaseCostAndFingerprintCompat(t *testing.T) {
+	baseParams := &postUsageBillingParams{
+		Cost: &CostBreakdown{
+			TotalCost:  0.30286120,
+			ActualCost: 0.01968598,
+		},
+		User:    &User{ID: 7},
+		APIKey:  &APIKey{ID: 11},
+		Account: &Account{ID: 19, Type: AccountTypeOAuth},
+		GiftSnapshot: &GiftBillingSnapshot{
+			Eligible:            true,
+			GroupID:             3,
+			Platform:            PlatformAnthropic,
+			GiftMultiplier:      1.0,
+			GroupRateMultiplier: 0.065,
+			LockedAt:            time.Now(),
+		},
+		StandardPayableCost: 0.01968598,
+	}
+
+	cmdDefault := buildUsageBillingCommand("req-gift-1", nil, baseParams)
+	require.NotNil(t, cmdDefault)
+	require.True(t, cmdDefault.GiftEligible)
+	require.InDelta(t, 0.30286120, cmdDefault.GiftBaseCost, 1e-12)
+	require.InDelta(t, 0.01968598, cmdDefault.StandardPayableCost, 1e-12)
+
+	// Explicit GiftBaseCost override (e.g. OpenAI Free Fast standard-tier TotalCost)
+	// must be carried onto the command without altering idempotency RequestFingerprint.
+	overrideParams := *baseParams
+	overrideParams.GiftBaseCost = 0.15143060
+	cmdOverride := buildUsageBillingCommand("req-gift-1", nil, &overrideParams)
+	require.NotNil(t, cmdOverride)
+	require.InDelta(t, 0.15143060, cmdOverride.GiftBaseCost, 1e-12)
+	require.Equal(t, cmdDefault.RequestFingerprint, cmdOverride.RequestFingerprint)
 }

@@ -161,6 +161,9 @@ type postUsageBillingParams struct {
 	// path that records only API-key 5h/1d/7d window usage. It must not trigger
 	// balance, subscription, account, platform, or lifetime-key-quota effects.
 	SimpleModeKeyRateLimitOnly bool
+	// GiftBaseCost is the raw official cost (TotalCost, or Standard-tier TotalCost when Free Fast applies)
+	// used as the base for GiftMultiplier so gift rates apply directly to official pricing.
+	GiftBaseCost float64
 	// StandardPayableCost is the group-standard payable price (without user exclusive discount),
 	// used when computing gift wallet deduction so user discounts do not stack on gift credits.
 	StandardPayableCost float64
@@ -424,6 +427,11 @@ func buildUsageBillingCommand(requestID string, usageLog *UsageLog, p *postUsage
 			stdCost = p.Cost.ActualCost
 		}
 		cmd.StandardPayableCost = stdCost
+		giftBase := p.GiftBaseCost
+		if giftBase <= 0 {
+			giftBase = p.Cost.TotalCost
+		}
+		cmd.GiftBaseCost = giftBase
 		if p.GiftSnapshot != nil && p.GiftSnapshot.Eligible && p.GiftSnapshot.GiftMultiplier > 0 {
 			cmd.GiftEligible = true
 			cmd.GiftMultiplier = p.GiftSnapshot.GiftMultiplier
@@ -1087,6 +1095,7 @@ func (s *GatewayService) recordUsageCore(ctx context.Context, input *recordUsage
 		APIKeyService:              input.APIKeyService,
 		Platform:                   quotaPlatform,
 		SimpleModeKeyRateLimitOnly: simpleModeKeyRateLimitOnly,
+		GiftBaseCost:               cost.TotalCost,
 		StandardPayableCost:        standardPayableCost,
 		GiftSnapshot:               giftSnap,
 	}, s.billingDeps(), s.usageBillingRepo)

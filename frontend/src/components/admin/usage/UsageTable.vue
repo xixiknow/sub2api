@@ -546,7 +546,7 @@
             <div v-if="tooltipData.gift_wallet_split_recorded" class="space-y-1 border-t border-gray-700 pt-1.5">
               <div class="flex items-center justify-between gap-6">
                 <span class="text-gray-400">{{ t('giftWallet.usageDetail.normalPayable') }}</span>
-                <span class="font-medium text-white">${{ (tooltipData.actual_cost ?? 0).toFixed(8) }}</span>
+                <span class="font-medium text-white">${{ (tooltipData.standard_payable_cost ?? tooltipData.actual_cost ?? 0).toFixed(8) }}</span>
               </div>
               <div
                 v-if="(tooltipData.gift_deducted ?? 0) > 0 || (tooltipData.gift_offset_cost ?? 0) > 0"
@@ -566,6 +566,12 @@
               <div class="flex items-center justify-between gap-6">
                 <span class="text-gray-400">{{ t('giftWallet.usageDetail.rechargeDeducted') }}</span>
                 <span class="font-medium text-emerald-300">${{ (tooltipData.balance_deducted ?? 0).toFixed(8) }}</span>
+              </div>
+              <div
+                v-if="(tooltipData.gift_deducted ?? 0) > 0"
+                class="max-w-[260px] whitespace-normal text-[11px] text-gray-400"
+              >
+                {{ t('giftWallet.usageDetail.giftBaseFormulaHint') }}
               </div>
               <div
                 v-if="(tooltipData.gift_offset_cost ?? 0) > 0 && tooltipData.standard_payable_cost != null && Math.abs(tooltipData.standard_payable_cost - (tooltipData.actual_cost ?? 0)) > 1e-9"
