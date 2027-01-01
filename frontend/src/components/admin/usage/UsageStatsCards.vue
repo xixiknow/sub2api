@@ -65,6 +65,15 @@
         <p class="text-xl font-bold text-green-600">
           ${{ (stats?.total_actual_cost || 0).toFixed(4) }}
         </p>
+        <p v-if="(stats?.total_gift_deducted ?? 0) > 0" class="text-xs text-gray-500 dark:text-gray-400">
+          <span class="text-emerald-600 dark:text-emerald-400">
+            {{ t('giftWallet.paymentSource.recharge') }} ${{ (stats?.total_balance_deducted ?? 0).toFixed(4) }}
+          </span>
+          <span> · </span>
+          <span class="text-amber-600 dark:text-amber-400">
+            {{ t('giftWallet.paymentSource.gift') }} ${{ (stats?.total_gift_deducted ?? 0).toFixed(4) }}
+          </span>
+        </p>
         <p class="text-xs text-gray-400">
           <template v-if="showAccountCost && totalAccountCost != null">
             <span class="text-orange-500">{{ t('usage.accountCost') }} ${{ totalAccountCost.toFixed(4) }}</span>

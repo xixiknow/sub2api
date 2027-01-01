@@ -301,6 +301,8 @@ type UsageStats struct {
 	TotalTokens              int64          `json:"total_tokens"`
 	TotalCost                float64        `json:"total_cost"`
 	TotalActualCost          float64        `json:"total_actual_cost"`
+	TotalBalanceDeducted     float64        `json:"total_balance_deducted,omitempty"`
+	TotalGiftDeducted        float64        `json:"total_gift_deducted,omitempty"`
 	TotalAccountCost         *float64       `json:"total_account_cost,omitempty"`
 	AverageDurationMs        float64        `json:"average_duration_ms"`
 	Endpoints                []EndpointStat `json:"endpoints,omitempty"`

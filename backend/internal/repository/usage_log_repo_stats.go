@@ -780,7 +780,18 @@ func (r *usageLogRepository) GetStatsWithFilters(ctx context.Context, filters Us
 				cache_creation_tokens,
 				cache_read_tokens,
 				total_cost,
-				actual_cost,
+				CASE
+					WHEN billing_type = 0 AND gift_wallet_split_recorded THEN balance_deducted + gift_deducted
+					ELSE actual_cost
+				END AS actual_cost,
+				CASE
+					WHEN billing_type = 0 AND gift_wallet_split_recorded THEN balance_deducted
+					ELSE actual_cost
+				END AS balance_deducted,
+				CASE
+					WHEN billing_type = 0 AND gift_wallet_split_recorded THEN gift_deducted
+					ELSE 0
+				END AS gift_deducted,
 				COALESCE(account_stats_cost, total_cost) * COALESCE(account_rate_multiplier, 1) AS account_cost,
 				duration_ms
 			FROM usage_logs
@@ -798,6 +809,8 @@ func (r *usageLogRepository) GetStatsWithFilters(ctx context.Context, filters Us
 			COALESCE(SUM(cache_read_tokens), 0) AS cache_read_tokens,
 			COALESCE(SUM(total_cost), 0) AS cost,
 			COALESCE(SUM(actual_cost), 0) AS actual_cost,
+			COALESCE(SUM(balance_deducted), 0) AS balance_deducted,
+			COALESCE(SUM(gift_deducted), 0) AS gift_deducted,
 			COALESCE(SUM(account_cost), 0) AS account_cost,
 			COALESCE(AVG(duration_ms), 0) AS avg_duration_ms
 		FROM scoped
@@ -819,10 +832,10 @@ func (r *usageLogRepository) GetStatsWithFilters(ctx context.Context, filters Us
 
 	for rows.Next() {
 		var (
-			inboundGrouped, upstreamGrouped                                      int
-			inboundEndpoint, upstreamEndpoint                                    sql.NullString
-			requests, inputTokens, outputTokens, cacheCreationTokens, cacheReads int64
-			cost, actualCost, accountCost, averageDurationMs                     float64
+			inboundGrouped, upstreamGrouped                                                 int
+			inboundEndpoint, upstreamEndpoint                                               sql.NullString
+			requests, inputTokens, outputTokens, cacheCreationTokens, cacheReads            int64
+			cost, actualCost, balanceDeducted, giftDeducted, accountCost, averageDurationMs float64
 		)
 		if err := rows.Scan(
 			&inboundGrouped,
@@ -836,6 +849,8 @@ func (r *usageLogRepository) GetStatsWithFilters(ctx context.Context, filters Us
 			&cacheReads,
 			&cost,
 			&actualCost,
+			&balanceDeducted,
+			&giftDeducted,
 			&accountCost,
 			&averageDurationMs,
 		); err != nil {
@@ -854,6 +869,8 @@ func (r *usageLogRepository) GetStatsWithFilters(ctx context.Context, filters Us
 			stats.TotalCacheTokens = cacheCreationTokens + cacheReads
 			stats.TotalCost = cost
 			stats.TotalActualCost = actualCost
+			stats.TotalBalanceDeducted = balanceDeducted
+			stats.TotalGiftDeducted = giftDeducted
 			totalAccountCost = accountCost
 			stats.AverageDurationMs = averageDurationMs
 		case inboundGrouped == 0 && upstreamGrouped == 1:

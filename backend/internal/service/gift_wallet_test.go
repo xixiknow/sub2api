@@ -22,7 +22,7 @@ func TestComputeGiftWalletSplit_AcceptanceScenarios(t *testing.T) {
 		require.True(t, res.GiftDeducted.Equal(decimal.RequireFromString("15")))
 		require.True(t, res.GiftOffsetCost.Equal(decimal.RequireFromString("3")))
 		require.True(t, res.BalanceDeducted.Equal(decimal.Zero))
-		require.True(t, res.FinalActualCost.Equal(decimal.RequireFromString("3")))
+		require.True(t, res.FinalActualCost.Equal(decimal.RequireFromString("15")))
 	})
 
 	t.Run("mixed: $3 normal at 5x with $10 gift deducts $10 gift + $1 recharge", func(t *testing.T) {
@@ -35,7 +35,7 @@ func TestComputeGiftWalletSplit_AcceptanceScenarios(t *testing.T) {
 		require.True(t, res.GiftDeducted.Equal(decimal.RequireFromString("10")))
 		require.True(t, res.GiftOffsetCost.Equal(decimal.RequireFromString("2")))
 		require.True(t, res.BalanceDeducted.Equal(decimal.RequireFromString("1")))
-		require.True(t, res.FinalActualCost.Equal(decimal.RequireFromString("3")))
+		require.True(t, res.FinalActualCost.Equal(decimal.RequireFromString("11")))
 	})
 
 	t.Run("repeating decimal 3x maintains exact 8-decimal invariant", func(t *testing.T) {
@@ -63,7 +63,7 @@ func TestComputeGiftWalletSplit_AcceptanceScenarios(t *testing.T) {
 		require.True(t, res.GiftDeducted.Equal(decimal.RequireFromString("20")))
 		require.True(t, res.GiftOffsetCost.Equal(decimal.RequireFromString("4")))
 		require.True(t, res.BalanceDeducted.Equal(decimal.Zero))
-		require.True(t, res.FinalActualCost.Equal(decimal.RequireFromString("4")))
+		require.True(t, res.FinalActualCost.Equal(decimal.RequireFromString("20")))
 	})
 
 	t.Run("exclusive user discount applies only to uncovered recharge fraction (mixed)", func(t *testing.T) {
@@ -78,7 +78,7 @@ func TestComputeGiftWalletSplit_AcceptanceScenarios(t *testing.T) {
 		require.True(t, res.GiftDeducted.Equal(decimal.RequireFromString("10")))
 		require.True(t, res.GiftOffsetCost.Equal(decimal.RequireFromString("2")))
 		require.True(t, res.BalanceDeducted.Equal(decimal.RequireFromString("1")))
-		require.True(t, res.FinalActualCost.Equal(decimal.RequireFromString("3")))
+		require.True(t, res.FinalActualCost.Equal(decimal.RequireFromString("11")))
 	})
 
 	t.Run("sub-unit dust gift balance does not steal free calls", func(t *testing.T) {
@@ -106,7 +106,7 @@ func TestComputeGiftWalletSplit_AcceptanceScenarios(t *testing.T) {
 		require.True(t, res.GiftDeducted.Equal(decimal.RequireFromString("0.3028612")), "got %s", res.GiftDeducted)
 		require.True(t, res.GiftOffsetCost.Equal(decimal.RequireFromString("0.01968598")), "got %s", res.GiftOffsetCost)
 		require.True(t, res.BalanceDeducted.Equal(decimal.Zero), "got %s", res.BalanceDeducted)
-		require.True(t, res.FinalActualCost.Equal(decimal.RequireFromString("0.01968598")), "got %s", res.FinalActualCost)
+		require.True(t, res.FinalActualCost.Equal(decimal.RequireFromString("0.3028612")), "got %s", res.FinalActualCost)
 	})
 
 	t.Run("discounted group 0.065x with 1.0x absolute gift multiplier mixed payment (normal and VIP)", func(t *testing.T) {
@@ -122,7 +122,7 @@ func TestComputeGiftWalletSplit_AcceptanceScenarios(t *testing.T) {
 		require.True(t, normal.GiftDeducted.Equal(decimal.RequireFromString("0.5")), "got %s", normal.GiftDeducted)
 		require.True(t, normal.GiftOffsetCost.Equal(decimal.RequireFromString("0.0325")), "got %s", normal.GiftOffsetCost)
 		require.True(t, normal.BalanceDeducted.Equal(decimal.RequireFromString("0.0325")), "got %s", normal.BalanceDeducted)
-		require.True(t, normal.FinalActualCost.Equal(decimal.RequireFromString("0.065")), "got %s", normal.FinalActualCost)
+		require.True(t, normal.FinalActualCost.Equal(decimal.RequireFromString("0.5325")), "got %s", normal.FinalActualCost)
 
 		// VIP user 0.05x -> UserPayable = $0.05; uncovered 50% billed at VIP rate -> $0.025 recharge
 		vip := ComputeGiftWalletSplit(GiftSplitInput{
@@ -135,7 +135,7 @@ func TestComputeGiftWalletSplit_AcceptanceScenarios(t *testing.T) {
 		require.True(t, vip.GiftDeducted.Equal(decimal.RequireFromString("0.5")), "got %s", vip.GiftDeducted)
 		require.True(t, vip.GiftOffsetCost.Equal(decimal.RequireFromString("0.0325")), "got %s", vip.GiftOffsetCost)
 		require.True(t, vip.BalanceDeducted.Equal(decimal.RequireFromString("0.025")), "got %s", vip.BalanceDeducted)
-		require.True(t, vip.FinalActualCost.Equal(decimal.RequireFromString("0.0575")), "got %s", vip.FinalActualCost)
+		require.True(t, vip.FinalActualCost.Equal(decimal.RequireFromString("0.525")), "got %s", vip.FinalActualCost)
 	})
 
 	t.Run("discounted group 0.065x with promo gift multiplier 0.05x lower than group rate", func(t *testing.T) {

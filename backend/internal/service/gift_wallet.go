@@ -309,9 +309,9 @@ type GiftSplitInput struct {
 // GiftSplitOutcome is the exact 8-decimal split output.
 type GiftSplitOutcome struct {
 	GiftDeducted    decimal.Decimal // amount deducted from gift wallet lots (<= AvailableGift)
-	GiftOffsetCost  decimal.Decimal // standard payable cost offset by gift
+	GiftOffsetCost  decimal.Decimal // standard payable cost offset by gift (used for upstream subsidy apportionment)
 	BalanceDeducted decimal.Decimal // amount to deduct from recharge wallet
-	FinalActualCost decimal.Decimal // GiftOffsetCost + BalanceDeducted
+	FinalActualCost decimal.Decimal // total real wallet deduction: GiftDeducted + BalanceDeducted
 }
 
 // ceilDecimalScale rounds d upward (toward +Inf) to scale decimal places.
@@ -338,7 +338,7 @@ func ceilDecimalScale(d decimal.Decimal, scale int32) decimal.Decimal {
 //   - Gift deduction NEVER stacks user exclusive discounts (uses StandardPayableCost)
 //   - For mixed payment when UserPayableCost != StandardPayableCost, the uncovered fraction
 //     (1 - GiftOffsetCost / StandardPayableCost) is charged at UserPayableCost rate.
-//   - FinalActualCost == GiftOffsetCost + BalanceDeducted (exact to 8 decimals)
+//   - FinalActualCost == GiftDeducted + BalanceDeducted (total real wallet deduction, exact to 8 decimals)
 func ComputeGiftWalletSplit(in GiftSplitInput) GiftSplitOutcome {
 	stdPayable := decimal.NewFromFloat(in.StandardPayableCost).Round(UsageBillingMonetaryScale)
 	userPayable := decimal.NewFromFloat(in.UserPayableCost).Round(UsageBillingMonetaryScale)
@@ -414,7 +414,7 @@ func ComputeGiftWalletSplit(in GiftSplitInput) GiftSplitOutcome {
 		GiftDeducted:    giftDeducted,
 		GiftOffsetCost:  giftOffset,
 		BalanceDeducted: balanceDeducted,
-		FinalActualCost: giftOffset.Add(balanceDeducted).Round(UsageBillingMonetaryScale),
+		FinalActualCost: giftDeducted.Add(balanceDeducted).Round(UsageBillingMonetaryScale),
 	}
 }
 

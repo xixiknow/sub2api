@@ -2202,7 +2202,9 @@ export interface UsageStatsResponse {
   total_cache_creation_tokens: number
   total_tokens: number
   total_cost: number // 标准计费
-  total_actual_cost: number // 实际扣除
+  total_actual_cost: number // 实际扣除（充值实扣 + 赠金实扣）
+  total_balance_deducted?: number // 充值钱包实扣合计
+  total_gift_deducted?: number // 赠送钱包实扣合计
   average_duration_ms: number
   models?: Record<string, number>
   endpoints?: EndpointStat[]
