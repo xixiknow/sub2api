@@ -192,9 +192,14 @@ func registerGiftWalletRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
 		gl.GET("", h.Admin.GiftWallet.ListLotteries)
 		gl.POST("", h.Admin.GiftWallet.CreateLottery)
 		gl.GET("/draws", h.Admin.GiftWallet.ListLotteryDraws)
+		gl.POST("/draws/:drawId/fulfill", h.Admin.GiftWallet.FulfillLotteryDraw)
 		gl.GET("/:id", h.Admin.GiftWallet.GetLottery)
 		gl.PUT("/:id", h.Admin.GiftWallet.UpdateLottery)
 		gl.POST("/:id/status", h.Admin.GiftWallet.SetLotteryStatus)
+		gl.POST("/:id/prizes/:prizeId/restock", h.Admin.GiftWallet.RestockLotteryPrize)
+		gl.GET("/:id/prizes/:prizeId/items", h.Admin.GiftWallet.ListLotteryPrizeItems)
+		gl.POST("/:id/prizes/:prizeId/items", h.Admin.GiftWallet.ImportLotteryPrizeItems)
+		gl.DELETE("/:id/prizes/:prizeId/items/:itemId", h.Admin.GiftWallet.DeleteLotteryPrizeItem)
 	}
 }
 

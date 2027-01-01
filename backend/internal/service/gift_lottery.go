@@ -2,6 +2,7 @@ package service
 
 import (
 	"crypto/rand"
+	"fmt"
 	"math"
 	"math/big"
 	"strings"
@@ -25,6 +26,36 @@ const (
 	GiftLotteryTaskActiveDays      = "active_days"
 	GiftLotteryTaskRechargeSpend   = "recharge_spend"
 
+	GiftLotteryTaskGrantStep = "step" // each multiple of task_threshold earns 1 chance up to max_draws_per_period
+	GiftLotteryTaskGrantOnce = "once" // reaching task_threshold once unlocks max_draws_per_period chances
+
+	GiftLotteryVisualWheel = "wheel"
+	GiftLotteryVisualCards = "cards"
+	GiftLotteryVisualTable = "table"
+
+	GiftLotteryAudienceAll       = "all"
+	GiftLotteryAudiencePaidUsers = "paid_users"
+	GiftLotteryAudienceNewUsers  = "new_users"
+
+	GiftLotteryPrizeTypeGiftWallet   = "gift_wallet"
+	GiftLotteryPrizeTypeMainBalance  = "main_balance"
+	GiftLotteryPrizeTypeRedeemCode   = "redeem_code"
+	GiftLotteryPrizeTypeExternalPool = "external_item_pool"
+	GiftLotteryPrizeTypeSubscription = "subscription"
+	GiftLotteryPrizeTypeManual       = "manual_fulfill"
+	GiftLotteryPrizeTypeNone         = "none"
+
+	GiftLotteryRedeemModeAutoGenerate = "auto_generate"
+	GiftLotteryRedeemModePool         = "pool"
+
+	GiftLotteryPrizeItemAvailable = "available"
+	GiftLotteryPrizeItemAssigned  = "assigned"
+	GiftLotteryPrizeItemVoided    = "voided"
+
+	GiftLotteryFulfillmentDelivered = "delivered"
+	GiftLotteryFulfillmentPending   = "pending"
+	GiftLotteryFulfillmentCancelled = "cancelled"
+
 	GiftLotteryChanceStatusAvailable = "available"
 	GiftLotteryChanceStatusUsed      = "used"
 	GiftLotteryChanceStatusExpired   = "expired"
@@ -43,24 +74,316 @@ var (
 	ErrGiftLotteryKeyConflict         = infraerrors.Conflict("GIFT_LOTTERY_KEY_CONFLICT", "抽奖活动标识 (campaign_key) 已存在")
 	ErrGiftLotteryDrawLimitReached    = infraerrors.Conflict("GIFT_LOTTERY_DRAW_LIMIT_REACHED", "你已用完本周期抽奖次数")
 	ErrGiftLotteryOutOfStock          = infraerrors.Conflict("GIFT_LOTTERY_OUT_OF_STOCK", "当前奖池已抽完")
-	ErrGiftLotteryTaskNotMet          = infraerrors.Forbidden("GIFT_LOTTERY_TASK_NOT_MET", "尚未满足本次抽奖活动的任务达标条件")
+	ErrGiftLotteryTaskNotMet          = infraerrors.Forbidden("GIFT_LOTTERY_TASK_NOT_MET", "尚未满足下一次抽奖机会的任务达标条件")
 	ErrGiftLotteryNoAvailableChance   = infraerrors.Conflict("GIFT_LOTTERY_NO_AVAILABLE_CHANCE", "当前暂无可用抽奖机会，请先完成任务并领取机会")
 	ErrGiftLotteryChanceLimitReached  = infraerrors.Conflict("GIFT_LOTTERY_CHANCE_LIMIT_REACHED", "本场任务抽奖机会已全部领取")
 	ErrGiftLotteryCaptchaReplayed     = infraerrors.Conflict("GIFT_LOTTERY_CAPTCHA_REPLAYED", "人机验证凭据已使用，请重新完成验证")
 	ErrGiftLotteryBudgetExhausted     = infraerrors.Conflict("GIFT_LOTTERY_BUDGET_EXHAUSTED", "本场抽奖预算已用完")
 	ErrGiftLotteryIdempotencyRequired = infraerrors.BadRequest("GIFT_LOTTERY_IDEMPOTENCY_REQUIRED", "缺少抽奖幂等请求编号 (idempotency_key)")
+	ErrGiftLotteryGiftWalletRequired  = infraerrors.Forbidden("GIFT_LOTTERY_GIFT_WALLET_REQUIRED", "本场抽奖包含活动赠金奖项，请先在「系统设置」中开启赠送钱包并允许发放")
+	ErrGiftLotteryPrizeNotFound       = infraerrors.NotFound("GIFT_LOTTERY_PRIZE_NOT_FOUND", "抽奖奖项不存在")
+	ErrGiftLotteryPrizeItemPoolEmpty  = infraerrors.Conflict("GIFT_LOTTERY_PRIZE_ITEM_POOL_EMPTY", "该奖项卡密/兑换码库存池余量不足，请先导入库存条目")
+	ErrGiftLotteryDrawNotFound        = infraerrors.NotFound("GIFT_LOTTERY_DRAW_NOT_FOUND", "抽奖记录不存在")
+	ErrGiftLotteryAudienceNotEligible = infraerrors.Forbidden("GIFT_LOTTERY_AUDIENCE_NOT_ELIGIBLE", "当前账号不符合本场抽奖活动的参与人群条件")
+	ErrGiftLotteryRestockEnded        = infraerrors.Conflict("GIFT_LOTTERY_RESTOCK_ENDED", "已结束的抽奖活动不支持追加库存")
 )
+
+// GiftLotteryPrizeConfig stores type-specific configuration for a lottery prize.
+type GiftLotteryPrizeConfig struct {
+	RedeemMode      string  `json:"redeem_mode,omitempty"`       // auto_generate | pool
+	RedeemType      string  `json:"redeem_type,omitempty"`       // balance | subscription | concurrency | invitation
+	RedeemValue     float64 `json:"redeem_value,omitempty"`      // balance USD or concurrency delta
+	GroupID         *int64  `json:"group_id,omitempty"`          // subscription group ID
+	GroupName       string  `json:"group_name,omitempty"`        // optional display name
+	ValidityDays    int     `json:"validity_days,omitempty"`     // subscription validity days
+	CodeCount       int     `json:"code_count,omitempty"`        // number of codes issued per win (>=1)
+	CodeExpiresDays int     `json:"code_expires_days,omitempty"` // generated redeem code expiry days (0=never)
+	ItemsPerWin     int     `json:"items_per_win,omitempty"`     // items issued per win from item pool (>=1)
+	Instructions    string  `json:"instructions,omitempty"`      // manual fulfillment instructions
+}
+
+// GiftLotteryDeliveredItem represents one delivered code/account/CDKey item from the prize pool.
+type GiftLotteryDeliveredItem struct {
+	ItemID  int64  `json:"item_id,omitempty"`
+	Label   string `json:"label,omitempty"`
+	Payload string `json:"payload"`
+}
+
+// GiftLotteryFulfillmentPayload stores the concrete reward artifacts issued to the winner.
+type GiftLotteryFulfillmentPayload struct {
+	LotID            *int64                     `json:"lot_id,omitempty"`
+	AmountUSD        float64                    `json:"amount_usd,omitempty"`
+	ValidityDays     int                        `json:"validity_days,omitempty"`
+	Codes            []string                   `json:"codes,omitempty"`
+	RedeemType       string                     `json:"redeem_type,omitempty"`
+	RedeemValue      float64                    `json:"redeem_value,omitempty"`
+	AutoGenerated    bool                       `json:"auto_generated,omitempty"`
+	Items            []GiftLotteryDeliveredItem `json:"items,omitempty"`
+	GroupID          *int64                     `json:"group_id,omitempty"`
+	GroupName        string                     `json:"group_name,omitempty"`
+	ExpiresAt        *time.Time                 `json:"expires_at,omitempty"`
+	Instructions     string                     `json:"instructions,omitempty"`
+	DeliveredPayload string                     `json:"delivered_payload,omitempty"`
+}
 
 // GiftLotteryPrize is the admin-facing prize model (includes exact initial & remaining stock).
 type GiftLotteryPrize struct {
-	ID                 int64   `json:"id"`
-	LotteryID          int64   `json:"lottery_id"`
-	Name               string  `json:"name"`
-	AmountUSD          float64 `json:"amount_usd"`
-	InitialStock       int     `json:"initial_stock"`
-	RemainingStock     int     `json:"remaining_stock"`
-	InitialProbability float64 `json:"initial_probability"`
-	SortOrder          int     `json:"sort_order"`
+	ID                 int64                       `json:"id"`
+	LotteryID          int64                       `json:"lottery_id"`
+	Name               string                      `json:"name"`
+	PrizeType          string                      `json:"prize_type"`
+	AmountUSD          float64                     `json:"amount_usd"`
+	InitialStock       int                         `json:"initial_stock"`
+	RemainingStock     int                         `json:"remaining_stock"`
+	AvailablePoolItems int                         `json:"available_pool_items"`
+	InitialProbability float64                     `json:"initial_probability"`
+	SortOrder          int                         `json:"sort_order"`
+	PrizeConfig        GiftLotteryPrizeConfig      `json:"prize_config"`
+	InitialItems       []GiftLotteryPrizeItemInput `json:"-"`
+}
+
+// NormalizePrizeType normalizes prize_type and nested config defaults (preserving backward compatibility).
+func (p *GiftLotteryPrize) Normalize() {
+	p.Name = strings.TrimSpace(p.Name)
+	pt := strings.TrimSpace(p.PrizeType)
+	if pt == "" {
+		if p.AmountUSD > 0 {
+			pt = GiftLotteryPrizeTypeGiftWallet
+		} else {
+			pt = GiftLotteryPrizeTypeNone
+		}
+	}
+	p.PrizeType = pt
+	p.PrizeConfig.RedeemMode = strings.TrimSpace(p.PrizeConfig.RedeemMode)
+	p.PrizeConfig.RedeemType = strings.TrimSpace(p.PrizeConfig.RedeemType)
+	p.PrizeConfig.GroupName = strings.TrimSpace(p.PrizeConfig.GroupName)
+	p.PrizeConfig.Instructions = strings.TrimSpace(p.PrizeConfig.Instructions)
+
+	switch p.PrizeType {
+	case GiftLotteryPrizeTypeNone:
+		p.AmountUSD = 0
+		p.PrizeConfig = GiftLotteryPrizeConfig{}
+	case GiftLotteryPrizeTypeGiftWallet, GiftLotteryPrizeTypeMainBalance:
+		p.AmountUSD = QuantizeUsageBillingAmount(p.AmountUSD)
+	case GiftLotteryPrizeTypeRedeemCode:
+		if p.PrizeConfig.RedeemMode == "" {
+			p.PrizeConfig.RedeemMode = GiftLotteryRedeemModeAutoGenerate
+		}
+		if p.PrizeConfig.RedeemMode == GiftLotteryRedeemModeAutoGenerate {
+			if p.PrizeConfig.RedeemType == "" {
+				p.PrizeConfig.RedeemType = RedeemTypeBalance
+			}
+			if p.PrizeConfig.CodeCount <= 0 {
+				p.PrizeConfig.CodeCount = 1
+			}
+			if p.PrizeConfig.RedeemType == RedeemTypeSubscription && p.PrizeConfig.ValidityDays <= 0 {
+				p.PrizeConfig.ValidityDays = 30
+			}
+			if p.PrizeConfig.RedeemType == RedeemTypeBalance {
+				p.PrizeConfig.RedeemValue = QuantizeUsageBillingAmount(p.PrizeConfig.RedeemValue)
+				p.AmountUSD = QuantizeUsageBillingAmount(p.PrizeConfig.RedeemValue * float64(p.PrizeConfig.CodeCount))
+			} else {
+				p.AmountUSD = 0
+			}
+		} else {
+			if p.PrizeConfig.ItemsPerWin <= 0 {
+				p.PrizeConfig.ItemsPerWin = 1
+			}
+			p.AmountUSD = 0
+		}
+	case GiftLotteryPrizeTypeExternalPool:
+		if p.PrizeConfig.ItemsPerWin <= 0 {
+			p.PrizeConfig.ItemsPerWin = 1
+		}
+		p.AmountUSD = 0
+	case GiftLotteryPrizeTypeSubscription:
+		if p.PrizeConfig.ValidityDays <= 0 {
+			p.PrizeConfig.ValidityDays = 30
+		}
+		p.AmountUSD = 0
+	case GiftLotteryPrizeTypeManual:
+		p.AmountUSD = 0
+	}
+}
+
+func (p GiftLotteryPrize) IsWinning() bool {
+	pt := strings.TrimSpace(p.PrizeType)
+	if pt == "" {
+		return p.AmountUSD > 0
+	}
+	return pt != GiftLotteryPrizeTypeNone
+}
+
+func (p GiftLotteryPrize) UsesGiftWallet() bool {
+	pt := strings.TrimSpace(p.PrizeType)
+	if pt == "" {
+		return p.AmountUSD > 0
+	}
+	return pt == GiftLotteryPrizeTypeGiftWallet && p.AmountUSD > 0
+}
+
+func (p GiftLotteryPrize) UsesItemPool() bool {
+	return p.PrizeType == GiftLotteryPrizeTypeExternalPool ||
+		(p.PrizeType == GiftLotteryPrizeTypeRedeemCode && p.PrizeConfig.RedeemMode == GiftLotteryRedeemModePool)
+}
+
+func (p GiftLotteryPrize) ItemsNeededPerWin() int {
+	if !p.UsesItemPool() {
+		return 0
+	}
+	if p.PrizeConfig.ItemsPerWin > 0 {
+		return p.PrizeConfig.ItemsPerWin
+	}
+	return 1
+}
+
+// BudgetCostUSD returns the monetary USD cost tracked against total_budget_usd.
+func (p GiftLotteryPrize) BudgetCostUSD() float64 {
+	switch p.PrizeType {
+	case "", GiftLotteryPrizeTypeGiftWallet, GiftLotteryPrizeTypeMainBalance:
+		if p.AmountUSD > 0 {
+			return p.AmountUSD
+		}
+	case GiftLotteryPrizeTypeRedeemCode:
+		if p.PrizeConfig.RedeemMode == GiftLotteryRedeemModeAutoGenerate &&
+			p.PrizeConfig.RedeemType == RedeemTypeBalance &&
+			p.PrizeConfig.RedeemValue > 0 {
+			cnt := p.PrizeConfig.CodeCount
+			if cnt <= 0 {
+				cnt = 1
+			}
+			return QuantizeUsageBillingAmount(p.PrizeConfig.RedeemValue * float64(cnt))
+		}
+	}
+	return 0
+}
+
+func (p GiftLotteryPrize) SummaryHint() string {
+	switch p.PrizeType {
+	case GiftLotteryPrizeTypeGiftWallet:
+		return fmt.Sprintf("$%s 活动赠金", formatCompactMoney(p.AmountUSD))
+	case GiftLotteryPrizeTypeMainBalance:
+		return fmt.Sprintf("$%s 主余额", formatCompactMoney(p.AmountUSD))
+	case GiftLotteryPrizeTypeRedeemCode:
+		if p.PrizeConfig.RedeemMode == GiftLotteryRedeemModePool {
+			n := p.ItemsNeededPerWin()
+			if n > 1 {
+				return fmt.Sprintf("兑换码 ×%d", n)
+			}
+			return "兑换码"
+		}
+		cnt := max(1, p.PrizeConfig.CodeCount)
+		switch p.PrizeConfig.RedeemType {
+		case RedeemTypeSubscription:
+			return fmt.Sprintf("%d 天订阅兑换码 ×%d", max(1, p.PrizeConfig.ValidityDays), cnt)
+		case RedeemTypeConcurrency:
+			return fmt.Sprintf("+%d 并发兑换码 ×%d", int(p.PrizeConfig.RedeemValue), cnt)
+		case RedeemTypeInvitation:
+			return fmt.Sprintf("邀请码 ×%d", cnt)
+		default:
+			return fmt.Sprintf("$%s 余额兑换码 ×%d", formatCompactMoney(p.PrizeConfig.RedeemValue), cnt)
+		}
+	case GiftLotteryPrizeTypeExternalPool:
+		n := p.ItemsNeededPerWin()
+		if n > 1 {
+			return fmt.Sprintf("账号/卡密 ×%d", n)
+		}
+		return "账号/卡密"
+	case GiftLotteryPrizeTypeSubscription:
+		if p.PrizeConfig.GroupName != "" {
+			return fmt.Sprintf("%s · %d 天订阅", p.PrizeConfig.GroupName, max(1, p.PrizeConfig.ValidityDays))
+		}
+		return fmt.Sprintf("%d 天订阅套餐", max(1, p.PrizeConfig.ValidityDays))
+	case GiftLotteryPrizeTypeManual:
+		return "人工核销/实物"
+	case GiftLotteryPrizeTypeNone:
+		return "谢谢参与"
+	default:
+		if p.AmountUSD > 0 {
+			return fmt.Sprintf("$%s", formatCompactMoney(p.AmountUSD))
+		}
+		return ""
+	}
+}
+
+func formatCompactMoney(v float64) string {
+	s := fmt.Sprintf("%.2f", v)
+	s = strings.TrimSuffix(s, ".00")
+	return s
+}
+
+func (p GiftLotteryPrize) Validate() error {
+	if strings.TrimSpace(p.Name) == "" || len(p.Name) > 120 {
+		return ErrGiftLotteryInvalidConfig.WithMetadata(map[string]string{"field": "prizes.name"})
+	}
+	if p.InitialStock <= 0 {
+		return ErrGiftLotteryInvalidConfig.WithMetadata(map[string]string{"field": "prizes.initial_stock"})
+	}
+	switch p.PrizeType {
+	case GiftLotteryPrizeTypeNone:
+		return nil
+	case GiftLotteryPrizeTypeGiftWallet, GiftLotteryPrizeTypeMainBalance:
+		if math.IsNaN(p.AmountUSD) || math.IsInf(p.AmountUSD, 0) || p.AmountUSD <= 0 {
+			return ErrGiftLotteryInvalidConfig.WithMetadata(map[string]string{"field": "prizes.amount_usd"})
+		}
+		return nil
+	case GiftLotteryPrizeTypeRedeemCode:
+		switch p.PrizeConfig.RedeemMode {
+		case GiftLotteryRedeemModeAutoGenerate:
+			if p.PrizeConfig.CodeCount <= 0 || p.PrizeConfig.CodeCount > 50 {
+				return ErrGiftLotteryInvalidConfig.WithMetadata(map[string]string{"field": "prizes.code_count"})
+			}
+			if p.PrizeConfig.CodeExpiresDays < 0 || p.PrizeConfig.CodeExpiresDays > 3650 {
+				return ErrGiftLotteryInvalidConfig.WithMetadata(map[string]string{"field": "prizes.code_expires_days"})
+			}
+			switch p.PrizeConfig.RedeemType {
+			case RedeemTypeBalance:
+				if math.IsNaN(p.PrizeConfig.RedeemValue) || math.IsInf(p.PrizeConfig.RedeemValue, 0) || p.PrizeConfig.RedeemValue <= 0 {
+					return ErrGiftLotteryInvalidConfig.WithMetadata(map[string]string{"field": "prizes.redeem_value"})
+				}
+			case RedeemTypeConcurrency:
+				if math.IsNaN(p.PrizeConfig.RedeemValue) || math.IsInf(p.PrizeConfig.RedeemValue, 0) || p.PrizeConfig.RedeemValue < 1 {
+					return ErrGiftLotteryInvalidConfig.WithMetadata(map[string]string{"field": "prizes.redeem_value"})
+				}
+			case RedeemTypeSubscription:
+				if p.PrizeConfig.GroupID == nil || *p.PrizeConfig.GroupID <= 0 {
+					return ErrGiftLotteryInvalidConfig.WithMetadata(map[string]string{"field": "prizes.group_id"})
+				}
+				if p.PrizeConfig.ValidityDays <= 0 || p.PrizeConfig.ValidityDays > 3650 {
+					return ErrGiftLotteryInvalidConfig.WithMetadata(map[string]string{"field": "prizes.validity_days"})
+				}
+			case RedeemTypeInvitation:
+				// invitation codes require no value
+			default:
+				return ErrGiftLotteryInvalidConfig.WithMetadata(map[string]string{"field": "prizes.redeem_type"})
+			}
+			return nil
+		case GiftLotteryRedeemModePool:
+			if p.PrizeConfig.ItemsPerWin <= 0 || p.PrizeConfig.ItemsPerWin > 50 {
+				return ErrGiftLotteryInvalidConfig.WithMetadata(map[string]string{"field": "prizes.items_per_win"})
+			}
+			return nil
+		default:
+			return ErrGiftLotteryInvalidConfig.WithMetadata(map[string]string{"field": "prizes.redeem_mode"})
+		}
+	case GiftLotteryPrizeTypeExternalPool:
+		if p.PrizeConfig.ItemsPerWin <= 0 || p.PrizeConfig.ItemsPerWin > 50 {
+			return ErrGiftLotteryInvalidConfig.WithMetadata(map[string]string{"field": "prizes.items_per_win"})
+		}
+		return nil
+	case GiftLotteryPrizeTypeSubscription:
+		if p.PrizeConfig.GroupID == nil || *p.PrizeConfig.GroupID <= 0 {
+			return ErrGiftLotteryInvalidConfig.WithMetadata(map[string]string{"field": "prizes.group_id"})
+		}
+		if p.PrizeConfig.ValidityDays <= 0 || p.PrizeConfig.ValidityDays > 3650 {
+			return ErrGiftLotteryInvalidConfig.WithMetadata(map[string]string{"field": "prizes.validity_days"})
+		}
+		return nil
+	case GiftLotteryPrizeTypeManual:
+		return nil
+	default:
+		return ErrGiftLotteryInvalidConfig.WithMetadata(map[string]string{"field": "prizes.prize_type"})
+	}
 }
 
 // PublicLotteryPrize is the anti-snipe user-facing prize view (PRD §4):
@@ -69,7 +392,9 @@ type GiftLotteryPrize struct {
 type PublicLotteryPrize struct {
 	ID                 int64   `json:"id"`
 	Name               string  `json:"name"`
+	PrizeType          string  `json:"prize_type"`
 	AmountUSD          float64 `json:"amount_usd"`
+	SummaryHint        string  `json:"summary_hint,omitempty"`
 	InitialProbability float64 `json:"initial_probability"`
 	Availability       string  `json:"availability"` // available | sold_out
 	SortOrder          int     `json:"sort_order"`
@@ -89,6 +414,9 @@ type GiftLotteryCampaign struct {
 	PoolMode            string             `json:"pool_mode"`
 	TaskType            string             `json:"task_type"`
 	TaskThreshold       float64            `json:"task_threshold"`
+	TaskGrantMode       string             `json:"task_grant_mode"`
+	VisualStyle         string             `json:"visual_style"`
+	AudienceFilter      string             `json:"audience_filter"`
 	ChanceBufferHours   int                `json:"chance_buffer_hours"`
 	ValidityDays        int                `json:"validity_days"`
 	TotalBudgetUSD      *float64           `json:"total_budget_usd,omitempty"`
@@ -96,6 +424,7 @@ type GiftLotteryCampaign struct {
 	ReservedChances     int                `json:"reserved_chances"`
 	TotalInitialStock   int                `json:"total_initial_stock"`
 	TotalRemainingStock int                `json:"total_remaining_stock"`
+	PendingFulfillments int                `json:"pending_fulfillments"`
 	Prizes              []GiftLotteryPrize `json:"prizes"`
 	CreatedBy           *int64             `json:"created_by,omitempty"`
 	UpdatedBy           *int64             `json:"updated_by,omitempty"`
@@ -103,11 +432,21 @@ type GiftLotteryCampaign struct {
 	UpdatedAt           time.Time          `json:"updated_at"`
 }
 
+type GiftLotteryPrizeItemInput struct {
+	ItemLabel   string `json:"item_label"`
+	ItemPayload string `json:"item_payload"`
+}
+
 type GiftLotteryPrizeInput struct {
-	Name         string  `json:"name"`
-	AmountUSD    float64 `json:"amount_usd"`
-	InitialStock int     `json:"initial_stock"`
-	SortOrder    int     `json:"sort_order"`
+	ID           int64                       `json:"id,omitempty"`
+	Name         string                      `json:"name"`
+	PrizeType    string                      `json:"prize_type,omitempty"`
+	AmountUSD    float64                     `json:"amount_usd"`
+	InitialStock int                         `json:"initial_stock"`
+	SortOrder    int                         `json:"sort_order"`
+	PrizeConfig  GiftLotteryPrizeConfig      `json:"prize_config,omitempty"`
+	InitialItems []GiftLotteryPrizeItemInput `json:"initial_items,omitempty"`
+	RawPoolLines string                      `json:"raw_pool_lines,omitempty"`
 }
 
 type GiftLotteryUpsertInput struct {
@@ -123,10 +462,73 @@ type GiftLotteryUpsertInput struct {
 	PoolMode          string                  `json:"pool_mode"`
 	TaskType          string                  `json:"task_type"`
 	TaskThreshold     float64                 `json:"task_threshold"`
+	TaskGrantMode     string                  `json:"task_grant_mode,omitempty"`
+	VisualStyle       string                  `json:"visual_style,omitempty"`
+	AudienceFilter    string                  `json:"audience_filter,omitempty"`
 	ChanceBufferHours int                     `json:"chance_buffer_hours"`
 	ValidityDays      int                     `json:"validity_days"`
 	TotalBudgetUSD    *float64                `json:"total_budget_usd,omitempty"`
 	Prizes            []GiftLotteryPrizeInput `json:"prizes"`
+}
+
+type GiftLotteryPrizeItem struct {
+	ID                int64      `json:"id"`
+	LotteryID         int64      `json:"lottery_id"`
+	PrizeID           int64      `json:"prize_id"`
+	ItemLabel         string     `json:"item_label"`
+	ItemPayload       string     `json:"item_payload"`
+	Status            string     `json:"status"`
+	AssignedUserID    *int64     `json:"assigned_user_id,omitempty"`
+	AssignedUserEmail string     `json:"assigned_user_email,omitempty"`
+	DrawID            *int64     `json:"draw_id,omitempty"`
+	AssignedAt        *time.Time `json:"assigned_at,omitempty"`
+	CreatedBy         *int64     `json:"created_by,omitempty"`
+	CreatedAt         time.Time  `json:"created_at"`
+	UpdatedAt         time.Time  `json:"updated_at"`
+}
+
+type GiftLotteryImportItemsInput struct {
+	Items     []GiftLotteryPrizeItemInput `json:"items,omitempty"`
+	RawLines  string                      `json:"raw_lines,omitempty"`
+	SyncStock bool                        `json:"sync_stock"`
+}
+
+type GiftLotteryImportItemsResult struct {
+	ImportedCount int `json:"imported_count"`
+	StockAdded    int `json:"stock_added"`
+}
+
+type GiftLotteryRestockInput struct {
+	Delta int `json:"delta"`
+}
+
+type GiftLotteryFulfillDrawInput struct {
+	Status           string `json:"status"` // delivered | cancelled
+	Note             string `json:"note"`
+	DeliveredPayload string `json:"delivered_payload"`
+}
+
+// ParsePrizePoolLines parses newline-delimited codes/accounts into structured items.
+// Lines may optionally use "label | payload" or plain "payload".
+func ParsePrizePoolLines(raw string) []GiftLotteryPrizeItemInput {
+	lines := strings.Split(strings.ReplaceAll(raw, "\r\n", "\n"), "\n")
+	out := make([]GiftLotteryPrizeItemInput, 0, len(lines))
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" {
+			continue
+		}
+		if idx := strings.Index(trimmed, " | "); idx > 0 {
+			lbl := strings.TrimSpace(trimmed[:idx])
+			payload := strings.TrimSpace(trimmed[idx+3:])
+			if payload != "" {
+				out = append(out, GiftLotteryPrizeItemInput{ItemLabel: lbl, ItemPayload: payload})
+				continue
+			}
+		}
+		out = append(out, GiftLotteryPrizeItemInput{ItemPayload: trimmed})
+	}
+	return out
 }
 
 // UserLotteryView is the safe user-facing view of a lottery campaign (anti-snipe compliant).
@@ -144,6 +546,10 @@ type UserLotteryView struct {
 	PoolMode               string               `json:"pool_mode"`
 	TaskType               string               `json:"task_type"`
 	TaskThreshold          float64              `json:"task_threshold"`
+	TaskGrantMode          string               `json:"task_grant_mode"`
+	VisualStyle            string               `json:"visual_style"`
+	AudienceFilter         string               `json:"audience_filter"`
+	AudienceEligible       bool                 `json:"audience_eligible"`
 	ChanceBufferHours      int                  `json:"chance_buffer_hours"`
 	ValidityDays           int                  `json:"validity_days"`
 	Prizes                 []PublicLotteryPrize `json:"prizes"`
@@ -152,6 +558,8 @@ type UserLotteryView struct {
 	AvailableChances       int                  `json:"available_chances"`
 	ClaimedChancesTotal    int                  `json:"claimed_chances_total"`
 	TaskCurrentValue       float64              `json:"task_current_value"`
+	TaskEarnedChances      int                  `json:"task_earned_chances"`
+	TaskNextThreshold      float64              `json:"task_next_threshold"`
 	TaskQualified          bool                 `json:"task_qualified"`
 	PoolHasStock           bool                 `json:"pool_has_stock"`
 	CanClaimChance         bool                 `json:"can_claim_chance"`
@@ -171,22 +579,28 @@ type GiftLotteryChance struct {
 }
 
 type GiftLotteryDrawRecord struct {
-	ID             int64     `json:"id"`
-	LotteryID      int64     `json:"lottery_id"`
-	LotteryName    string    `json:"lottery_name,omitempty"`
-	UserID         int64     `json:"user_id"`
-	UserEmail      string    `json:"user_email,omitempty"`
-	PeriodDate     string    `json:"period_date"`
-	PoolDate       string    `json:"pool_date"`
-	PrizeID        int64     `json:"prize_id"`
-	PrizeName      string    `json:"prize_name"`
-	AmountUSD      float64   `json:"amount_usd"`
-	Won            bool      `json:"won"`
-	LotID          *int64    `json:"lot_id,omitempty"`
-	ChanceID       *int64    `json:"chance_id,omitempty"`
-	IdempotencyKey string    `json:"idempotency_key"`
-	Replayed       bool      `json:"replayed"`
-	CreatedAt      time.Time `json:"created_at"`
+	ID                 int64                         `json:"id"`
+	LotteryID          int64                         `json:"lottery_id"`
+	LotteryName        string                        `json:"lottery_name,omitempty"`
+	UserID             int64                         `json:"user_id"`
+	UserEmail          string                        `json:"user_email,omitempty"`
+	PeriodDate         string                        `json:"period_date"`
+	PoolDate           string                        `json:"pool_date"`
+	PrizeID            int64                         `json:"prize_id"`
+	PrizeName          string                        `json:"prize_name"`
+	PrizeType          string                        `json:"prize_type"`
+	AmountUSD          float64                       `json:"amount_usd"`
+	Won                bool                          `json:"won"`
+	LotID              *int64                        `json:"lot_id,omitempty"`
+	ChanceID           *int64                        `json:"chance_id,omitempty"`
+	FulfillmentStatus  string                        `json:"fulfillment_status"`
+	FulfillmentPayload GiftLotteryFulfillmentPayload `json:"fulfillment_payload"`
+	FulfilledBy        *int64                        `json:"fulfilled_by,omitempty"`
+	FulfilledAt        *time.Time                    `json:"fulfilled_at,omitempty"`
+	FulfillmentNote    string                        `json:"fulfillment_note,omitempty"`
+	IdempotencyKey     string                        `json:"idempotency_key"`
+	Replayed           bool                          `json:"replayed"`
+	CreatedAt          time.Time                     `json:"created_at"`
 }
 
 // LotterySiteDate returns YYYY-MM-DD in the site timezone (Asia/Shanghai, aligned with daily checkin).
@@ -208,6 +622,69 @@ func (c GiftLotteryCampaign) PoolDateFor(now time.Time) string {
 	return GiftLotterySentinelDate
 }
 
+func (c GiftLotteryCampaign) HasGiftWalletPrizes() bool {
+	for _, p := range c.Prizes {
+		if p.UsesGiftWallet() {
+			return true
+		}
+	}
+	return false
+}
+
+// ComputeTaskEarnedChances calculates how many total draw chances a user has unlocked
+// from their current task progress, enforcing step-wise vs once semantics cleanly.
+func (c GiftLotteryCampaign) ComputeTaskEarnedChances(progress float64) int {
+	if c.LotteryMode != GiftLotteryModeTaskThreshold || c.TaskThreshold <= 0 || progress <= 0 {
+		return 0
+	}
+	if c.TaskGrantMode == GiftLotteryTaskGrantOnce {
+		if progress+1e-9 >= c.TaskThreshold {
+			return c.MaxDrawsPerPeriod
+		}
+		return 0
+	}
+	steps := int(math.Floor((progress + 1e-9) / c.TaskThreshold))
+	if steps < 0 {
+		return 0
+	}
+	if steps > c.MaxDrawsPerPeriod {
+		return c.MaxDrawsPerPeriod
+	}
+	return steps
+}
+
+// NextTaskThreshold returns the cumulative task progress required to claim the next chance.
+func (c GiftLotteryCampaign) NextTaskThreshold(claimedTotal int) float64 {
+	if c.LotteryMode != GiftLotteryModeTaskThreshold || c.TaskThreshold <= 0 {
+		return 0
+	}
+	if c.TaskGrantMode == GiftLotteryTaskGrantOnce {
+		return c.TaskThreshold
+	}
+	nextIdx := claimedTotal + 1
+	if nextIdx > c.MaxDrawsPerPeriod {
+		nextIdx = c.MaxDrawsPerPeriod
+	}
+	return QuantizeUsageBillingAmount(float64(nextIdx) * c.TaskThreshold)
+}
+
+// IsUserEligibleForAudience checks campaign audience targeting against user attributes.
+func (c GiftLotteryCampaign) IsUserEligibleForAudience(user *User, hasRecharged bool) bool {
+	if user == nil {
+		return false
+	}
+	switch c.AudienceFilter {
+	case "", GiftLotteryAudienceAll:
+		return true
+	case GiftLotteryAudiencePaidUsers:
+		return hasRecharged
+	case GiftLotteryAudienceNewUsers:
+		return !user.CreatedAt.Before(c.StartsAt)
+	default:
+		return true
+	}
+}
+
 // BuildPublicLotteryPrizes strips all exact inventory numbers and returns fixed initial probabilities
 // alongside binary "available" / "sold_out" availability to prevent tail-end sniping (PRD §4).
 func BuildPublicLotteryPrizes(prizes []GiftLotteryPrize) []PublicLotteryPrize {
@@ -219,18 +696,22 @@ func BuildPublicLotteryPrizes(prizes []GiftLotteryPrize) []PublicLotteryPrize {
 	}
 	out := make([]PublicLotteryPrize, 0, len(prizes))
 	for _, p := range prizes {
+		norm := p
+		norm.Normalize()
 		prob := 0.0
 		if totalInit > 0 && p.InitialStock > 0 {
 			prob = float64(p.InitialStock) / float64(totalInit)
 		}
 		avail := GiftLotteryAvailabilitySoldOut
-		if p.RemainingStock > 0 {
+		if p.RemainingStock > 0 && (!norm.UsesItemPool() || p.AvailablePoolItems >= norm.ItemsNeededPerWin()) {
 			avail = GiftLotteryAvailabilityAvailable
 		}
 		out = append(out, PublicLotteryPrize{
 			ID:                 p.ID,
-			Name:               p.Name,
-			AmountUSD:          p.AmountUSD,
+			Name:               norm.Name,
+			PrizeType:          norm.PrizeType,
+			AmountUSD:          norm.AmountUSD,
+			SummaryHint:        norm.SummaryHint(),
 			InitialProbability: prob,
 			Availability:       avail,
 			SortOrder:          p.SortOrder,
@@ -300,6 +781,15 @@ func (c *GiftLotteryCampaign) Normalize() {
 	if strings.TrimSpace(c.PoolMode) == "" {
 		c.PoolMode = GiftLotteryPoolModeCampaignTotal
 	}
+	if strings.TrimSpace(c.TaskGrantMode) == "" {
+		c.TaskGrantMode = GiftLotteryTaskGrantStep
+	}
+	if strings.TrimSpace(c.VisualStyle) == "" {
+		c.VisualStyle = GiftLotteryVisualWheel
+	}
+	if strings.TrimSpace(c.AudienceFilter) == "" {
+		c.AudienceFilter = GiftLotteryAudienceAll
+	}
 	if c.LotteryMode == GiftLotteryModeTaskThreshold {
 		// Task-threshold lotteries use whole-campaign shared pool with reserved promised chances (PRD §4).
 		c.PoolMode = GiftLotteryPoolModeCampaignTotal
@@ -307,9 +797,13 @@ func (c *GiftLotteryCampaign) Normalize() {
 	} else {
 		c.TaskType = ""
 		c.TaskThreshold = 0
+		c.TaskGrantMode = GiftLotteryTaskGrantStep
 	}
 	if c.TotalBudgetUSD != nil && *c.TotalBudgetUSD <= 0 {
 		c.TotalBudgetUSD = nil
+	}
+	for i := range c.Prizes {
+		c.Prizes[i].Normalize()
 	}
 }
 
@@ -335,6 +829,15 @@ func (c GiftLotteryCampaign) Validate(requirePrizes bool) error {
 	if c.PoolMode != GiftLotteryPoolModeCampaignTotal && c.PoolMode != GiftLotteryPoolModeDailyReset {
 		return ErrGiftLotteryInvalidConfig.WithMetadata(map[string]string{"field": "pool_mode"})
 	}
+	if c.TaskGrantMode != GiftLotteryTaskGrantStep && c.TaskGrantMode != GiftLotteryTaskGrantOnce {
+		return ErrGiftLotteryInvalidConfig.WithMetadata(map[string]string{"field": "task_grant_mode"})
+	}
+	if c.VisualStyle != GiftLotteryVisualWheel && c.VisualStyle != GiftLotteryVisualCards && c.VisualStyle != GiftLotteryVisualTable {
+		return ErrGiftLotteryInvalidConfig.WithMetadata(map[string]string{"field": "visual_style"})
+	}
+	if c.AudienceFilter != GiftLotteryAudienceAll && c.AudienceFilter != GiftLotteryAudiencePaidUsers && c.AudienceFilter != GiftLotteryAudienceNewUsers {
+		return ErrGiftLotteryInvalidConfig.WithMetadata(map[string]string{"field": "audience_filter"})
+	}
 	if c.LotteryMode == GiftLotteryModeTaskThreshold {
 		switch c.TaskType {
 		case GiftLotteryTaskInviteActivated, GiftLotteryTaskFirstAPICall, GiftLotteryTaskActiveDays, GiftLotteryTaskRechargeSpend:
@@ -355,10 +858,18 @@ func (c GiftLotteryCampaign) Validate(requirePrizes bool) error {
 		if len(c.Prizes) == 0 {
 			return ErrGiftLotteryInvalidConfig.WithMetadata(map[string]string{"field": "prizes"})
 		}
+		minPositiveCost := math.Inf(1)
 		for _, p := range c.Prizes {
-			if strings.TrimSpace(p.Name) == "" || p.InitialStock <= 0 || math.IsNaN(p.AmountUSD) || math.IsInf(p.AmountUSD, 0) || p.AmountUSD < 0 {
-				return ErrGiftLotteryInvalidConfig.WithMetadata(map[string]string{"field": "prizes"})
+			if err := p.Validate(); err != nil {
+				return err
 			}
+			if cost := p.BudgetCostUSD(); cost > 0 && cost < minPositiveCost {
+				minPositiveCost = cost
+			}
+		}
+		// Prevent misconfiguration where total_budget_usd cannot even cover the smallest monetary prize.
+		if c.TotalBudgetUSD != nil && !math.IsInf(minPositiveCost, 1) && *c.TotalBudgetUSD < minPositiveCost {
+			return ErrGiftLotteryInvalidConfig.WithMetadata(map[string]string{"field": "total_budget_usd"})
 		}
 	}
 	return nil

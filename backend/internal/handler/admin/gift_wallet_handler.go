@@ -613,12 +613,133 @@ func (h *GiftWalletHandler) ListLotteryDraws(c *gin.Context) {
 			userID = &id
 		}
 	}
-	items, pag, err := h.giftLotteryService.ListAdminDraws(c.Request.Context(), lotteryID, userID, pagination.PaginationParams{Page: page, PageSize: pageSize})
+	fulfillmentStatus := c.Query("fulfillment_status")
+	items, pag, err := h.giftLotteryService.ListAdminDraws(c.Request.Context(), lotteryID, userID, fulfillmentStatus, pagination.PaginationParams{Page: page, PageSize: pageSize})
 	if err != nil {
 		response.ErrorFrom(c, err)
 		return
 	}
 	response.Paginated(c, items, pag.Total, pag.Page, pag.PageSize)
+}
+
+// RestockLotteryPrize POST /api/v1/admin/gift-lotteries/:id/prizes/:prizeId/restock
+func (h *GiftWalletHandler) RestockLotteryPrize(c *gin.Context) {
+	subject, _ := middleware2.GetAuthSubjectFromContext(c)
+	lotteryID, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil || lotteryID <= 0 {
+		response.BadRequest(c, "Invalid lottery ID")
+		return
+	}
+	prizeID, err := strconv.ParseInt(c.Param("prizeId"), 10, 64)
+	if err != nil || prizeID <= 0 {
+		response.BadRequest(c, "Invalid prize ID")
+		return
+	}
+	var req service.GiftLotteryRestockInput
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.BadRequest(c, "Invalid request: "+err.Error())
+		return
+	}
+	out, err := h.giftLotteryService.RestockPrize(c.Request.Context(), lotteryID, prizeID, subject.UserID, req.Delta)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, out)
+}
+
+// ListLotteryPrizeItems GET /api/v1/admin/gift-lotteries/:id/prizes/:prizeId/items
+func (h *GiftWalletHandler) ListLotteryPrizeItems(c *gin.Context) {
+	lotteryID, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil || lotteryID <= 0 {
+		response.BadRequest(c, "Invalid lottery ID")
+		return
+	}
+	prizeID, err := strconv.ParseInt(c.Param("prizeId"), 10, 64)
+	if err != nil || prizeID <= 0 {
+		response.BadRequest(c, "Invalid prize ID")
+		return
+	}
+	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
+	pageSize, _ := strconv.Atoi(c.DefaultQuery("page_size", "50"))
+	items, pag, err := h.giftLotteryService.ListPrizeItems(c.Request.Context(), lotteryID, prizeID, c.Query("status"), pagination.PaginationParams{Page: page, PageSize: pageSize})
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Paginated(c, items, pag.Total, pag.Page, pag.PageSize)
+}
+
+// ImportLotteryPrizeItems POST /api/v1/admin/gift-lotteries/:id/prizes/:prizeId/items
+func (h *GiftWalletHandler) ImportLotteryPrizeItems(c *gin.Context) {
+	subject, _ := middleware2.GetAuthSubjectFromContext(c)
+	lotteryID, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil || lotteryID <= 0 {
+		response.BadRequest(c, "Invalid lottery ID")
+		return
+	}
+	prizeID, err := strconv.ParseInt(c.Param("prizeId"), 10, 64)
+	if err != nil || prizeID <= 0 {
+		response.BadRequest(c, "Invalid prize ID")
+		return
+	}
+	var req service.GiftLotteryImportItemsInput
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.BadRequest(c, "Invalid request: "+err.Error())
+		return
+	}
+	out, err := h.giftLotteryService.ImportPrizeItems(c.Request.Context(), lotteryID, prizeID, subject.UserID, req)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, out)
+}
+
+// DeleteLotteryPrizeItem DELETE /api/v1/admin/gift-lotteries/:id/prizes/:prizeId/items/:itemId
+func (h *GiftWalletHandler) DeleteLotteryPrizeItem(c *gin.Context) {
+	subject, _ := middleware2.GetAuthSubjectFromContext(c)
+	lotteryID, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil || lotteryID <= 0 {
+		response.BadRequest(c, "Invalid lottery ID")
+		return
+	}
+	prizeID, err := strconv.ParseInt(c.Param("prizeId"), 10, 64)
+	if err != nil || prizeID <= 0 {
+		response.BadRequest(c, "Invalid prize ID")
+		return
+	}
+	itemID, err := strconv.ParseInt(c.Param("itemId"), 10, 64)
+	if err != nil || itemID <= 0 {
+		response.BadRequest(c, "Invalid item ID")
+		return
+	}
+	if err := h.giftLotteryService.DeletePrizeItem(c.Request.Context(), lotteryID, prizeID, itemID, subject.UserID); err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, map[string]any{"deleted": true})
+}
+
+// FulfillLotteryDraw POST /api/v1/admin/gift-lotteries/draws/:drawId/fulfill
+func (h *GiftWalletHandler) FulfillLotteryDraw(c *gin.Context) {
+	subject, _ := middleware2.GetAuthSubjectFromContext(c)
+	drawID, err := strconv.ParseInt(c.Param("drawId"), 10, 64)
+	if err != nil || drawID <= 0 {
+		response.BadRequest(c, "Invalid draw ID")
+		return
+	}
+	var req service.GiftLotteryFulfillDrawInput
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.BadRequest(c, "Invalid request: "+err.Error())
+		return
+	}
+	out, err := h.giftLotteryService.FulfillDraw(c.Request.Context(), drawID, subject.UserID, req)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, out)
 }
 
 // GetOperationsReviewReport GET /api/v1/admin/gift-campaigns/review-report

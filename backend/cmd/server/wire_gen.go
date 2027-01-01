@@ -321,7 +321,7 @@ func initializeApplication(buildInfo handler.BuildInfo) (*Application, error) {
 	giftCampaignService := service.NewGiftCampaignService(giftCampaignRepository, giftWalletService, configConfig)
 	giftActivationService := service.ProvideGiftActivationService(giftActivationRepository, settingRepository, authService, giftCampaignService, configConfig)
 	giftLotteryRepository := repository.NewGiftLotteryRepository(db)
-	giftLotteryService := service.ProvideGiftLotteryService(giftLotteryRepository, giftWalletService, authService, configConfig, settingService)
+	giftLotteryService := service.ProvideGiftLotteryService(giftLotteryRepository, giftWalletService, authService, billingCache, apiKeyAuthCacheInvalidator, subscriptionService, configConfig, settingService)
 	giftWalletHandler := admin.NewGiftWalletHandler(giftWalletService, giftActivationService, giftCampaignService, giftLotteryService, registrationTelemetryService)
 	upstreamBillingProbeService := service.ProvideUpstreamBillingProbeService(accountRepository, accountTestService, settingService, leaderLockCache, db)
 	openCodeGoUsageService := service.ProvideOpenCodeGoUsageService(accountRepository, httpUpstream, settingService, leaderLockCache, db)

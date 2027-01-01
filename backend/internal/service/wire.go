@@ -1125,10 +1125,14 @@ func ProvideGiftLotteryService(
 	repo GiftLotteryRepository,
 	giftWalletService *GiftWalletService,
 	authService *AuthService,
+	billingCache BillingCache,
+	authInvalidator APIKeyAuthCacheInvalidator,
+	subscriptionService *SubscriptionService,
 	cfg *config.Config,
 	settingService *SettingService,
 ) *GiftLotteryService {
 	svc := NewGiftLotteryService(repo, giftWalletService, authService, cfg)
+	svc.SetCacheInvalidators(billingCache, authInvalidator, subscriptionService)
 	if settingService != nil {
 		settingService.SetActiveLotteryChecker(svc.HasActiveLottery)
 		svc.SetOnLotteryChanged(settingService.NotifySettingsUpdated)

@@ -16,19 +16,26 @@ import (
 )
 
 type stubGiftLotteryRepo struct {
-	visible         []GiftLotteryCampaign
-	existingByKey   map[string]*GiftLotteryDrawRecord
-	drawAtomicCalls int
-	lastDrawParams  GiftLotteryDrawParams
-	drawReturn      *GiftLotteryDrawRecord
-	drawErr         error
+	visible               []GiftLotteryCampaign
+	adminLottery          *GiftLotteryCampaign
+	existingByKey         map[string]*GiftLotteryDrawRecord
+	drawAtomicCalls       int
+	lastDrawParams        GiftLotteryDrawParams
+	drawReturn            *GiftLotteryDrawRecord
+	drawErr               error
+	lastHasActiveGiftFlag *bool
+	hasRecharged          bool
+	taskProgress          float64
+	drawsUsed             int
+	availChances          int
+	claimedTotal          int
 }
 
 func (r *stubGiftLotteryRepo) ListAdminLotteries(_ context.Context, _ string, _ pagination.PaginationParams, _ time.Time) ([]GiftLotteryCampaign, *pagination.PaginationResult, error) {
 	return nil, &pagination.PaginationResult{}, nil
 }
 func (r *stubGiftLotteryRepo) GetAdminLottery(_ context.Context, _ int64, _ time.Time) (*GiftLotteryCampaign, error) {
-	return nil, nil
+	return r.adminLottery, nil
 }
 func (r *stubGiftLotteryRepo) CreateLottery(_ context.Context, c *GiftLotteryCampaign, _ int64, _ time.Time) (*GiftLotteryCampaign, error) {
 	return c, nil
@@ -36,25 +43,55 @@ func (r *stubGiftLotteryRepo) CreateLottery(_ context.Context, c *GiftLotteryCam
 func (r *stubGiftLotteryRepo) UpdateLottery(_ context.Context, c *GiftLotteryCampaign, _ bool, _ int64, _ time.Time) (*GiftLotteryCampaign, error) {
 	return c, nil
 }
-func (r *stubGiftLotteryRepo) SetLotteryStatus(_ context.Context, _ int64, _ string, _ int64, _ time.Time) (*GiftLotteryCampaign, error) {
+func (r *stubGiftLotteryRepo) SetLotteryStatus(_ context.Context, _ int64, status string, _ int64, _ time.Time) (*GiftLotteryCampaign, error) {
+	if r.adminLottery != nil {
+		cp := *r.adminLottery
+		cp.Status = status
+		return &cp, nil
+	}
 	return nil, nil
 }
-func (r *stubGiftLotteryRepo) ListDraws(_ context.Context, _ *int64, _ *int64, _ pagination.PaginationParams) ([]GiftLotteryDrawRecord, *pagination.PaginationResult, error) {
+func (r *stubGiftLotteryRepo) RestockPrize(_ context.Context, _, _ int64, _ int, _ int64, _ time.Time) (*GiftLotteryCampaign, error) {
+	return r.adminLottery, nil
+}
+func (r *stubGiftLotteryRepo) ListPrizeItems(_ context.Context, _, _ int64, _ string, _ pagination.PaginationParams) ([]GiftLotteryPrizeItem, *pagination.PaginationResult, error) {
+	return []GiftLotteryPrizeItem{}, &pagination.PaginationResult{}, nil
+}
+func (r *stubGiftLotteryRepo) ImportPrizeItems(_ context.Context, _, _ int64, items []GiftLotteryPrizeItemInput, _ bool, _ int64, _ time.Time) (*GiftLotteryImportItemsResult, error) {
+	return &GiftLotteryImportItemsResult{ImportedCount: len(items)}, nil
+}
+func (r *stubGiftLotteryRepo) DeletePrizeItem(_ context.Context, _, _, _, _ int64, _ time.Time) error {
+	return nil
+}
+func (r *stubGiftLotteryRepo) FulfillDraw(_ context.Context, _ int64, _ int64, in GiftLotteryFulfillDrawInput, _ time.Time) (*GiftLotteryDrawRecord, error) {
+	return &GiftLotteryDrawRecord{FulfillmentStatus: in.Status, FulfillmentNote: in.Note}, nil
+}
+func (r *stubGiftLotteryRepo) ListDraws(_ context.Context, _ *int64, _ *int64, _ string, _ pagination.PaginationParams) ([]GiftLotteryDrawRecord, *pagination.PaginationResult, error) {
 	return nil, &pagination.PaginationResult{}, nil
 }
-func (r *stubGiftLotteryRepo) HasActiveLottery(_ context.Context, _ time.Time) (bool, error) {
-	return len(r.visible) > 0, nil
+func (r *stubGiftLotteryRepo) HasActiveLottery(_ context.Context, _ time.Time, giftWalletEnabled bool) (bool, error) {
+	v := giftWalletEnabled
+	r.lastHasActiveGiftFlag = &v
+	for _, c := range r.visible {
+		if giftWalletEnabled || !c.HasGiftWalletPrizes() {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+func (r *stubGiftLotteryRepo) HasUserRecharged(_ context.Context, _ int64) (bool, error) {
+	return r.hasRecharged, nil
 }
 func (r *stubGiftLotteryRepo) ListVisibleLotteriesForUser(_ context.Context, _ int64, _ time.Time) ([]GiftLotteryCampaign, error) {
 	return r.visible, nil
 }
 func (r *stubGiftLotteryRepo) GetUserLotteryCounters(_ context.Context, _ *GiftLotteryCampaign, _ int64, _ time.Time) (int, int, int, error) {
-	return 0, 1, 1, nil
+	return r.drawsUsed, r.availChances, r.claimedTotal, nil
 }
 func (r *stubGiftLotteryRepo) EvaluateTaskProgress(_ context.Context, _ *GiftLotteryCampaign, _ int64, _ time.Time) (float64, error) {
-	return 1, nil
+	return r.taskProgress, nil
 }
-func (r *stubGiftLotteryRepo) ClaimTaskChanceAtomic(_ context.Context, _, _ int64, _ time.Time) (*GiftLotteryChance, error) {
+func (r *stubGiftLotteryRepo) ClaimTaskChanceAtomic(_ context.Context, _, _ int64, _ time.Time, _ bool, _ time.Time) (*GiftLotteryChance, error) {
 	return &GiftLotteryChance{ID: 1, Status: GiftLotteryChanceStatusAvailable}, nil
 }
 func (r *stubGiftLotteryRepo) GetDrawByIdempotencyKey(_ context.Context, _ int64, _ int64, key string) (*GiftLotteryDrawRecord, error) {
@@ -79,6 +116,18 @@ func (r *stubGiftLotteryRepo) GetOperationsReviewReport(_ context.Context, _, _,
 	return &GiftOperationsReviewReport{}, nil
 }
 
+type stubLotterySettingRepo struct {
+	SettingRepository
+	vals map[string]string
+}
+
+func (s *stubLotterySettingRepo) GetValue(_ context.Context, key string) (string, error) {
+	if v, ok := s.vals[key]; ok {
+		return v, nil
+	}
+	return "", ErrSettingNotFound
+}
+
 type countingCaptchaVerifier struct {
 	calls int
 	fp    string
@@ -91,18 +140,15 @@ func (v *countingCaptchaVerifier) VerifyCheckinCaptcha(_ context.Context, _ Capt
 }
 
 func TestBuildPublicLotteryPrizes_AntiSnipeHidesExactStockAndSurgingOdds(t *testing.T) {
-	// Suppose 99 out of 100 consolation slots are gone and 1 grand prize remains:
-	// Dynamic odds would surge to 50%, which MUST NEVER be leaked to users!
 	prizes := []GiftLotteryPrize{
-		{ID: 1, Name: "Grand $100", AmountUSD: 100, InitialStock: 1, RemainingStock: 1, SortOrder: 1},
-		{ID: 2, Name: "Mid $20", AmountUSD: 20, InitialStock: 9, RemainingStock: 0, SortOrder: 2},
-		{ID: 3, Name: "Try Again", AmountUSD: 0, InitialStock: 90, RemainingStock: 1, SortOrder: 3},
+		{ID: 1, Name: "Grand $100", PrizeType: GiftLotteryPrizeTypeGiftWallet, AmountUSD: 100, InitialStock: 1, RemainingStock: 1, SortOrder: 1},
+		{ID: 2, Name: "Mid $20", PrizeType: GiftLotteryPrizeTypeGiftWallet, AmountUSD: 20, InitialStock: 9, RemainingStock: 0, SortOrder: 2},
+		{ID: 3, Name: "Try Again", PrizeType: GiftLotteryPrizeTypeNone, AmountUSD: 0, InitialStock: 90, RemainingStock: 1, SortOrder: 3},
 	}
 
 	pub := BuildPublicLotteryPrizes(prizes)
 	require.Len(t, pub, 3)
 
-	// Fixed initial probabilities only (1%, 9%, 90%) — NOT 50% / 0% / 50%!
 	require.InDelta(t, 0.01, pub[0].InitialProbability, 1e-6)
 	require.Equal(t, GiftLotteryAvailabilityAvailable, pub[0].Availability)
 
@@ -112,7 +158,6 @@ func TestBuildPublicLotteryPrizes_AntiSnipeHidesExactStockAndSurgingOdds(t *test
 	require.InDelta(t, 0.90, pub[2].InitialProbability, 1e-6)
 	require.Equal(t, GiftLotteryAvailabilityAvailable, pub[2].Availability)
 
-	// Serialized JSON MUST NOT contain remaining_stock or initial_stock fields.
 	b, err := json.Marshal(pub)
 	require.NoError(t, err)
 	raw := string(b)
@@ -120,8 +165,159 @@ func TestBuildPublicLotteryPrizes_AntiSnipeHidesExactStockAndSurgingOdds(t *test
 	require.False(t, strings.Contains(raw, "initial_stock"), "anti-snipe JSON leaked initial_stock: %s", raw)
 }
 
+func TestGiftLotteryCampaign_TaskGrantStepVsOnce(t *testing.T) {
+	stepCamp := GiftLotteryCampaign{
+		LotteryMode:       GiftLotteryModeTaskThreshold,
+		TaskType:          GiftLotteryTaskInviteActivated,
+		TaskThreshold:     1,
+		MaxDrawsPerPeriod: 5,
+		TaskGrantMode:     GiftLotteryTaskGrantStep,
+	}
+	require.Equal(t, 0, stepCamp.ComputeTaskEarnedChances(0))
+	require.Equal(t, 1, stepCamp.ComputeTaskEarnedChances(1))
+	require.Equal(t, 2, stepCamp.ComputeTaskEarnedChances(2))
+	require.Equal(t, 5, stepCamp.ComputeTaskEarnedChances(99))
+	require.InDelta(t, 1.0, stepCamp.NextTaskThreshold(0), 1e-6)
+	require.InDelta(t, 2.0, stepCamp.NextTaskThreshold(1), 1e-6)
+
+	onceCamp := stepCamp
+	onceCamp.TaskGrantMode = GiftLotteryTaskGrantOnce
+	require.Equal(t, 0, onceCamp.ComputeTaskEarnedChances(0.5))
+	require.Equal(t, 5, onceCamp.ComputeTaskEarnedChances(1))
+}
+
+func TestGiftLotteryService_DecoupledFromGiftWallet(t *testing.T) {
+	now := time.Date(2027, 1, 1, 10, 0, 0, 0, time.UTC)
+	disabledGiftSvc := NewGiftWalletService(nil, &stubLotterySettingRepo{
+		vals: map[string]string{
+			SettingKeyGiftWalletConfig: `{"enabled":false,"grant_enabled":true}`,
+		},
+	}, nil, nil, nil, &config.Config{RunMode: config.RunModeStandard})
+
+	redeemLottery := GiftLotteryCampaign{
+		ID:                  1,
+		CampaignKey:         "redeem-drop",
+		Name:                "Redeem Code Drop",
+		LotteryMode:         GiftLotteryModeNoThreshold,
+		Status:              GiftCampaignStatusActive,
+		StartsAt:            now.Add(-time.Hour),
+		EndsAt:              now.Add(24 * time.Hour),
+		DrawLimitMode:       GiftLotteryDrawLimitCampaignTotal,
+		MaxDrawsPerPeriod:   1,
+		PoolMode:            GiftLotteryPoolModeCampaignTotal,
+		TotalInitialStock:   10,
+		TotalRemainingStock: 10,
+		Prizes: []GiftLotteryPrize{
+			{
+				ID:             10,
+				Name:           "3x $5 Redeem Codes",
+				PrizeType:      GiftLotteryPrizeTypeRedeemCode,
+				InitialStock:   10,
+				RemainingStock: 10,
+				PrizeConfig: GiftLotteryPrizeConfig{
+					RedeemMode:  GiftLotteryRedeemModeAutoGenerate,
+					RedeemType:  RedeemTypeBalance,
+					RedeemValue: 5,
+					CodeCount:   3,
+				},
+			},
+		},
+	}
+	giftOnlyLottery := GiftLotteryCampaign{
+		ID:                  2,
+		CampaignKey:         "gift-only",
+		Name:                "Gift Credits Only",
+		LotteryMode:         GiftLotteryModeNoThreshold,
+		Status:              GiftCampaignStatusActive,
+		StartsAt:            now.Add(-time.Hour),
+		EndsAt:              now.Add(24 * time.Hour),
+		DrawLimitMode:       GiftLotteryDrawLimitCampaignTotal,
+		MaxDrawsPerPeriod:   1,
+		PoolMode:            GiftLotteryPoolModeCampaignTotal,
+		TotalInitialStock:   5,
+		TotalRemainingStock: 5,
+		Prizes: []GiftLotteryPrize{
+			{
+				ID:             20,
+				Name:           "$20 Gift",
+				PrizeType:      GiftLotteryPrizeTypeGiftWallet,
+				AmountUSD:      20,
+				InitialStock:   5,
+				RemainingStock: 5,
+			},
+		},
+	}
+
+	repo := &stubGiftLotteryRepo{
+		visible:      []GiftLotteryCampaign{redeemLottery, giftOnlyLottery},
+		adminLottery: &giftOnlyLottery,
+	}
+	svc := NewGiftLotteryService(repo, disabledGiftSvc, nil, &config.Config{RunMode: config.RunModeStandard})
+	svc.now = func() time.Time { return now }
+
+	// 1. HasActiveLottery returns true for redeem-code lottery even when Gift Wallet is disabled!
+	require.True(t, svc.HasActiveLottery(context.Background()))
+	require.NotNil(t, repo.lastHasActiveGiftFlag)
+	require.False(t, *repo.lastHasActiveGiftFlag)
+
+	// 2. ListUserLotteries returns ONLY the playable redeem-code lottery (filters out gift-only one).
+	views, err := svc.ListUserLotteries(context.Background(), &User{ID: 7, Status: StatusActive})
+	require.NoError(t, err)
+	require.Len(t, views, 1)
+	require.Equal(t, int64(1), views[0].ID)
+	require.True(t, views[0].CanDraw)
+
+	// 3. Activating a gift-wallet lottery while Gift Wallet is off MUST fail with ErrGiftLotteryGiftWalletRequired.
+	_, err = svc.SetLotteryStatus(context.Background(), 2, 1, GiftCampaignStatusActive)
+	require.ErrorIs(t, err, ErrGiftLotteryGiftWalletRequired)
+}
+
+func TestGiftLotteryPrize_ValidationAndBudgetSanity(t *testing.T) {
+	now := time.Now().UTC()
+	gid := int64(3)
+	tooSmallBudget := 5.0
+
+	c := GiftLotteryCampaign{
+		CampaignKey:       "multi-test",
+		Name:              "Multi Prize Test",
+		LotteryMode:       GiftLotteryModeNoThreshold,
+		StartsAt:          now,
+		EndsAt:            now.Add(24 * time.Hour),
+		DrawLimitMode:     GiftLotteryDrawLimitCampaignTotal,
+		MaxDrawsPerPeriod: 1,
+		PoolMode:          GiftLotteryPoolModeCampaignTotal,
+		TotalBudgetUSD:    &tooSmallBudget,
+		Prizes: []GiftLotteryPrize{
+			{Name: "Main $10", PrizeType: GiftLotteryPrizeTypeMainBalance, AmountUSD: 10, InitialStock: 5},
+			{Name: "Multi Codes", PrizeType: GiftLotteryPrizeTypeRedeemCode, InitialStock: 5, PrizeConfig: GiftLotteryPrizeConfig{
+				RedeemMode: GiftLotteryRedeemModeAutoGenerate, RedeemType: RedeemTypeBalance, RedeemValue: 4, CodeCount: 3,
+			}},
+			{Name: "GPT Accounts", PrizeType: GiftLotteryPrizeTypeExternalPool, InitialStock: 5, PrizeConfig: GiftLotteryPrizeConfig{ItemsPerWin: 1}},
+			{Name: "Pro 7d", PrizeType: GiftLotteryPrizeTypeSubscription, InitialStock: 5, PrizeConfig: GiftLotteryPrizeConfig{GroupID: &gid, ValidityDays: 7}},
+			{Name: "Merch", PrizeType: GiftLotteryPrizeTypeManual, InitialStock: 2, PrizeConfig: GiftLotteryPrizeConfig{Instructions: "Contact support"}},
+			{Name: "Thanks", PrizeType: GiftLotteryPrizeTypeNone, InitialStock: 10},
+		},
+	}
+	c.Normalize()
+	// Smallest positive budget cost is $10 (Main $10), while budget is $5 -> must fail!
+	require.ErrorIs(t, c.Validate(true), ErrGiftLotteryInvalidConfig)
+
+	okBudget := 100.0
+	c.TotalBudgetUSD = &okBudget
+	require.NoError(t, c.Validate(true))
+	require.InDelta(t, 12.0, c.Prizes[1].BudgetCostUSD(), 1e-6)
+}
+
+func TestParsePrizePoolLines(t *testing.T) {
+	items := ParsePrizePoolLines("GPT Plus | a@b.com----pass123\r\n\nPLAIN-CODE-001\n  ")
+	require.Len(t, items, 2)
+	require.Equal(t, "GPT Plus", items[0].ItemLabel)
+	require.Equal(t, "a@b.com----pass123", items[0].ItemPayload)
+	require.Equal(t, "", items[1].ItemLabel)
+	require.Equal(t, "PLAIN-CODE-001", items[1].ItemPayload)
+}
+
 func TestLotteryPeriodAndPoolDates_SiteTimezone(t *testing.T) {
-	// 2026-12-30 16:30 UTC == 2026-12-31 00:30 Asia/Shanghai!
 	utcTime := time.Date(2026, 12, 30, 16, 30, 0, 0, time.UTC)
 	require.Equal(t, "2026-12-31", LotterySiteDate(utcTime))
 
@@ -143,10 +339,9 @@ func TestLotteryPeriodAndPoolDates_SiteTimezone(t *testing.T) {
 func TestGiftLotteryService_IdempotentRetryAndMandatoryCaptcha(t *testing.T) {
 	user := &User{ID: 7, Status: StatusActive}
 
-	// 1. Existing idempotency key returns original draw immediately WITHOUT re-verifying captcha or drawing again.
 	repo := &stubGiftLotteryRepo{
 		existingByKey: map[string]*GiftLotteryDrawRecord{
-			"idem-abc": {ID: 99, LotteryID: 1, UserID: 7, PrizeName: "$20 Gift", AmountUSD: 20, Won: true, IdempotencyKey: "idem-abc"},
+			"idem-abc": {ID: 99, LotteryID: 1, UserID: 7, PrizeName: "$20 Gift", PrizeType: GiftLotteryPrizeTypeGiftWallet, AmountUSD: 20, Won: true, IdempotencyKey: "idem-abc"},
 		},
 	}
 	verifier := &countingCaptchaVerifier{fp: "fp-xyz"}
@@ -160,16 +355,14 @@ func TestGiftLotteryService_IdempotentRetryAndMandatoryCaptcha(t *testing.T) {
 	require.Equal(t, 0, verifier.calls)
 	require.Equal(t, 0, repo.drawAtomicCalls)
 
-	// 2. Fresh draw MUST verify captcha first; failed captcha aborts before touching stock.
 	verifier.err = errors.New("captcha invalid")
 	_, err = svc.ExecuteDraw(context.Background(), user, 1, "idem-new", CaptchaProof{}, "1.2.3.4")
 	require.Error(t, err)
 	require.Equal(t, 1, verifier.calls)
 	require.Equal(t, 0, repo.drawAtomicCalls)
 
-	// 3. Passing captcha executes atomic draw with fingerprint.
 	verifier.err = nil
-	repo.drawReturn = &GiftLotteryDrawRecord{ID: 100, LotteryID: 1, UserID: 7, PrizeName: "$10 Gift", AmountUSD: 10, Won: true}
+	repo.drawReturn = &GiftLotteryDrawRecord{ID: 100, LotteryID: 1, UserID: 7, PrizeName: "$10 Gift", PrizeType: GiftLotteryPrizeTypeGiftWallet, AmountUSD: 10, Won: true}
 	rec, err = svc.ExecuteDraw(context.Background(), user, 1, "idem-new", CaptchaProof{TurnstileToken: "tok"}, "1.2.3.4")
 	require.NoError(t, err)
 	require.False(t, rec.Replayed)
@@ -201,7 +394,7 @@ func TestGiftOperationsReviewReport_IdentityAndDualDateCostReconciliation(t *tes
 				ExpiredUSD:                   0,
 				ReversedUSD:                  50,
 				ActiveRemainingUSD:           400,
-				GrantWindowFaceUSD:           400, // cross-month: $200 granted last month, $400 this month
+				GrantWindowFaceUSD:           400,
 				ConsumeWindowGiftDeductedUSD: 150,
 				ConsumeWindowGiftOffsetUSD:   30,
 				ConsumeWindowUpstreamCostUSD: 6.0,
@@ -235,19 +428,13 @@ func TestGiftOperationsReviewReport_IdentityAndDualDateCostReconciliation(t *tes
 
 	report.RecomputeReconciliation()
 
-	// 1. Global identity balanced: 1500 == 475 + 70 + 75 + 880.
 	require.True(t, report.GlobalIdentityBalanced)
 	require.InDelta(t, 1500.0, report.GlobalGrantedUSD, 1e-8)
 	require.InDelta(t, 0.0, report.GlobalIdentityDiffUSD, 1e-8)
-
-	// 2. Strict marketing vs admin_manual isolation:
-	// Marketing granted window = 500 + 400 + 300 = 1200 (excludes 100 admin_manual).
 	require.InDelta(t, 1200.0, report.MarketingGrantedWindowUSD, 1e-8)
 	require.InDelta(t, 17.75, report.MarketingUpstreamCostWindowUSD, 1e-8)
 	require.InDelta(t, 100.0, report.ManualGrantedWindowUSD, 1e-8)
 	require.InDelta(t, 1.0, report.ManualUpstreamCostWindowUSD, 1e-8)
-
-	// 3. Cross-source apportioned upstream cost sum matches usage_logs total exactly (8 + 6 + 3.75 + 1 = 18.75).
 	require.True(t, report.CostReconciled)
 	require.InDelta(t, 18.75, report.SumSourceUpstreamCostUSD, 1e-8)
 	require.InDelta(t, 0.0, report.CostReconciliationDiffUSD, 1e-8)

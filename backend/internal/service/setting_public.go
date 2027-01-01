@@ -516,7 +516,7 @@ func (s *SettingService) GetPublicSettings(ctx context.Context) (*PublicSettings
 
 		RiskControlEnabled: settings[SettingKeyRiskControlEnabled] == "true",
 		GiftWalletEnabled:  parseGiftWalletEnabledSetting(settings[SettingKeyGiftWalletConfig], s.cfg),
-		HasActiveLottery:   parseGiftWalletEnabledSetting(settings[SettingKeyGiftWalletConfig], s.cfg) && s.hasActiveLottery(ctx),
+		HasActiveLottery:   s.hasActiveLottery(ctx),
 
 		AllowUserViewErrorRequests: settings[SettingKeyAllowUserViewErrorRequests] == "true",
 	}, nil
