@@ -7710,7 +7710,7 @@
 
         <QQBotSettingsCard />
 
-        <GiftWalletSettingsCard v-if="activeTab === 'features'" />
+        <GiftWalletSettingsCard v-if="activeTab === 'features'" ref="giftWalletSettingsCardRef" embedded />
 
         <!-- Affiliate (邀请返利) feature card -->
         <div class="card">
@@ -9354,6 +9354,7 @@ const appStore = useAppStore();
 // 关闭 step-up 开关是敏感操作：后端返回 STEP_UP_REQUIRED 时弹 TOTP 码重试
 const settingsStepUp = useStepUp();
 const adminSettingsStore = useAdminSettingsStore();
+const giftWalletSettingsCardRef = ref<InstanceType<typeof GiftWalletSettingsCard> | null>(null);
 const isZhLocale = computed(() => locale.value.startsWith("zh"));
 
 function localText(zh: string, en: string): string {
@@ -12419,10 +12420,18 @@ async function saveSettings() {
     }
     // Save web search emulation config separately (errors handled internally)
     const wsOk = await saveWebSearchConfig();
+    // Save gift wallet policy in the same unified save flow when mounted on the features tab
+    let giftWalletOk = true;
+    if (giftWalletSettingsCardRef.value) {
+      const gwResult = await giftWalletSettingsCardRef.value.saveFromParent();
+      if (gwResult === "error" || gwResult === "cancelled") {
+        giftWalletOk = false;
+      }
+    }
     // Refresh cached settings so sidebar/header update immediately
     await appStore.fetchPublicSettings(true);
     await adminSettingsStore.fetch(true);
-    if (wsOk) {
+    if (wsOk && giftWalletOk) {
       appStore.showSuccess(t("admin.settings.settingsSaved"));
     }
   } catch (error: unknown) {

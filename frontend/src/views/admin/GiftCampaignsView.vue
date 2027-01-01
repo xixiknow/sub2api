@@ -94,6 +94,15 @@
 
         <!-- Register & Invite Campaigns -->
         <div v-if="campaignSubTab === 'main'" class="space-y-3">
+          <div
+            v-if="!giftWalletEnabled"
+            class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3 text-xs text-amber-900 dark:border-amber-800/60 dark:bg-amber-950/30 dark:text-amber-200"
+          >
+            <span>{{ t('giftWallet.workspace.giftWalletOffMainHint') }}</span>
+            <router-link to="/admin/settings?tab=features" class="font-medium underline">
+              {{ t('giftWallet.workspace.goEnableGiftWallet') }} →
+            </router-link>
+          </div>
           <p class="text-xs text-gray-500 dark:text-dark-400">
             {{ t('giftWallet.campaigns.messages.singleActiveHint') }}
           </p>
@@ -222,7 +231,18 @@
       />
 
       <!-- Tab 3: Global Gift Ledger (Lots + Ledger + QQ Binding Lookup) -->
-      <GiftLedgerHubTab v-else />
+      <div v-else class="space-y-3">
+        <div
+          v-if="!giftWalletEnabled"
+          class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-blue-200 bg-blue-50/70 px-4 py-3 text-xs text-blue-900 dark:border-blue-800/60 dark:bg-blue-950/30 dark:text-blue-200"
+        >
+          <span>{{ t('giftWallet.workspace.giftWalletOffLedgerHint') }}</span>
+          <router-link to="/admin/settings?tab=features" class="font-medium underline">
+            {{ t('giftWallet.workspace.goEnableGiftWallet') }} →
+          </router-link>
+        </div>
+        <GiftLedgerHubTab />
+      </div>
 
       <!-- Activation & Anti-Abuse Rules Modal -->
       <GiftActivationRulesDialog
@@ -622,6 +642,7 @@ import type {
   InviterQuotaOverride
 } from '@/api/admin/giftWallet'
 import { useAppStore } from '@/stores/app'
+import { FeatureFlags, resolveFeatureFlag } from '@/utils/featureFlags'
 import { extractApiErrorMessage } from '@/utils/apiError'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
@@ -639,8 +660,11 @@ const { t } = useI18n()
 const route = useRoute()
 const appStore = useAppStore()
 
+const giftWalletEnabled = computed(() =>
+  resolveFeatureFlag(appStore.cachedPublicSettings, FeatureFlags.giftWallet)
+)
 const activeTab = ref<TabKey>('campaigns')
-const campaignSubTab = ref<'main' | 'lotteries'>('main')
+const campaignSubTab = ref<'main' | 'lotteries'>(giftWalletEnabled.value ? 'main' : 'lotteries')
 const pendingBadgeCount = ref(0)
 const activationEnabled = ref(false)
 const activationRulesOpen = ref(false)

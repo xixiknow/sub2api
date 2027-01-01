@@ -10,7 +10,6 @@
         </p>
       </div>
       <router-link
-        v-if="configForm.enabled"
         to="/admin/gift-campaigns"
         class="inline-flex items-center gap-1 text-xs font-medium text-primary-600 hover:underline dark:text-primary-400"
       >
@@ -219,7 +218,8 @@
           </div>
         </div>
 
-        <div class="flex justify-end gap-2">
+        <!-- Standalone save button only when not embedded inside SettingsView unified save form -->
+        <div v-if="!embedded" class="flex justify-end gap-2">
           <button type="button" class="btn btn-primary" :disabled="saving || !loaded" @click="handleSaveClick">
             {{ saving ? t('common.saving') : t('giftWallet.admin.saveConfig') }}
           </button>
@@ -232,7 +232,7 @@
       :show="showDisableConfirm"
       :title="t('giftWallet.admin.disableConfirmTitle')"
       width="narrow"
-      @close="showDisableConfirm = false"
+      @close="cancelDisableConfirm"
     >
       <p class="text-sm text-gray-700 dark:text-gray-300">
         {{
@@ -244,7 +244,7 @@
       </p>
       <template #footer>
         <div class="flex justify-end gap-2">
-          <button type="button" class="btn btn-secondary" @click="showDisableConfirm = false">
+          <button type="button" class="btn btn-secondary" @click="cancelDisableConfirm">
             {{ t('common.cancel') }}
           </button>
           <button type="button" class="btn btn-primary" :disabled="saving" @click="confirmAndSaveConfig">
@@ -269,6 +269,10 @@ import Toggle from '@/components/common/Toggle.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 
+withDefaults(defineProps<{ embedded?: boolean }>(), {
+  embedded: false
+})
+
 const { t } = useI18n()
 const appStore = useAppStore()
 
@@ -280,6 +284,8 @@ const showDisableConfirm = ref(false)
 const holders = ref<GiftWalletHoldersSummary | null>(null)
 const previousConfig = ref<GiftWalletConfig | null>(null)
 const allGroups = ref<AdminGroup[]>([])
+
+let pendingConfirmResolver: ((confirmed: boolean) => void) | null = null
 
 const configForm = reactive<GiftWalletConfig>({
   enabled: false,
@@ -349,6 +355,33 @@ function buildConfigPayload(): GiftWalletConfig {
   }
 }
 
+function serializeComparable(cfg: GiftWalletConfig | null): string {
+  if (!cfg) return ''
+  const sortObj = (obj: Record<string, number> | undefined) =>
+    Object.keys(obj ?? {})
+      .sort()
+      .reduce<Record<string, number>>((acc, k) => {
+        acc[k] = (obj ?? {})[k]
+        return acc
+      }, {})
+  return JSON.stringify({
+    enabled: Boolean(cfg.enabled),
+    grant_enabled: Boolean(cfg.grant_enabled),
+    consume_enabled: Boolean(cfg.consume_enabled),
+    default_multiplier: Number(cfg.default_multiplier) || 0,
+    platform_multipliers: sortObj(cfg.platform_multipliers),
+    group_multipliers: sortObj(cfg.group_multipliers),
+    allowed_group_ids: [...new Set(cfg.allowed_group_ids ?? [])].sort((a, b) => a - b),
+    default_validity_days: Number(cfg.default_validity_days) || 0,
+    max_overdraft_usd: Number(cfg.max_overdraft_usd) || 0
+  })
+}
+
+const isDirty = computed(() => {
+  if (!loaded.value || !previousConfig.value) return false
+  return serializeComparable(buildConfigPayload()) !== serializeComparable(previousConfig.value)
+})
+
 function applyConfigResponse(cfg: GiftWalletConfig, h: GiftWalletHoldersSummary) {
   previousConfig.value = JSON.parse(JSON.stringify(cfg))
   holders.value = h
@@ -404,33 +437,83 @@ function needsDisableImpactConfirm(nextCfg: GiftWalletConfig): boolean {
   return disablingWallet || disablingConsume || clearingGroups
 }
 
+function waitForDisableConfirm(): Promise<boolean> {
+  showDisableConfirm.value = true
+  return new Promise<boolean>((resolve) => {
+    pendingConfirmResolver = resolve
+  })
+}
+
+function cancelDisableConfirm() {
+  showDisableConfirm.value = false
+  if (pendingConfirmResolver) {
+    const r = pendingConfirmResolver
+    pendingConfirmResolver = null
+    r(false)
+  }
+}
+
 function handleSaveClick() {
   const payload = buildConfigPayload()
   if (needsDisableImpactConfirm(payload)) {
     showDisableConfirm.value = true
     return
   }
-  void persistConfig(payload)
+  void persistConfig(payload, false)
 }
 
 async function confirmAndSaveConfig() {
   showDisableConfirm.value = false
-  await persistConfig(buildConfigPayload())
+  if (pendingConfirmResolver) {
+    const r = pendingConfirmResolver
+    pendingConfirmResolver = null
+    r(true)
+    return
+  }
+  await persistConfig(buildConfigPayload(), false)
 }
 
-async function persistConfig(payload: GiftWalletConfig) {
+async function persistConfig(payload: GiftWalletConfig, silentSuccess: boolean): Promise<boolean> {
   saving.value = true
   try {
     const resp = await adminAPI.giftWallet.updateConfig(payload)
     applyConfigResponse(resp.config, resp.holders)
-    appStore.showSuccess(t('giftWallet.admin.saveSuccess'))
-    void appStore.fetchPublicSettings(true)
+    if (!silentSuccess) {
+      appStore.showSuccess(t('giftWallet.admin.saveSuccess'))
+      void appStore.fetchPublicSettings(true)
+    }
+    return true
   } catch (err) {
     appStore.showError(extractApiErrorMessage(err, t('common.unknownError')))
+    return false
   } finally {
     saving.value = false
   }
 }
+
+/**
+ * Invoked by SettingsView's unified Save button so Gift Wallet configuration
+ * persists alongside all other feature toggles with a single save action.
+ */
+async function saveFromParent(): Promise<'saved' | 'unchanged' | 'cancelled' | 'error'> {
+  if (!loaded.value || !isDirty.value) {
+    return 'unchanged'
+  }
+  const payload = buildConfigPayload()
+  if (needsDisableImpactConfirm(payload)) {
+    const confirmed = await waitForDisableConfirm()
+    if (!confirmed) {
+      return 'cancelled'
+    }
+  }
+  const ok = await persistConfig(payload, true)
+  return ok ? 'saved' : 'error'
+}
+
+defineExpose({
+  isDirty,
+  saveFromParent
+})
 
 function formatMoney(v: number): string {
   return Number(v || 0).toFixed(Math.abs(v || 0) >= 100 ? 2 : 4)

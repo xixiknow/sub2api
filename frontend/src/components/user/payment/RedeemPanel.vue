@@ -465,7 +465,7 @@ let loadedHistoryPageSize = 20
 const contactInfo = ref('')
 
 const isBalanceType = (type: string) => {
-  return type === 'balance' || type === 'admin_balance' || type === 'checkin_balance'
+  return type === 'balance' || type === 'admin_balance' || type === 'checkin_balance' || type === 'lottery_balance'
 }
 
 const isSubscriptionType = (type: string) => {
@@ -481,6 +481,8 @@ const getHistoryItemTitle = (item: RedeemHistoryItem) => {
     return t('redeem.balanceAddedRedeem')
   } else if (item.type === 'checkin_balance') {
     return t('checkin.historyLabel')
+  } else if (item.type === 'lottery_balance') {
+    return t('giftWallet.lottery.balanceHistoryLabel')
   } else if (item.type === 'admin_balance') {
     return item.value >= 0 ? t('redeem.balanceAddedAdmin') : t('redeem.balanceDeductedAdmin')
   } else if (item.type === 'concurrency') {

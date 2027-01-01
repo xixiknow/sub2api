@@ -2,9 +2,11 @@ import { apiClient } from '../client'
 import type { PaginatedResponse } from '@/types'
 import type {
   GiftLotteryDrawRecord,
+  GiftLotteryPrizeConfig,
   GiftNewcomerActivation,
   GiftWalletLedgerEntry,
   GiftWalletLot,
+  LotteryPrizeType,
 } from '../giftWallet'
 
 export interface GiftWalletConfig {
@@ -500,11 +502,14 @@ export interface GiftLotteryPrize {
   id: number
   lottery_id: number
   name: string
+  prize_type: LotteryPrizeType | string
   amount_usd: number
   initial_stock: number
   remaining_stock: number
+  available_pool_items: number
   initial_probability: number
   sort_order: number
+  prize_config: GiftLotteryPrizeConfig
 }
 
 export interface GiftLotteryCampaign {
@@ -521,6 +526,9 @@ export interface GiftLotteryCampaign {
   pool_mode: 'campaign_total' | 'daily_reset' | string
   task_type: string
   task_threshold: number
+  task_grant_mode: 'step' | 'once' | string
+  visual_style: 'wheel' | 'cards' | 'table' | string
+  audience_filter: 'all' | 'paid_users' | 'new_users' | string
   chance_buffer_hours: number
   validity_days: number
   total_budget_usd?: number | null
@@ -528,16 +536,27 @@ export interface GiftLotteryCampaign {
   reserved_chances: number
   total_initial_stock: number
   total_remaining_stock: number
+  pending_fulfillments: number
   prizes: GiftLotteryPrize[]
   created_at: string
   updated_at: string
 }
 
+export interface GiftLotteryPrizeItemInput {
+  item_label?: string
+  item_payload: string
+}
+
 export interface GiftLotteryPrizeInput {
+  id?: number
   name: string
+  prize_type?: LotteryPrizeType | string
   amount_usd: number
   initial_stock: number
   sort_order?: number
+  prize_config?: GiftLotteryPrizeConfig
+  initial_items?: GiftLotteryPrizeItemInput[]
+  raw_pool_lines?: string
 }
 
 export interface GiftLotteryUpsertInput {
@@ -553,10 +572,46 @@ export interface GiftLotteryUpsertInput {
   pool_mode: string
   task_type: string
   task_threshold: number
+  task_grant_mode?: string
+  visual_style?: string
+  audience_filter?: string
   chance_buffer_hours: number
   validity_days: number
   total_budget_usd?: number | null
   prizes: GiftLotteryPrizeInput[]
+}
+
+export interface GiftLotteryPrizeItem {
+  id: number
+  lottery_id: number
+  prize_id: number
+  item_label: string
+  item_payload: string
+  status: 'available' | 'assigned' | 'voided' | string
+  assigned_user_id?: number | null
+  assigned_user_email?: string
+  draw_id?: number | null
+  assigned_at?: string | null
+  created_by?: number | null
+  created_at: string
+  updated_at: string
+}
+
+export interface GiftLotteryImportItemsInput {
+  items?: GiftLotteryPrizeItemInput[]
+  raw_lines?: string
+  sync_stock?: boolean
+}
+
+export interface GiftLotteryImportItemsResult {
+  imported_count: number
+  stock_added: number
+}
+
+export interface GiftLotteryFulfillDrawInput {
+  status: 'delivered' | 'cancelled'
+  note: string
+  delivered_payload?: string
 }
 
 export interface GiftSourceReviewRow {
@@ -677,10 +732,58 @@ export async function listLotteryDraws(params: {
   page_size?: number
   lottery_id?: number
   user_id?: number
+  fulfillment_status?: string
 } = {}): Promise<PaginatedResponse<GiftLotteryDrawRecord>> {
   const { data } = await apiClient.get<PaginatedResponse<GiftLotteryDrawRecord>>('/admin/gift-lotteries/draws', {
     params,
   })
+  return data
+}
+
+export async function restockLotteryPrize(lotteryId: number, prizeId: number, delta: number): Promise<GiftLotteryCampaign> {
+  const { data } = await apiClient.post<GiftLotteryCampaign>(
+    `/admin/gift-lotteries/${lotteryId}/prizes/${prizeId}/restock`,
+    { delta }
+  )
+  return data
+}
+
+export async function listLotteryPrizeItems(
+  lotteryId: number,
+  prizeId: number,
+  params: { page?: number; page_size?: number; status?: string } = {}
+): Promise<PaginatedResponse<GiftLotteryPrizeItem>> {
+  const { data } = await apiClient.get<PaginatedResponse<GiftLotteryPrizeItem>>(
+    `/admin/gift-lotteries/${lotteryId}/prizes/${prizeId}/items`,
+    { params }
+  )
+  return data
+}
+
+export async function importLotteryPrizeItems(
+  lotteryId: number,
+  prizeId: number,
+  payload: GiftLotteryImportItemsInput
+): Promise<GiftLotteryImportItemsResult> {
+  const { data } = await apiClient.post<GiftLotteryImportItemsResult>(
+    `/admin/gift-lotteries/${lotteryId}/prizes/${prizeId}/items`,
+    payload
+  )
+  return data
+}
+
+export async function deleteLotteryPrizeItem(lotteryId: number, prizeId: number, itemId: number): Promise<void> {
+  await apiClient.delete(`/admin/gift-lotteries/${lotteryId}/prizes/${prizeId}/items/${itemId}`)
+}
+
+export async function fulfillLotteryDraw(
+  drawId: number,
+  payload: GiftLotteryFulfillDrawInput
+): Promise<GiftLotteryDrawRecord> {
+  const { data } = await apiClient.post<GiftLotteryDrawRecord>(
+    `/admin/gift-lotteries/draws/${drawId}/fulfill`,
+    payload
+  )
   return data
 }
 
@@ -725,6 +828,11 @@ export const adminGiftWalletAPI = {
   updateLottery,
   setLotteryStatus,
   listLotteryDraws,
+  restockLotteryPrize,
+  listLotteryPrizeItems,
+  importLotteryPrizeItems,
+  deleteLotteryPrizeItem,
+  fulfillLotteryDraw,
   getOperationsReviewReport,
 }
 

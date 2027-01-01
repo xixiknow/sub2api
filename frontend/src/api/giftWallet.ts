@@ -246,10 +246,56 @@ export async function getInviteProgress(): Promise<UserInviteProgressResponse> {
   return data
 }
 
+export type LotteryPrizeType =
+  | 'gift_wallet'
+  | 'main_balance'
+  | 'redeem_code'
+  | 'external_item_pool'
+  | 'subscription'
+  | 'manual_fulfill'
+  | 'none'
+
+export interface GiftLotteryPrizeConfig {
+  redeem_mode?: 'auto_generate' | 'pool' | string
+  redeem_type?: 'balance' | 'subscription' | 'concurrency' | 'invitation' | string
+  redeem_value?: number
+  group_id?: number | null
+  group_name?: string
+  validity_days?: number
+  code_count?: number
+  code_expires_days?: number
+  items_per_win?: number
+  instructions?: string
+}
+
+export interface GiftLotteryDeliveredItem {
+  item_id?: number
+  label?: string
+  payload: string
+}
+
+export interface GiftLotteryFulfillmentPayload {
+  lot_id?: number | null
+  amount_usd?: number
+  validity_days?: number
+  codes?: string[]
+  redeem_type?: string
+  redeem_value?: number
+  auto_generated?: boolean
+  items?: GiftLotteryDeliveredItem[]
+  group_id?: number | null
+  group_name?: string
+  expires_at?: string | null
+  instructions?: string
+  delivered_payload?: string
+}
+
 export interface PublicLotteryPrize {
   id: number
   name: string
+  prize_type: LotteryPrizeType | string
   amount_usd: number
+  summary_hint?: string
   initial_probability: number
   availability: 'available' | 'sold_out' | string
   sort_order: number
@@ -269,6 +315,10 @@ export interface UserLotteryView {
   pool_mode: 'campaign_total' | 'daily_reset' | string
   task_type: '' | 'invite_activated' | 'first_api_call' | 'active_days' | 'recharge_spend' | string
   task_threshold: number
+  task_grant_mode: 'step' | 'once' | string
+  visual_style: 'wheel' | 'cards' | 'table' | string
+  audience_filter: 'all' | 'paid_users' | 'new_users' | string
+  audience_eligible: boolean
   chance_buffer_hours: number
   validity_days: number
   prizes: PublicLotteryPrize[]
@@ -277,6 +327,8 @@ export interface UserLotteryView {
   available_chances: number
   claimed_chances_total: number
   task_current_value: number
+  task_earned_chances: number
+  task_next_threshold: number
   task_qualified: boolean
   pool_has_stock: boolean
   can_claim_chance: boolean
@@ -305,10 +357,16 @@ export interface GiftLotteryDrawRecord {
   pool_date: string
   prize_id: number
   prize_name: string
+  prize_type: LotteryPrizeType | string
   amount_usd: number
   won: boolean
   lot_id?: number | null
   chance_id?: number | null
+  fulfillment_status: 'delivered' | 'pending' | 'cancelled' | string
+  fulfillment_payload: GiftLotteryFulfillmentPayload
+  fulfilled_by?: number | null
+  fulfilled_at?: string | null
+  fulfillment_note?: string
   idempotency_key: string
   replayed?: boolean
   created_at: string

@@ -956,7 +956,7 @@ const adminNavItems = computed((): NavItem[] => {
     { path: '/admin/promo-codes', label: t('nav.promoCodes'), icon: GiftIcon, section: 'commerce', hideInSimpleMode: true },
 
     // 4. 运营与增长
-    { path: '/admin/gift-campaigns', label: t('nav.marketingCampaigns'), icon: GiftIcon, section: 'growth', hideInSimpleMode: true, featureFlag: flagGiftWallet },
+    { path: '/admin/gift-campaigns', label: t('nav.marketingCampaigns'), icon: GiftIcon, section: 'growth', hideInSimpleMode: true },
     {
       path: '/admin/affiliates',
       label: t('nav.affiliateManagement'),

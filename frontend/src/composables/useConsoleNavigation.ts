@@ -58,7 +58,7 @@ export function useConsoleNavigation() {
       ] },
       { id: 'benefits', label: t('userConsole.benefits'), pages: [
         { path: '/checkin', label: t('checkin.title'), visible: full && enabled(FeatureFlags.checkin) },
-        { path: '/lottery', label: t('nav.lottery'), visible: full && enabled(FeatureFlags.giftWallet) && enabled(FeatureFlags.activeLottery) },
+        { path: '/lottery', label: t('nav.lottery'), visible: full && enabled(FeatureFlags.activeLottery) },
         { path: '/affiliate', label: t('nav.affiliate'), visible: full && enabled(FeatureFlags.affiliate) },
         { path: '/rewards/history', label: t('userConsole.rewardsHistory'), visible: full && (enabled(FeatureFlags.checkin) || enabled(FeatureFlags.affiliate)) },
       ] },
